@@ -9,6 +9,7 @@
 #include <ossia/network/generic/generic_device.hpp>
 #include <ossia/network/local/local.hpp>
 #include <ossia/network/oscquery/oscquery_mirror.hpp>
+#include <ossia/network/oscquery/oscquery_server.hpp>
 #include <ossia/protocols/oscquery/oscquery_server_asio.hpp>
 
 #include <map>
@@ -84,10 +85,17 @@ void ossia_device_free(ossia_device_t device)
       if(it != devs.devices.end())
       {
         // A mirror applies the answers of its value reads on its HTTP
-        // thread: stopped (its threads joined) before its nodes go
-        if(auto mirror = dynamic_cast<ossia::oscquery::oscquery_mirror_protocol*>(
-               &device->device->get_protocol()))
+        // thread, the server of the C API the messages of its clients on
+        // its own threads: stopped (their threads joined) before the nodes
+        // go. A server under a multiplex (ossia_protocol_*_asio_create) is
+        // stopped too, but applies its messages on the thread that polls
+        // its network context: see ossia_device_free in ossia-c.h.
+        auto& proto = device->device->get_protocol();
+        if(auto mirror = dynamic_cast<ossia::oscquery::oscquery_mirror_protocol*>(&proto))
           mirror->stop();
+        else if(dynamic_cast<ossia::oscquery::oscquery_server_protocol*>(&proto)
+                || dynamic_cast<ossia::net::multiplex_protocol*>(&proto))
+          proto.stop();
         device->device->get_root_node().clear_children();
         devs.devices.erase(it);
       }

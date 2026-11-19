@@ -252,6 +252,14 @@ ossia_device_t ossia_device_create(ossia_protocol_t protocol, const char* name);
 
 /**
  * @brief Free a device instance
+ *
+ * Its protocol is stopped before its nodes go: a mirror and the server of
+ * ossia_protocol_oscquery_server_create, which apply what comes from the
+ * network on threads of their own, have joined them. A server created with
+ * ossia_protocol_oscquery_server_asio_create applies it on the thread that
+ * calls ossia_network_context_poll: free its device from that thread, or
+ * while no thread polls its context.
+ *
  * @note Multithread guarantees: Safe
  */
 OSSIA_EXPORT

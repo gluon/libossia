@@ -99,18 +99,18 @@ public:
 
   void close()
   {
-    if(m_socket.is_open())
-    {
-      boost::asio::post(m_context, [this, life = m_life] {
-        std::lock_guard lock{life->mutex};
-        if(!life->alive)
-          return;
-        boost::system::error_code ec;
-        m_socket.shutdown(boost::asio::ip::udp::socket::shutdown_both, ec);
-        m_socket.close(ec);
-        on_close();
-      });
-    }
+    // The socket is looked at on the thread of its context only: a close
+    // asked twice (stop, then the destructor) read it there while the first
+    // one closed it
+    boost::asio::post(m_context, [this, life = m_life] {
+      std::lock_guard lock{life->mutex};
+      if(!life->alive || !m_socket.is_open())
+        return;
+      boost::system::error_code ec;
+      m_socket.shutdown(boost::asio::ip::udp::socket::shutdown_both, ec);
+      m_socket.close(ec);
+      on_close();
+    });
   }
 
   template <typename F>
@@ -246,18 +246,18 @@ public:
 
   void close()
   {
-    if(m_socket.is_open())
-    {
-      boost::asio::post(m_context, [this, life = m_life] {
-        std::lock_guard lock{life->mutex};
-        if(!life->alive)
-          return;
-        boost::system::error_code ec;
-        m_socket.shutdown(boost::asio::ip::udp::socket::shutdown_both, ec);
-        m_socket.close(ec);
-        on_close();
-      });
-    }
+    // The socket is looked at on the thread of its context only: a close
+    // asked twice (stop, then the destructor) read it there while the first
+    // one closed it
+    boost::asio::post(m_context, [this, life = m_life] {
+      std::lock_guard lock{life->mutex};
+      if(!life->alive || !m_socket.is_open())
+        return;
+      boost::system::error_code ec;
+      m_socket.shutdown(boost::asio::ip::udp::socket::shutdown_both, ec);
+      m_socket.close(ec);
+      on_close();
+    });
   }
 
   void write(const proto::endpoint& ep, const char* data, std::size_t sz)

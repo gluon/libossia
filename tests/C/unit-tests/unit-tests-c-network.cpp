@@ -348,6 +348,8 @@ struct server
   ossia_network_context_t ctx = ossia_network_context_create();
   ossia_device_t dev{};
   std::atomic_bool polling{true};
+  // The device is freed while nothing polls its context (ossia_device_free)
+  std::mutex poll_mutex;
   std::thread poller;
 
   explicit server(
@@ -365,7 +367,10 @@ struct server
     poller = std::thread([this] {
       while(polling)
       {
-        ossia_network_context_poll(ctx);
+        {
+          std::lock_guard lock{poll_mutex};
+          ossia_network_context_poll(ctx);
+        }
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
       }
     });
@@ -381,7 +386,10 @@ struct server
   void stop()
   {
     if(dev)
+    {
+      std::lock_guard lock{poll_mutex};
       ossia_device_free(dev);
+    }
     dev = nullptr;
   }
   std::string url() const { return "ws://127.0.0.1:" + std::to_string(ws); }
@@ -2956,6 +2964,8 @@ TEST_CASE("a value read for a new parameter comes once however late the second c
   REQUIRE(count() == 2);
 
   client->on_parameter_created.disconnect<&follower::on_created>(f);
+  // Its threads joined before what its callbacks write to goes
+  proto.stop();
 }
 
 // The cost of reading, every frame, parameters of a mirror that nothing
