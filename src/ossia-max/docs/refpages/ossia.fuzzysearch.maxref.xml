@@ -10,6 +10,7 @@
 	<description>
 		ossia.fuzzysearch allows to search for addresses in the namespace matching defined chain of characters</description>
 	<discussion>
+		With <at>scope</at> global, the search covers the devices of this Max, its clients, and the OSCQuery devices announced over mDNS: since 2.1.0+prism.15 the package connects to an announced device only when asked, and a global search asks for all of them; a device whose tree is not read yet is searched at the next search.
   </discussion>
 	
 	<!--METADATA-->

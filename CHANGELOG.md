@@ -4,6 +4,118 @@ All notable changes to **ossia-prism**, the Max package built from this reposito
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow [Semantic Versioning](https://semver.org/) as `UPSTREAM+prism.N`: the ossia version the package is built from, then the number of the ossia-prism release on top of it.
 
+## [2.1.0+prism.15] - 2026-11-19
+
+The mDNS directory of the Max package connects to a device only when asked,
+a client no longer misses a value changed while its `LISTEN` travels, and a
+Live-sized device no longer holds Max when it reloads or when `namespace` is
+sent.
+
+### Behavior changes
+
+- Max: the mDNS directory of the package listens to the network and opens no
+  connection by itself. Up to `2.1.0+prism.14`, as soon as an ossia object
+  existed in Max, it mirrored every OSCQuery device announced on the network
+  (HTTP and WebSocket): every Max of the lab connected to every server, 577 MB
+  each in front of a full Live set. A device is now mirrored once something
+  asks for it, and stays mirrored while it is announced: `ossia.client
+  connect <name>` (which waits without reporting a failure while the mirror is
+  on its way), `ossia.fuzzysearch` (which asks for every device announced: the
+  first search after a device appears may miss it), any object that needs one.
+  `get devices` on `ossia.client` lists the names announced, mirrored or not,
+  and connects to none. Measured against the base set of LiveOSCQuery (29,041
+  leaves): a patch with an ossia object and no client, Max 357 to 392 MB and
+  one connection to Live with `2.1.0+prism.14`, 355 to 361 MB and none now.
+- Max: `namespace` on more than 10,000 lines is sent in slices, 10 ms of the
+  main thread at a time, from a qelem, after the message returned: a patch
+  that reads the lines right after sending `namespace` gets the first ones
+  only. Every `namespace` now ends with `namespace_done <lines>`; route it to
+  know the output is over. Up to 10,000 lines, all are sent at once, as before.
+- OSCQuery client: after each `LISTEN`, the mirror reads the value again on
+  the same WebSocket, behind it (`<path>?VALUE&FULL_PATH`): one request more
+  per parameter followed. A server that answers nothing on the WebSocket (the
+  server of prism-oscquery, LiveOSCQuery, the TouchDesigner component) is read
+  over HTTP after a second, from then on at once, and more than 32 such reads
+  at once are one reading of their tree; the server of prism-oscquery writes
+  once "ignored WebSocket text" in its log.
+
+### Added
+
+- OSCQuery server of the C API (`ossia_protocol_oscquery_server_create`):
+  `?PEERS` and `CLIENT_NAME` (`PRISM_NAME` during the transition), declared in
+  the `EXTENSIONS` of `HOST_INFO`, as the asio server serves them: an optional
+  extension to the OSCQuery proposal, backward compatible.
+- Max: `namespace_done <lines>` at the end of every `namespace`.
+- `release_device()` (ossia-max, `client_mirror.hpp`): destroys a device on a
+  thread of its own when the caller holds its last reference.
+
+### Fixed
+
+- OSCQuery client: a value the server changes between the moment a client
+  sends `LISTEN` and the moment the server applies it is no longer lost (known
+  limit of `2.1.0+prism.14`): the read after the `LISTEN` brings it. Its answer
+  is matched to its read by `FULL_PATH`, never by rank (ossia's servers answer
+  nothing for an address they no longer have); a value of that parameter that
+  arrives before the answer, a write of the client since, or a value the
+  client set and has not pushed yet (`ossia.v8connector` holds its bundle until
+  it flushes) makes the answer older, and it is dropped. A value the client
+  already has is not a new one. `[listen-read]`, `[listen-read-pairing]`,
+  `[listen-read-overtaken]`, `[listen-read-fallback]` of
+  `tests/Network/ReproListenReadTest.cpp`, ThreadSanitizer included.
+- Max: closing a patch that exposes an `ossia.device` over OSCQuery no longer
+  logs `HTTP Error: <host>.local.:<port>/?HOST_INFO=1: Connection refused`
+  (seen with `2.1.0+prism.14`): the directory built again the mirror of a
+  server that had just closed and was still announced. A build of the
+  directory now tries the server's port first; a refusal ends it, logged at
+  debug level only. `[directory-closed-server]` of
+  `tests/Network/ReproMirrorReadsTest.cpp`.
+- Max: an `ossia.client` connected by name whose server reloads (a Live set of
+  64 tracks) no longer holds Max 150 to 200 ms: the device it let go was
+  destroyed on Max's scheduler, the main thread waiting meanwhile; it is
+  destroyed on a thread of its own. In Max, 342,992 leaves: 148 to 184 ms before,
+  under 9 ms on the main thread and 5 ms on the scheduler after.
+  `[device-released]`.
+- Max: `namespace` on a Live-sized device no longer holds the main thread in
+  one block (5.5 s for 342,992 parameters, 12.5 s for 355,240 in front of
+  LiveOSCQuery): 0.25 to 0.28 s at most now, the time to take the tree, the
+  lines following 10 ms at a time.
+- OSCQuery: `HOST_INFO` declares in `EXTENSIONS` every attribute a node is
+  served with: `REPETITION_FILTER`, `DEFAULT_VALUE`, `REFRESH_RATE`,
+  `PRIORITY`, `STEP_SIZE`, `INSTANCE_BOUNDS`, `HIDDEN`, `DISABLED`,
+  `APP_NAME`, `APP_CREATOR`, `APP_VERSION` were served without being declared,
+  while a client must take an attribute missing from that list for not
+  supported. `[hostinfo-every-attribute]`.
+- OSCQuery client: a URL with an IPv6 address between brackets
+  (`ws://[::1]:5678`) is read: the HTTP requests went to the host "[::1]",
+  which does not resolve. With a server at an IPv6 address the values go over
+  the WebSocket both ways, the UDP sockets of OSC being IPv4. The Host header
+  of the HTTP and WebSocket clients puts an IPv6 address between brackets.
+  `[mirror-ipv6-url]`.
+- Max: the load example of `ossia.v8connector` connects by itself when it
+  opens: its client sent `connect` before its device listened, and the console
+  said `Could not connect to ws://127.0.0.1:7302` at each opening (3 of 3);
+  `[deferlow]` sends it after the patcher has loaded.
+- C API: `ossia_device_free` stops a server of the C API before its nodes go,
+  as it stopped a mirror; ossia-c.h says to free the device of an asio server
+  from the thread that polls its context. The echo of a device and `critical`
+  are read by the network threads: atomics. `udp_receive_socket::close()`
+  looks at the socket on its own thread only. Six origins of the
+  ThreadSanitizer reports of `[network_c]` (13 to 15 a run): 2 remain, from
+  `websocket_client_beast::stop()` of ossia#876, not changed here.
+- Tests: the OSC tests on Unix sockets take a path of their own under /tmp for
+  each run, removed at the end: two of them launched together failed on a
+  fixed path.
+
+### Removed
+
+- The asio mirrors of OSCQuery (`oscquery_mirror_asio`,
+  `oscquery_mirror_asio_dense`, with `http_requests.hpp` and
+  `oscquery_fwd.hpp`): no function of the C API built one, ossia-max only
+  included them, so no package could reach them, and they had none of the
+  corrections of the mirror of the core. The two examples that built one
+  (`OSCQuery_exploration_asio`, `OSCQuery_recorder`) and the test of the echo
+  that spared them go with them.
+
 ## [2.1.0+prism.14] - 2026-11-15
 
 The packages are built on the WebSocket server and client of the pull request

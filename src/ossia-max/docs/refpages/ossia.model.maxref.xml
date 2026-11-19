@@ -70,7 +70,7 @@
 				Output list of all parameters and their current values
 			</digest>
 			<description>
-				The <m>namespace</m> message to the leftmost inlet outputs the list of all parameters registered under this node, and their current values
+				The <m>namespace</m> message to the leftmost inlet outputs the list of all parameters registered under this node, and their current values, then <m>namespace_done</m> and the number of lines; beyond 10,000 lines they leave 10 ms of Max's main thread at a time
 			</description>
 		</method>
 
