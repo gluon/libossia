@@ -165,7 +165,9 @@ struct oscquery_mirror_protocol::listen_reads
     clock::time_point time;
     ossia::value value;
   };
-  std::unordered_map<std::string, std::deque<sent_read>> waiting;
+  // (a vector: almost always one read an address; a deque takes 4 KB each,
+  // 1.4 GB for a client that follows 342,992 parameters)
+  std::unordered_map<std::string, std::vector<sent_read>> waiting;
   std::size_t waiting_count{};
   // Answered, or sent over HTTP, and not applied yet: by address, how many
   std::unordered_map<std::string, int> applying;
@@ -313,6 +315,13 @@ struct oscquery_mirror_protocol::http_queues
   };
   std::deque<queued> values;
   std::size_t reads_sent{}, reads_failed{}, reads_cancelled{};
+  // By address, the value reads queued or under way
+  std::unordered_map<std::string, int> reading;
+  void read_done(const std::string& address)
+  {
+    if(auto it = reading.find(address); it != reading.end() && --it->second <= 0)
+      reading.erase(it);
+  }
 
   // The errors of value reads not written yet, and when the last line was
   std::chrono::steady_clock::time_point last_error_line{};
@@ -437,6 +446,7 @@ void oscquery_mirror_protocol::cleanup_connections()
     std::lock_guard lock{m_queues->mutex};
     m_queues->alive = false;
     m_queues->values.clear();
+    m_queues->reading.clear();
     m_queues->tree_pending.clear();
   }
   {
@@ -532,9 +542,16 @@ void oscquery_mirror_protocol::queue_value_read(
     std::lock_guard lock{m_queues->mutex};
     if(!m_queues->alive)
       return;
+    m_queues->reading[r->address]++;
     m_queues->values.push_back({std::move(target), std::move(r)});
   }
   pump_value_queue();
+}
+
+bool oscquery_mirror_protocol::value_read_pending(const std::string& address)
+{
+  std::lock_guard lock{m_queues->mutex};
+  return m_queues->reading.contains(address);
 }
 
 void oscquery_mirror_protocol::pump_value_queue()
@@ -552,7 +569,9 @@ void oscquery_mirror_protocol::pump_value_queue()
       queues->reads_sent++;
   }
   // Once the connections are gone (alive false), this is not touched again
-  auto finished = [this, weak = std::weak_ptr<http_queues>{queues}] {
+  auto finished = [this, weak = std::weak_ptr<http_queues>{queues},
+                   read_of = next.read ? next.read->address : std::string{},
+                   was_read = bool(next.read)] {
     auto q = weak.lock();
     if(!q)
       return;
@@ -561,6 +580,8 @@ void oscquery_mirror_protocol::pump_value_queue()
       if(!q->alive)
         return;
       q->value_busy = false;
+      if(was_read)
+        q->read_done(read_of);
     }
     pump_value_queue();
   };
@@ -757,6 +778,7 @@ void oscquery_mirror_protocol::cancel_value_reads(const std::string& path)
     std::erase_if(q.values, [&](http_queues::queued& e) {
       if(e.read && covers(path, e.read->address))
       {
+        q.read_done(e.read->address);
         dropped.push_back(std::move(e.read));
         return true;
       }
@@ -2354,7 +2376,7 @@ bool oscquery_mirror_protocol::on_listen_read_answer(
       return true;
     sent = it->second.front().time;
     held = std::move(it->second.front().value);
-    it->second.pop_front();
+    it->second.erase(it->second.begin());
     st->waiting_count--;
     if(it->second.empty())
       st->waiting.erase(it);
@@ -2363,11 +2385,15 @@ bool oscquery_mirror_protocol::on_listen_read_answer(
   }
 
   auto apply = [this, st, address = std::move(address), sent, held = std::move(held), doc] {
+    // Only an HTTP value read of that address, queued or under way, can be
+    // older than this answer: kept only then (a client that follows 342,992
+    // parameters would keep as many entries)
+    const bool http_read = value_read_pending(address);
     bool overtaken{};
     {
       std::lock_guard lock{st->mutex};
       overtaken = st->finish(address, sent);
-      if(!overtaken)
+      if(!overtaken && http_read)
         st->note_answered(address, sent);
     }
     // A write-only parameter has no VALUE
@@ -2478,7 +2504,7 @@ void oscquery_mirror_protocol::check_listen_reads()
         while(!sent.empty() && now - sent.front().time >= listen_read_timeout)
         {
           resend.emplace_back(it->first, std::move(sent.front().value));
-          sent.pop_front();
+          sent.erase(sent.begin());
           st->waiting_count--;
         }
         if(sent.empty())

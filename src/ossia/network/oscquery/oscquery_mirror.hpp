@@ -281,6 +281,8 @@ private:
   // Whether the read of address sent at `sent` was overtaken by a value, as
   // it is applied: it is then done
   void arm_listen_read_timer();
+  // A value read of that address queued or under way, over HTTP
+  bool value_read_pending(const std::string& address);
   void check_listen_reads();
   void read_over_http(const std::vector<std::pair<std::string, ossia::value>>& reads);
   void on_value_read(const std::shared_ptr<value_read>& r, const std::string& message);
