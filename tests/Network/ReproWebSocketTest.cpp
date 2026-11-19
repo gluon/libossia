@@ -600,3 +600,61 @@ TEST_CASE("Mirror: a client that resolves ::1 first falls back to IPv4 and gets 
   CHECK(peers.body.find("127.0.0.1") != std::string::npos);
   CHECK(peers.body.find("::1") == std::string::npos);
 }
+
+// ws://[::1]:port: the address between brackets is the host, the port comes
+// after them, for the WebSocket, the HTTP requests and the OSC sender. A
+// server bound to ::1 only, the IPv6 loopback.
+TEST_CASE("Mirror: a URL with an IPv6 address between brackets", "[mirror-ipv6-url]")
+{
+  auto ctx = ossia::net::create_network_context();
+  const uint16_t osc = free_port(false), ws = free_port(true);
+  auto mp = std::make_unique<ossia::net::multiplex_protocol>();
+  auto* multiplex = mp.get();
+  ossia::net::generic_device dev{std::move(mp), "v6"};
+  auto* served = add_float(dev.get_root_node(), "/f", 0.3f);
+  multiplex->expose_to(
+      std::make_unique<ossia::oscquery_asio::oscquery_server_protocol>(ctx, osc, ws, false, "::1"));
+  std::thread net{[&] { ctx->run(); }};
+  std::this_thread::sleep_for(300ms);
+
+  const std::string url = "ws://[::1]:" + std::to_string(ws);
+  bool read = false;
+  float got = -1.f, written = -1.f;
+  try
+  {
+    ossia::net::generic_device client{
+        std::make_unique<ossia::oscquery::oscquery_mirror_protocol>(url, free_port(false)),
+        "mirror"};
+    auto* mirror
+        = dynamic_cast<ossia::oscquery::oscquery_mirror_protocol*>(&client.get_protocol());
+    read = mirror->update(client.get_root_node());
+    auto* node = ossia::net::find_node(client.get_root_node(), "/f");
+    if(read && node && node->get_parameter())
+    {
+      auto* p = node->get_parameter();
+      std::atomic<float> last{-1.f};
+      p->add_callback([&](const ossia::value& v) { last = ossia::convert<float>(v); });
+      std::this_thread::sleep_for(300ms);
+      // From the server to the client, then from the client to the server
+      served->push_value(0.75f);
+      for(int t = 0; t < 200 && last != 0.75f; t++)
+        std::this_thread::sleep_for(10ms);
+      got = last;
+      p->push_value(0.5f);
+      for(int t = 0; t < 200 && ossia::convert<float>(served->value()) != 0.5f; t++)
+        std::this_thread::sleep_for(10ms);
+      written = ossia::convert<float>(served->value());
+    }
+  }
+  catch(const std::exception& e)
+  {
+    std::printf("mirror-ipv6-url: %s\n", e.what());
+  }
+  std::printf("mirror-ipv6-url: %s: tree read %d, value from the server %g, written to it %g\n",
+              url.c_str(), int(read), got, written);
+  ossia::net::stop_network_context(*ctx);
+  net.join();
+  CHECK(read);
+  CHECK(got == 0.75f);
+  CHECK(written == 0.5f);
+}
