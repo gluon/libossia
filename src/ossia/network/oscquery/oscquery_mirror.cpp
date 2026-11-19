@@ -148,6 +148,46 @@ struct oscquery_mirror_protocol::crossing_state
   // By address, the reading to come
   std::unordered_map<std::string, std::unique_ptr<boost::asio::steady_timer>> rereads;
 };
+// The reads that follow a LISTEN. Every member under the mutex, but `tracked`.
+struct oscquery_mirror_protocol::listen_reads
+{
+  using clock = std::chrono::steady_clock;
+  std::mutex mutex;
+  bool alive{true};
+  listen_read_mode mode{listen_read_mode::unknown};
+  bool sent_any{};
+  // Sent on the WebSocket, not answered yet: by address, when, oldest first
+  std::unordered_map<std::string, std::deque<clock::time_point>> waiting;
+  std::size_t waiting_count{};
+  // Answered, or sent over HTTP, and not applied yet: by address, how many
+  std::unordered_map<std::string, int> applying;
+  // By address, when a value last came while one of its reads was in one of
+  // the two above
+  std::unordered_map<std::string, clock::time_point> arrived;
+  // Addresses in waiting or applying: the path of every value checks it
+  // before taking the mutex
+  std::atomic<std::size_t> tracked{0};
+  std::unique_ptr<boost::asio::steady_timer> timer;
+  bool timer_armed{};
+
+  void update_tracked() { tracked = waiting.size() + applying.size(); }
+
+  // A read of address sent at `sent` is applied now, or dropped: whether a
+  // value of address came after it was sent
+  bool finish(const std::string& address, clock::time_point sent)
+  {
+    bool overtaken = false;
+    if(auto it = arrived.find(address); it != arrived.end())
+      overtaken = it->second >= sent;
+    if(auto it = applying.find(address); it != applying.end() && --it->second <= 0)
+      applying.erase(it);
+    if(!waiting.contains(address) && !applying.contains(address))
+      arrived.erase(address);
+    update_tracked();
+    return overtaken;
+  }
+};
+
 struct oscquery_mirror_protocol::value_read
 {
   std::string address;
@@ -157,6 +197,28 @@ struct oscquery_mirror_protocol::value_read
   // When a read of our own was asked: a value this client writes after is
   // newer than the answer
   std::chrono::steady_clock::time_point asked{};
+  // The read that follows a LISTEN, over HTTP
+  std::weak_ptr<listen_reads> listen;
+  bool listen_done{};
+
+  value_read() = default;
+  value_read(const value_read&) = delete;
+  value_read& operator=(const value_read&) = delete;
+  ~value_read() { finish_listen(); }
+
+  // Whether a value of the address came after the read was asked: its answer
+  // is then older and is dropped
+  bool finish_listen()
+  {
+    if(listen_done)
+      return false;
+    listen_done = true;
+    auto st = listen.lock();
+    if(!st)
+      return false;
+    std::lock_guard lock{st->mutex};
+    return st->finish(address, asked);
+  }
 
   void fulfil()
   {
@@ -263,6 +325,7 @@ oscquery_mirror_protocol::oscquery_mirror_protocol(
 {
   m_crossing = std::make_shared<crossing_state>();
   m_queues = std::make_shared<http_queues>();
+  m_listenReads = std::make_shared<listen_reads>();
   auto port_idx = m_queryHost.find_last_of(':');
   if(port_idx != std::string::npos)
     m_queryPort = m_queryHost.substr(port_idx + 1);
@@ -339,6 +402,17 @@ void oscquery_mirror_protocol::cleanup_connections()
       timer->cancel();
     m_crossing->rereads.clear();
   }
+  {
+    // No read after a LISTEN once the connections are gone
+    std::lock_guard lock{m_listenReads->mutex};
+    auto& st = *m_listenReads;
+    st.alive = false;
+    if(st.timer)
+      st.timer->cancel();
+    st.waiting.clear();
+    st.waiting_count = 0;
+    st.update_tracked();
+  }
 
   try
   {
@@ -354,6 +428,11 @@ void oscquery_mirror_protocol::cleanup_connections()
   {
     std::lock_guard lock{m_queues->mutex};
     m_queues->error_timer.reset();
+  }
+  {
+    std::lock_guard lock{m_listenReads->mutex};
+    m_listenReads->timer.reset();
+    m_listenReads->timer_armed = false;
   }
 }
 
@@ -379,13 +458,25 @@ void oscquery_mirror_protocol::queue_value_request(std::string target)
 }
 
 void oscquery_mirror_protocol::queue_value_read(
-    std::string address, std::optional<std::promise<void>> promise, bool only_if_changed)
+    std::string address, std::optional<std::promise<void>> promise, bool only_if_changed,
+    bool after_listen)
 {
   auto r = std::make_shared<value_read>();
   r->promise = std::move(promise);
   r->only_if_changed = only_if_changed;
-  if(only_if_changed)
+  if(only_if_changed || after_listen)
     r->asked = std::chrono::steady_clock::now();
+  if(after_listen)
+  {
+    auto st = m_listenReads;
+    std::lock_guard lock{st->mutex};
+    if(!st->alive)
+      return;
+    st->applying[address]++;
+    st->update_tracked();
+    r->listen = st;
+    r->address = address;
+  }
   std::string target = address + std::string{detail::query_value()};
   r->address = std::move(address);
   {
@@ -461,7 +552,9 @@ void oscquery_mirror_protocol::on_value_read(
   auto apply = [this, r, doc] {
     try
     {
-      apply_value(*r, *doc);
+      // The read that follows a LISTEN: a value that came since is newer
+      if(!r->finish_listen())
+        apply_value(*r, *doc);
     }
     catch(...)
     {
@@ -1323,10 +1416,15 @@ bool oscquery_mirror_protocol::observe(net::parameter_base& address, bool enable
   {
     auto str = address.get_node().osc_address();
 
+    m_listening.insert(std::make_pair(str, &address));
     if(m_hasWS)
+    {
       ws_send_message(json_writer::listen(str));
-
-    m_listening.insert(std::make_pair(std::move(str), &address));
+      // A value the server changes before it applies the LISTEN is not sent:
+      // read it again behind the LISTEN
+      if(address.get_access() != ossia::access_mode::SET)
+        read_after_listen(str);
+    }
   }
   else
   {
@@ -1487,6 +1585,8 @@ void oscquery_mirror_protocol::init()
 {
   if(!m_queues->alive)
     m_queues = std::make_shared<http_queues>();
+  if(!m_listenReads->alive)
+    m_listenReads = std::make_shared<listen_reads>();
   m_oscServer = std::make_unique<osc::receiver>(
       m_osc_port,
       [this](const oscpack::ReceivedMessage& m, const oscpack::IpEndpointName& ip) {
@@ -1661,6 +1761,8 @@ void oscquery_mirror_protocol::on_OSCMessage(
   auto t1 = std::chrono::high_resolution_clock::now();
 #endif
 
+  // Before it is applied: a read answered meanwhile is older
+  listen_value_arrived(m.AddressPattern());
   ossia::net::on_input_message<true>(
       m.AddressPattern(), ossia::net::osc_message_applier{m_id, m}, m_listening,
       *m_device, m_logger);
@@ -1706,6 +1808,10 @@ bool oscquery_mirror_protocol::on_WSMessage(
     if(data->IsArray())
     {
       // TODO
+    }
+    else if(on_listen_read_answer(data))
+    {
+      // The answer to a read that follows a LISTEN
     }
     else
     {
@@ -1809,6 +1915,7 @@ bool oscquery_mirror_protocol::on_WSMessage(
               auto path = get_string_view(it->name);
               if(path.empty() || path[0] != '/')
                 continue;
+              listen_value_arrived(path);
               auto node = ossia::net::find_node(m_device->get_root_node(), path);
               if(node)
               {
@@ -2095,6 +2202,223 @@ oscquery_mirror_protocol::get_value_read_stats() const
   st.failed = m_queues->reads_failed;
   st.cancelled = m_queues->reads_cancelled;
   return st;
+}
+
+oscquery_mirror_protocol::listen_read_mode
+oscquery_mirror_protocol::get_listen_read_mode() const
+{
+  std::lock_guard lock{m_listenReads->mutex};
+  return m_listenReads->mode;
+}
+
+void oscquery_mirror_protocol::read_after_listen(const std::string& address)
+{
+  auto st = m_listenReads;
+  bool over_ws{};
+  {
+    std::lock_guard lock{st->mutex};
+    if(!st->alive)
+      return;
+    // Unless the server does not answer on the WebSocket
+    over_ws = st->mode != listen_read_mode::http;
+    if(over_ws)
+    {
+      st->waiting[address].push_back(listen_reads::clock::now());
+      st->waiting_count++;
+      st->sent_any = true;
+      st->update_tracked();
+    }
+  }
+  if(!over_ws)
+  {
+    queue_value_read(address, std::nullopt, false, true);
+    return;
+  }
+  // Behind the LISTEN, on the same connection: the server answers it once
+  // the LISTEN is applied. FULL_PATH says which read it answers.
+  std::string query;
+  query.reserve(address.size() + 16);
+  query += address;
+  query += "?VALUE&FULL_PATH";
+  ws_send_message(query);
+  arm_listen_read_timer();
+}
+
+bool oscquery_mirror_protocol::on_listen_read_answer(
+    const std::shared_ptr<rapidjson::Document>& doc)
+{
+  const auto& d = *doc;
+  if(!d.IsObject())
+    return false;
+  auto full_path = d.FindMember(detail::attribute_full_path());
+  if(full_path == d.MemberEnd() || !full_path->value.IsString()
+     || d.HasMember(detail::contents()) || d.HasMember(detail::command()))
+    return false;
+
+  auto st = m_listenReads;
+  std::string address = get_string(full_path->value);
+  listen_reads::clock::time_point sent;
+  {
+    std::lock_guard lock{st->mutex};
+    // Not a mirror that reads after LISTEN: the earlier meaning (a node)
+    if(!st->sent_any)
+      return false;
+    // The server answers on the WebSocket, if slowly
+    st->mode = listen_read_mode::websocket;
+    auto it = st->waiting.find(address);
+    if(it == st->waiting.end())
+      // Answered after it was sent again over HTTP: nothing to do
+      return true;
+    sent = it->second.front();
+    it->second.pop_front();
+    st->waiting_count--;
+    if(it->second.empty())
+      st->waiting.erase(it);
+    st->applying[address]++;
+    st->update_tracked();
+  }
+
+  auto apply = [this, st, address = std::move(address), sent, doc] {
+    bool overtaken{};
+    {
+      std::lock_guard lock{st->mutex};
+      overtaken = st->finish(address, sent);
+    }
+    // A write-only parameter has no VALUE
+    if(overtaken || !doc->HasMember(detail::attribute_value()))
+      return;
+    try
+    {
+      value_read r;
+      r.address = address;
+      // A write of this client since the read was sent is newer
+      r.asked = sent;
+      apply_value(r, *doc);
+    }
+    catch(...)
+    {
+    }
+  };
+  // A polled mirror's tree is the polling thread's only; the value that
+  // overtakes the answer may come before that thread applies it
+  if(m_polled)
+  {
+    m_functionQueue.enqueue(std::move(apply));
+    if(m_commandCallback)
+      m_commandCallback();
+  }
+  else
+    apply();
+  return true;
+}
+
+void oscquery_mirror_protocol::listen_value_arrived(std::string_view address)
+{
+  auto& st = *m_listenReads;
+  if(st.tracked.load(std::memory_order_acquire) == 0)
+    return;
+  std::string a{address};
+  std::lock_guard lock{st.mutex};
+  if(st.waiting.contains(a) || st.applying.contains(a))
+    st.arrived[std::move(a)] = listen_reads::clock::now();
+}
+
+void oscquery_mirror_protocol::arm_listen_read_timer()
+{
+  auto st = m_listenReads;
+  std::lock_guard lock{st->mutex};
+  if(!st->alive || st->timer_armed || !m_http)
+    return;
+  if(!st->timer)
+    st->timer = std::make_unique<boost::asio::steady_timer>(m_http->context);
+  st->timer_armed = true;
+  st->timer->expires_after(std::chrono::milliseconds(100));
+  st->timer->async_wait(
+      [this, weak = std::weak_ptr<listen_reads>{st}](const boost::system::error_code& ec) {
+    if(ec)
+      return;
+    if(auto s = weak.lock())
+      check_listen_reads();
+  });
+}
+
+void oscquery_mirror_protocol::check_listen_reads()
+{
+  // On the HTTP thread, from the timer
+  auto st = m_listenReads;
+  const auto now = listen_reads::clock::now();
+  std::vector<std::string> resend;
+  bool again{};
+  {
+    std::lock_guard lock{st->mutex};
+    st->timer_armed = false;
+    if(!st->alive)
+      return;
+    if(st->mode == listen_read_mode::unknown)
+    {
+      // No answer at all yet: a server that does not answer on the WebSocket
+      bool silent = false;
+      for(const auto& [address, sent] : st->waiting)
+        if(!sent.empty() && now - sent.front() >= listen_read_probe)
+          silent = true;
+      if(silent)
+      {
+        st->mode = listen_read_mode::http;
+        for(auto& [address, sent] : st->waiting)
+          resend.push_back(address);
+        st->waiting.clear();
+        st->waiting_count = 0;
+      }
+    }
+    else
+    {
+      // A read the server left unanswered (an address it does not have, a
+      // query it refused)
+      for(auto it = st->waiting.begin(); it != st->waiting.end();)
+      {
+        auto& sent = it->second;
+        bool late = false;
+        while(!sent.empty() && now - sent.front() >= listen_read_timeout)
+        {
+          sent.pop_front();
+          st->waiting_count--;
+          late = true;
+        }
+        if(late)
+          resend.push_back(it->first);
+        if(sent.empty())
+          it = st->waiting.erase(it);
+        else
+          ++it;
+      }
+    }
+    for(const auto& address : resend)
+      if(!st->applying.contains(address))
+        st->arrived.erase(address);
+    st->update_tracked();
+    again = st->waiting_count > 0;
+  }
+  if(!resend.empty())
+    read_over_http(resend);
+  if(again)
+    arm_listen_read_timer();
+}
+
+void oscquery_mirror_protocol::read_over_http(const std::vector<std::string>& addresses)
+{
+  if(addresses.size() > bulk_refresh_threshold)
+  {
+    // One reading of their tree rather than a request each
+    std::string parent = addresses.front();
+    for(const auto& a : addresses)
+      parent = common_parent(parent, a);
+    refresh_tree(parent);
+    return;
+  }
+  // Not looked up in the tree: on this thread it may be changing. A 404 for
+  // an address removed meanwhile is not an error (removed_recently).
+  for(const auto& a : addresses)
+    queue_value_read(a, std::nullopt, false, true);
 }
 
 void load_oscquery_device(net::device_base& dev, std::string json)

@@ -181,6 +181,28 @@ public:
   };
   value_read_stats get_value_read_stats() const;
 
+  /**
+   * After each LISTEN, the value is read again on the same WebSocket, behind
+   * it (`<path>?VALUE&FULL_PATH`): the server answers once the LISTEN is
+   * applied, so a value it changed in between is not lost. The answer is
+   * matched to its read by its FULL_PATH, never by its rank. A value of that
+   * parameter that arrives before the answer is newer than it: the answer is
+   * then dropped. A server that answers nothing on the WebSocket within
+   * listen_read_probe is read over HTTP from then on; a read it leaves
+   * unanswered for listen_read_timeout is sent again over HTTP. More than
+   * bulk_refresh_threshold reads sent over HTTP at once are one reading of
+   * the tree of their common parent.
+   */
+  enum class listen_read_mode
+  {
+    unknown,
+    websocket,
+    http
+  };
+  listen_read_mode get_listen_read_mode() const;
+  static constexpr std::chrono::milliseconds listen_read_probe{1000};
+  static constexpr std::chrono::milliseconds listen_read_timeout{5000};
+
   void set_zombie_on_remove(bool zombie_on_remove)
   {
     m_zombie_on_remove = zombie_on_remove;
@@ -235,9 +257,27 @@ private:
   // A read of the value at an address, in the queue of the values: its answer
   // (the value alone) goes to that address, whatever came before it; who waits
   // for it (pull_async) is told then, or of the failure
+  // after_listen: the read that follows a LISTEN, sent over HTTP; dropped if
+  // a value of that address arrives before its answer
   struct value_read;
   void queue_value_read(
-      std::string address, std::optional<std::promise<void>> promise, bool only_if_changed);
+      std::string address, std::optional<std::promise<void>> promise, bool only_if_changed,
+      bool after_listen = false);
+
+  // The reads that follow a LISTEN (see listen_read_mode)
+  struct listen_reads;
+  std::shared_ptr<listen_reads> m_listenReads;
+  void read_after_listen(const std::string& address);
+  // A text message of the WebSocket that answers such a read: true when it is
+  // one, matched or not, so that it is never taken for a namespace
+  bool on_listen_read_answer(const std::shared_ptr<rapidjson::Document>& doc);
+  // A value of address came: a read of it still unanswered is older
+  void listen_value_arrived(std::string_view address);
+  // Whether the read of address sent at `sent` was overtaken by a value, as
+  // it is applied: it is then done
+  void arm_listen_read_timer();
+  void check_listen_reads();
+  void read_over_http(const std::vector<std::string>& addresses);
   void on_value_read(const std::shared_ptr<value_read>& r, const std::string& message);
   void on_value_read_failed(
       const std::shared_ptr<value_read>& r, unsigned int status, const std::string& error,

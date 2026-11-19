@@ -345,6 +345,9 @@ public:
   std::atomic_bool hold_root{false};
   std::atomic_bool distinct_values{false};
   std::atomic<double> value_ms{0};
+  // Every text message of a WebSocket, on the network thread: unset, they
+  // are not answered, as by a server that takes no request on the WebSocket
+  std::function<void(ws_session&, const std::string&)> on_text;
 
   // Statistics
   std::atomic<int> tcp_open{0}, tcp_open_max{0}, tcp_total{0};
@@ -486,12 +489,14 @@ public:
       self->read();
     });
   }
-  void send(std::string text)
+  void send(std::string text) { send_frame(std::move(text), true); }
+  void send_binary(std::string data) { send_frame(std::move(data), false); }
+  void send_frame(std::string payload, bool text)
   {
-    asio::post(ws.get_executor(), [self = shared_from_this(), t = std::move(text)]() mutable {
+    asio::post(ws.get_executor(), [self = shared_from_this(), t = std::move(payload), text]() mutable {
       if(!self->open)
         return;
-      self->queue.push_back(std::move(t));
+      self->queue.push_back({std::move(t), text});
       if(self->queue.size() == 1)
         self->write_next();
     });
@@ -513,14 +518,16 @@ private:
         self->finish();
         return;
       }
+      if(self->srv.on_text && self->ws.got_text())
+        self->srv.on_text(*self, beast::buffers_to_string(self->buffer.data()));
       self->buffer.consume(self->buffer.size());
       self->read();
     });
   }
   void write_next()
   {
-    ws.text(true);
-    ws.async_write(asio::buffer(queue.front()),
+    ws.text(queue.front().second);
+    ws.async_write(asio::buffer(queue.front().first),
                    [self = shared_from_this()](beast::error_code ec, std::size_t) {
       self->queue.pop_front();
       if(ec)
@@ -547,7 +554,7 @@ private:
   websocket::stream<beast::tcp_stream> ws;
   std::shared_ptr<tcp_token> token;
   beast::flat_buffer buffer;
-  std::deque<std::string> queue;
+  std::deque<std::pair<std::string, bool>> queue;
   std::size_t idx{};
   bool open{};
 };

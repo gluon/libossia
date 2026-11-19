@@ -177,6 +177,8 @@ if(OSSIA_PROTOCOL_OSCQUERY)
   ossia_add_test(ReproMirrorReadsTest
       "${CMAKE_CURRENT_SOURCE_DIR}/Network/ReproMirrorReadsTest.cpp;${CMAKE_CURRENT_SOURCE_DIR}/../src/ossia-max/src/client_mirror.cpp;${CMAKE_CURRENT_SOURCE_DIR}/../src/ossia-max/src/change_batch.cpp")
   target_include_directories(ossia_ReproMirrorReadsTest PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../src/ossia-max/src")
+  # The value read again after a LISTEN, behind it on the WebSocket
+  ossia_add_test(ReproListenReadTest "${CMAKE_CURRENT_SOURCE_DIR}/Network/ReproListenReadTest.cpp")
   # The client against a large tree: a bench run by hand, not a ctest test
   add_executable(ossia_LargeTreeBench
       "${CMAKE_CURRENT_SOURCE_DIR}/Network/LargeTreeBench.cpp;${CMAKE_CURRENT_SOURCE_DIR}/../src/ossia-max/src/client_mirror.cpp")
