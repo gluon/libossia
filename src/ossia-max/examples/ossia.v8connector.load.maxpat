@@ -439,12 +439,23 @@
             },
             {
                 "box": {
+                    "id": "obj-26",
+                    "maxclass": "newobj",
+                    "numinlets": 1,
+                    "numoutlets": 1,
+                    "outlettype": [ "" ],
+                    "patching_rect": [ 170.0, 290.0, 60.0, 22.0 ],
+                    "text": "deferlow"
+                }
+            },
+            {
+                "box": {
                     "id": "obj-17",
                     "maxclass": "message",
                     "numinlets": 2,
                     "numoutlets": 1,
                     "outlettype": [ "" ],
-                    "patching_rect": [ 20.0, 290.0, 230.0, 22.0 ],
+                    "patching_rect": [ 20.0, 318.0, 230.0, 22.0 ],
                     "text": "connect oscquery ws://127.0.0.1:7302"
                 }
             },
@@ -455,7 +466,7 @@
                     "numinlets": 1,
                     "numoutlets": 1,
                     "outlettype": [ "" ],
-                    "patching_rect": [ 20.0, 320.0, 130.0, 22.0 ],
+                    "patching_rect": [ 20.0, 348.0, 130.0, 22.0 ],
                     "text": "ossia.client load_view"
                 }
             },
@@ -469,7 +480,7 @@
                     "numinlets": 1,
                     "numoutlets": 0,
                     "patching_rect": [ 270.0, 284.0, 450.0, 35.0 ],
-                    "text": "The receiver: an ossia.client connected by URL to the emitter's device once the emitter declared its leaves; the connection runs on its own thread."
+                    "text": "The receiver: an ossia.client connected by URL to the emitter's device once the emitter declared its leaves; the connection runs on its own thread. deferlow sends connect after the patcher has loaded, when the device listens."
                 }
             },
             {
@@ -551,8 +562,14 @@
             },
             {
                 "patchline": {
-                    "destination": [ "obj-17", 0 ],
+                    "destination": [ "obj-26", 0 ],
                     "source": [ "obj-25", 0 ]
+                }
+            },
+            {
+                "patchline": {
+                    "destination": [ "obj-17", 0 ],
+                    "source": [ "obj-26", 0 ]
                 }
             },
             {
