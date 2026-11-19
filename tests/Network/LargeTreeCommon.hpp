@@ -312,13 +312,15 @@ public:
   class ws_session;
   class http_session;
 
-  bench_server(synthetic_tree& t, double ms_per_mb)
+  // fixed_port: a port of one's own (a host that connects to it, again after
+  // a restart); 0 for a free one
+  bench_server(synthetic_tree& t, double ms_per_mb, uint16_t fixed_port = 0)
       : tree{t}
       , host_ms_per_mb{ms_per_mb}
       , acceptor{ioc}
       , osc_port{free_udp_port()}
   {
-    tcp::endpoint ep{asio::ip::make_address("127.0.0.1"), 0};
+    tcp::endpoint ep{asio::ip::make_address("127.0.0.1"), fixed_port};
     acceptor.open(ep.protocol());
     acceptor.set_option(asio::socket_base::reuse_address(true));
     acceptor.bind(ep);

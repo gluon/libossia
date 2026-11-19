@@ -25,6 +25,7 @@
 
 #include <ossia/network/oscquery/detail/json_parser.hpp>
 #include <ossia/network/local/local.hpp>
+#include <ossia/network/common/node_visitor.hpp>
 
 #include <mach/mach.h>
 
@@ -89,6 +90,8 @@ struct json_out
 struct options
 {
   std::string scenario;
+  int port = 0;
+  std::string then = "ignore";
   tree_shape shape;
   double host_ms_per_mb = 64;
   double seconds = 60;
@@ -406,7 +409,7 @@ int scenario_burst(const options& o)
 void usage()
 {
   std::puts(
-      "ossia_LargeTreeBench tree|read|loop|burst|apply [options]\n"
+      "ossia_LargeTreeBench tree|read|loop|burst|apply|serve|follow [options]\n"
       "  --tracks N           tracks added by the build (64)\n"
       "  --base-tracks N      tracks of the base set (4)\n"
       "  --devices N          devices per track (8)\n"
@@ -415,7 +418,10 @@ void usage()
       "  --seconds S          loop: how long; read: the longest wait (60)\n"
       "  --interval-ms N      burst: between two tracks (900)\n"
       "  --retry-ms N         loop: between a failure and the next attempt (1000)\n"
-      "  --json FILE          also write the result there");
+      "  --json FILE          also write the result there\n"
+      "  --port N             serve: the port (a free one)\n"
+      "  --then close|ignore|ignore-close\n"
+      "                       follow: what the client does once it follows everything");
 }
 }
 
@@ -482,6 +488,154 @@ int scenario_apply(const options& o)
   return 0;
 }
 
+// The whole tree served on --port, as Live serves its set, for a host that
+// connects to it (an ossia.client of Max): until killed, or --seconds when
+// above 0.
+int scenario_serve(const options& o)
+{
+  synthetic_tree tree{o.shape};
+  tree.present = o.shape.base_tracks + o.shape.tracks;
+  bench_server srv{tree, o.host_ms_per_mb, uint16_t(o.port)};
+  std::printf("serving %ld leaves on %s\n", tree.leaves(), srv.url().c_str());
+  std::fflush(stdout);
+  const auto t0 = clock_type::now();
+  while(o.seconds <= 0 || seconds_since(t0) < o.seconds)
+    std::this_thread::sleep_for(200ms);
+  srv.stop();
+  return 0;
+}
+
+// A client that follows every parameter of the whole tree, as one that
+// listens to everything, then (--then):
+//   close         is destroyed at once, its LISTEN still waiting to leave;
+//   ignore        once its LISTEN are sent, stops following everything
+//                 (IGNORE) and is destroyed once they are sent too;
+//   ignore-close  once its LISTEN are sent, stops following everything and
+//                 is destroyed at once.
+// The text frames the server receives are counted by kind and by 100 ms: a
+// burst is many frames in few windows. The server answers no request on the
+// WebSocket (as prism-oscquery's).
+int scenario_follow(const options& o)
+{
+  synthetic_tree tree{o.shape};
+  tree.present = o.shape.base_tracks + o.shape.tracks;
+  bench_server srv{tree, o.host_ms_per_mb};
+  sampler smp{srv};
+  json_out j;
+  common(j, o, tree);
+  j.ks("then", o.then);
+  struct frames
+  {
+    std::mutex m;
+    std::map<std::string, std::vector<double>> at;
+  } fr;
+  const auto t0 = clock_type::now();
+  srv.on_text = [&](bench_server::ws_session&, const std::string& text) {
+    const char* kind = text.find("\"LISTEN\"") != std::string::npos   ? "listen"
+                       : text.find("\"IGNORE\"") != std::string::npos ? "ignore"
+                       : text.find("?VALUE") != std::string::npos     ? "read"
+                                                                      : "other";
+    std::lock_guard lock{fr.m};
+    fr.at[kind].push_back(seconds_since(t0));
+  };
+  auto count = [&](const char* k) {
+    std::lock_guard lock{fr.m};
+    return fr.at[k].size();
+  };
+  auto describe = [&](const char* k) {
+    std::lock_guard lock{fr.m};
+    auto& v = fr.at[k];
+    std::map<long, int> windows;
+    for(double t : v)
+      windows[long(t * 10)]++;
+    int most = 0;
+    for(auto& [w, n] : windows)
+      most = std::max(most, n);
+    j.kv((std::string(k) + "_frames").c_str(), v.size());
+    j.kv((std::string(k) + "_first_s").c_str(), v.empty() ? 0. : v.front());
+    j.kv((std::string(k) + "_span_s").c_str(), v.empty() ? 0. : v.back() - v.front());
+    j.kv((std::string(k) + "_windows_of_100ms").c_str(), windows.size());
+    j.kv((std::string(k) + "_most_in_100ms").c_str(), most);
+  };
+  auto wait_count = [&](const char* k, std::size_t n, double max_s) {
+    const auto w0 = clock_type::now();
+    while(count(k) < n && seconds_since(w0) < max_s)
+      std::this_thread::sleep_for(20ms);
+    return seconds_since(w0);
+  };
+
+  auto proto = std::make_unique<ossia::oscquery::oscquery_mirror_protocol>(
+      srv.url(), bench_server::free_udp_port());
+  auto* mirror = proto.get();
+  auto dev = std::make_unique<ossia::net::generic_device>(std::move(proto), "large_tree");
+  auto fut = mirror->update_async(dev->get_root_node());
+  if(fut.wait_for(std::chrono::duration<double>(o.seconds)) != std::future_status::ready)
+  {
+    std::puts("no tree");
+    return 1;
+  }
+  std::vector<ossia::net::parameter_base*> params;
+  ossia::net::visit_parameters(
+      dev->get_root_node(),
+      [&](ossia::net::node_base&, ossia::net::parameter_base& p) { params.push_back(&p); });
+  j.kv("parameters_followed", params.size());
+  const double rss0 = resident_mb();
+  const int trees_before = srv.count_if([](const reading& r) { return r.tree(); });
+
+  // Follows everything
+  std::vector<ossia::net::parameter_base::callback_index> cbs;
+  cbs.reserve(params.size());
+  auto f0 = clock_type::now();
+  for(auto* p : params)
+    cbs.push_back(p->add_callback([](const ossia::value&) { }));
+  j.kv("follow_calls_s", seconds_since(f0));
+  j.kv("client_resident_mb_followed", resident_mb() - rss0);
+  if(o.then == "close")
+  {
+    j.kv("listen_received_before_close", count("listen"));
+    const auto c0 = clock_type::now();
+    dev.reset();
+    j.kv("close_s", seconds_since(c0));
+    std::this_thread::sleep_for(1s);
+    describe("listen");
+    describe("read");
+  }
+  else
+  {
+    wait_count("listen", params.size(), 120);
+    j.kv("all_listen_received_s", seconds_since(f0));
+    std::this_thread::sleep_for(2s);
+    j.kv("tree_readings_after_follow", srv.count_if([](const reading& r) { return r.tree(); }) - trees_before);
+    describe("listen");
+    describe("read");
+    const auto i0 = clock_type::now();
+    for(std::size_t i = 0; i < params.size(); i++)
+      params[i]->remove_callback(cbs[i]);
+    j.kv("ignore_calls_s", seconds_since(i0));
+    if(o.then == "ignore-close")
+    {
+      j.kv("ignore_received_before_close", count("ignore"));
+      const auto c0 = clock_type::now();
+      dev.reset();
+      j.kv("close_s", seconds_since(c0));
+      std::this_thread::sleep_for(1s);
+    }
+    else
+    {
+      wait_count("ignore", params.size(), 120);
+      j.kv("all_ignore_received_s", seconds_since(i0));
+      const auto c0 = clock_type::now();
+      dev.reset();
+      j.kv("close_s", seconds_since(c0));
+    }
+    describe("ignore");
+  }
+  smp.stop();
+  srv.stop();
+  write_json(o, j);
+  return 0;
+}
+
 int main(int argc, char** argv)
 {
   if(argc < 2)
@@ -513,6 +667,10 @@ int main(int argc, char** argv)
       o.retry_ms = std::atoi(v);
     else if(k == "--json")
       o.json = v;
+    else if(k == "--port")
+      o.port = std::atoi(v);
+    else if(k == "--then")
+      o.then = v;
     else
     {
       usage();
@@ -529,6 +687,10 @@ int main(int argc, char** argv)
     return scenario_burst(o);
   if(o.scenario == "apply")
     return scenario_apply(o);
+  if(o.scenario == "serve")
+    return scenario_serve(o);
+  if(o.scenario == "follow")
+    return scenario_follow(o);
   usage();
   return 2;
 }
