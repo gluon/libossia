@@ -34,31 +34,44 @@ using mirror_t = ossia::oscquery::oscquery_mirror_protocol;
 
 namespace
 {
-// The network thread of a server, held until released
+// The network thread of a server, held until released. The state is shared
+// with the job that holds the thread, and the destructor waits for that job
+// to end: it still locks the mutex after it is released.
 struct hold
 {
-  std::mutex mutex;
-  std::condition_variable cv;
-  bool held{}, released{};
+  struct state
+  {
+    std::mutex mutex;
+    std::condition_variable cv;
+    bool held{}, released{}, done{};
+  };
+  std::shared_ptr<state> st = std::make_shared<state>();
 
   explicit hold(ossia::net::network_context& ctx)
   {
-    boost::asio::post(ctx.context, [this] {
-      std::unique_lock lock{mutex};
-      held = true;
-      cv.notify_all();
-      cv.wait(lock, [this] { return released; });
+    boost::asio::post(ctx.context, [st = st] {
+      std::unique_lock lock{st->mutex};
+      st->held = true;
+      st->cv.notify_all();
+      st->cv.wait(lock, [&] { return st->released; });
+      st->done = true;
+      st->cv.notify_all();
     });
-    std::unique_lock lock{mutex};
-    cv.wait(lock, [this] { return held; });
+    std::unique_lock lock{st->mutex};
+    st->cv.wait(lock, [&] { return st->held; });
   }
   void release()
   {
-    std::lock_guard lock{mutex};
-    released = true;
-    cv.notify_all();
+    std::lock_guard lock{st->mutex};
+    st->released = true;
+    st->cv.notify_all();
   }
-  ~hold() { release(); }
+  ~hold()
+  {
+    release();
+    std::unique_lock lock{st->mutex};
+    st->cv.wait(lock, [&] { return st->done; });
+  }
 };
 
 struct client
