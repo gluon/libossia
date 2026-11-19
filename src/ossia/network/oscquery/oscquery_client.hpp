@@ -1,4 +1,5 @@
 #pragma once
+#include <atomic>
 #include <string_view>
 
 #include <ossia/detail/mutex.hpp>
@@ -30,8 +31,16 @@ struct oscquery_client
   string_map<ossia::net::parameter_base*> listening TS_GUARDED_BY(listeningMutex);
 
   std::string client_ip;
+  // Its TCP port: two clients of one machine differ by it
+  uint16_t client_port{};
+  // The name it gave with CLIENT_NAME, empty without
+  std::string name;
   std::unique_ptr<osc::sender<oscquery::osc_outbound_visitor>> sender;
+  // The UDP port it receives the values on (START_OSC_STREAMING), 0 without
+  int osc_port{};
   int remote_sender_port{};
+  // The OSC packets it sent, datagrams or WebSocket frames
+  std::atomic<int64_t> packets{};
 
 public:
   oscquery_client() = delete;
@@ -77,6 +86,7 @@ public:
   {
     sender = std::make_unique<osc::sender<oscquery::osc_outbound_visitor>>(
         proto.get_logger(), client_ip, port);
+    osc_port = port;
   }
 };
 }

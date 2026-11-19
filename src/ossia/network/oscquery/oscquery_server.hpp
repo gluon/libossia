@@ -1,4 +1,5 @@
 #pragma once
+#include <ossia/detail/json_fwd.hpp>
 #include <ossia/detail/lockfree_queue.hpp>
 #include <ossia/detail/mutex.hpp>
 #include <ossia/network/base/listening.hpp>
@@ -73,6 +74,16 @@ public:
 
   int get_ws_port() const { return m_wsPort; }
 
+  //! The answer to ?PEERS, an optional extension to the OSCQuery proposal
+  //! declared in the EXTENSIONS of HOST_INFO, as the asio server gives it:
+  //! {"CLIENTS": [...], "SENDERS": [...]}. A client: IP, PORT (TCP), NAME
+  //! (given with CLIENT_NAME), OSC_PORT and SENDER_PORT (its UDP ports, if
+  //! it streams), LISTEN (the addresses it asked for), PACKETS (the OSC
+  //! packets it sent); what the server cannot fill is omitted. A sender, a
+  //! UDP source that is none of the clients, the last 256 to send, most
+  //! recent first: IP, PORT, PACKETS, LAST_MS (since its last packet).
+  std::string query_peers();
+
   template <typename F>
   void for_each_client(F&& f) const
       noexcept(noexcept(f(std::declval<const oscquery_client&>())))
@@ -127,6 +138,11 @@ private:
   // A message from a client: origin is its connection, 0 when unknown; a
   // value its device echoes is not sent back to it
   void on_osc_message_from(const oscpack::ReceivedMessage& m, uintptr_t origin);
+
+  // CLIENT_NAME (PRISM_NAME, the name of the transition): true when doc is one
+  bool on_client_name(const connection_handler& hdl, const rapidjson::Document& doc);
+  // A datagram from a source that is none of the clients
+  void record_sender(const std::string& ip, uint16_t port);
 
   // Websocket callbacks
   void on_connectionOpen(const connection_handler& hdl);
@@ -194,6 +210,19 @@ private:
   std::mutex m_sentMutex;
   std::unordered_map<std::string, sent_value> m_sent;
   std::atomic<int64_t> m_crossingWindow{default_crossing_window.count()};
+
+  struct sender_stats
+  {
+    std::string ip;
+    uint16_t port{};
+    int64_t packets{};
+    std::chrono::steady_clock::time_point last;
+  };
+  // The UDP sources that are none of the clients, by "ip:port": past
+  // max_senders, the one silent for the longest goes
+  static constexpr std::size_t max_senders = 256;
+  std::mutex m_sendersMutex;
+  std::unordered_map<std::string, sender_stats> m_senders;
 };
 }
 

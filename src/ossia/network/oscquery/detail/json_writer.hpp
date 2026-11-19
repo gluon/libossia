@@ -29,7 +29,7 @@ public:
       std::string_view name,
       const std::vector<ossia::net::osc_server_configuration>& osc_port,
       std::string_view local_ip, int ws_port, bool prism_connections = false,
-      bool echo = false);
+      bool echo = false, bool peers = false);
 
   // Format interface
   // Queries

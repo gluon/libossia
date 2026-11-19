@@ -568,9 +568,155 @@ void oscquery_server_protocol::on_OSCMessage(
 {
   auto ident = [&] {
     std::lock_guard lck{m_clientsMutex};
-    return client_identifier(m_clients, ip);
+    auto id = client_identifier(m_clients, ip);
+    if(id)
+      for(auto& c : m_clients)
+        if((uintptr_t)c->connection.lock().get() == id)
+        {
+          c->packets++;
+          break;
+        }
+    return id;
   }();
+  if(!ident)
+    record_sender(
+        boost::asio::ip::address_v4((boost::asio::ip::address_v4::uint_type)ip.address)
+            .to_string(),
+        (uint16_t)ip.port);
   on_osc_message_from(m, ident);
+}
+
+void oscquery_server_protocol::record_sender(const std::string& ip, uint16_t port)
+{
+  std::lock_guard lock{m_sendersMutex};
+  auto [it, added] = m_senders.try_emplace(ip + ":" + std::to_string(port));
+  auto& st = it->second;
+  st.ip = ip;
+  st.port = port;
+  st.packets++;
+  st.last = std::chrono::steady_clock::now();
+
+  // A source that changes its port at each datagram does not grow the list
+  if(added && m_senders.size() > max_senders)
+  {
+    m_senders.erase(std::min_element(
+        m_senders.begin(), m_senders.end(),
+        [](const auto& a, const auto& b) { return a.second.last < b.second.last; }));
+  }
+}
+
+bool oscquery_server_protocol::on_client_name(
+    const connection_handler& hdl, const rapidjson::Document& doc)
+{
+  if(!doc.IsObject())
+    return false;
+  auto cmd = doc.FindMember("COMMAND");
+  if(cmd == doc.MemberEnd() || !cmd->value.IsString())
+    return false;
+  const std::string_view command{cmd->value.GetString()};
+  if(command != "CLIENT_NAME" && command != "PRISM_NAME")
+    return false;
+  auto data = doc.FindMember("DATA");
+  if(data == doc.MemberEnd() || !data->value.IsString())
+    return true;
+  lock_t lock(m_clientsMutex);
+  for(auto& client_p : m_clients)
+  {
+    if(*client_p == hdl)
+    {
+      client_p->name = data->value.GetString();
+      break;
+    }
+  }
+  return true;
+}
+
+std::string oscquery_server_protocol::query_peers()
+{
+  rapidjson::StringBuffer buf;
+  rapidjson::Writer<rapidjson::StringBuffer> wr{buf};
+  wr.StartObject();
+  wr.Key("CLIENTS");
+  wr.StartArray();
+  {
+    lock_t lock(m_clientsMutex);
+    for(auto& client_p : m_clients)
+    {
+      auto& c = *client_p;
+      wr.StartObject();
+      wr.Key("IP");
+      wr.String(c.client_ip.c_str());
+      wr.Key("PORT");
+      wr.Int(c.client_port);
+      if(!c.name.empty())
+      {
+        wr.Key("NAME");
+        wr.String(c.name.c_str());
+      }
+      if(c.osc_port)
+      {
+        wr.Key("OSC_PORT");
+        wr.Int(c.osc_port);
+      }
+      if(c.remote_sender_port)
+      {
+        wr.Key("SENDER_PORT");
+        wr.Int(c.remote_sender_port);
+      }
+      wr.Key("LISTEN");
+      wr.StartArray();
+      {
+        std::lock_guard lck{c.listeningMutex};
+        std::vector<std::string> paths;
+        for(auto& [path, param] : c.listening)
+          paths.push_back(path);
+        std::sort(paths.begin(), paths.end());
+        for(auto& path : paths)
+          wr.String(path.c_str());
+      }
+      wr.EndArray();
+      wr.Key("PACKETS");
+      wr.Int64(c.packets.load());
+      wr.EndObject();
+    }
+  }
+  wr.EndArray();
+  wr.Key("SENDERS");
+  wr.StartArray();
+  {
+    const auto now = std::chrono::steady_clock::now();
+    std::lock_guard lock{m_sendersMutex};
+    std::vector<const sender_stats*> senders;
+    for(auto& [key, st] : m_senders)
+    {
+      // A source that a client has since declared is that client
+      lock_t clients_lock(m_clientsMutex);
+      if(ossia::any_of(m_clients, [&st = st](const auto& c) {
+           return c->client_ip == st.ip && c->remote_sender_port == st.port;
+         }))
+        continue;
+      senders.push_back(&st);
+    }
+    std::sort(senders.begin(), senders.end(), [](auto* a, auto* b) { return a->last > b->last; });
+    for(auto* sender : senders)
+    {
+      auto& st = *sender;
+      wr.StartObject();
+      wr.Key("IP");
+      wr.String(st.ip.c_str());
+      wr.Key("PORT");
+      wr.Int(st.port);
+      wr.Key("PACKETS");
+      wr.Int64(st.packets);
+      wr.Key("LAST_MS");
+      wr.Int64(
+          std::chrono::duration_cast<std::chrono::milliseconds>(now - st.last).count());
+      wr.EndObject();
+    }
+  }
+  wr.EndArray();
+  wr.EndObject();
+  return std::string(buf.GetString(), buf.GetSize());
 }
 
 void oscquery_server_protocol::on_osc_message_from(
@@ -657,11 +803,17 @@ try
   auto ip = m_websocketServer->get_remote_ip(hdl);
   if(ip.substr(0, 7) == "::ffff:")
     ip = ip.substr(7);
+  // Its TCP port, after the last ':' of address:port (the address may be
+  // IPv6); 0 when the client has already left
+  const auto endpoint = m_websocketServer->get_remote_endpoint(hdl);
+  const auto colon = endpoint.rfind(':');
+  const int port = colon == std::string::npos ? 0 : std::atoi(endpoint.c_str() + colon + 1);
 
   {
     lock_t lock(m_clientsMutex);
     m_clients.emplace_back(std::make_unique<oscquery_client>(hdl));
     m_clients.back()->client_ip = std::move(ip);
+    m_clients.back()->client_port = port;
   }
 
   onClientConnected(m_websocketServer->get_remote_endpoint(hdl));
@@ -874,6 +1026,8 @@ ossia::net::server_reply oscquery_server_protocol::on_WSrequest(
 
     if(!doc.HasParseError())
     {
+      if(on_client_name(hdl, doc))
+        return {};
       auto s = json_query_answerer{}(*this, hdl, doc);
       return std::string{};
     }
@@ -888,7 +1042,17 @@ ossia::net::server_reply oscquery_server_protocol::on_BinaryWSrequest(
 {
   // The connection identifies the client, as for its other messages: a value
   // the device echoes does not go back to it
-  const uintptr_t origin = find_client(hdl) ? (uintptr_t)hdl.lock().get() : 0;
+  uintptr_t origin = 0;
+  {
+    lock_t lock(m_clientsMutex);
+    for(auto& c : m_clients)
+      if(*c == hdl)
+      {
+        c->packets++;
+        origin = (uintptr_t)hdl.lock().get();
+        break;
+      }
+  }
   auto handler
       = [this, origin](const oscpack::ReceivedMessage& m, const oscpack::IpEndpointName&) {
     this->on_osc_message_from(m, origin);

@@ -2288,6 +2288,115 @@ TEST_CASE("C API: CLIENT_NAME names a client", "[network_c]")
   REQUIRE(name() == "old");
 }
 
+// The server of the C API (ossia_protocol_oscquery_server_create) serves the
+// extension as the asio server does, ?PRISM_CONNECTIONS apart
+namespace
+{
+struct c_api_server
+{
+  uint16_t osc = free_port(false);
+  uint16_t ws = free_port(true);
+  ossia_device_t dev{};
+  explicit c_api_server(const char* name)
+  {
+    dev = ossia_device_create(ossia_protocol_oscquery_server_create(osc, ws), name);
+    REQUIRE(dev);
+  }
+  ~c_api_server() { ossia_device_free(dev); }
+  std::string url() const { return "ws://127.0.0.1:" + std::to_string(ws); }
+};
+}
+
+TEST_CASE("C API: C API server: PEERS and CLIENT_NAME are declared", "[network_c]")
+{
+  c_api_server s{"c_api_peers_declared"};
+  settle();
+  REQUIRE(extension(s.ws, "PEERS") == 1);
+  REQUIRE(extension(s.ws, "CLIENT_NAME") == 1);
+  // Not this server's
+  REQUIRE(extension(s.ws, "PRISM_CONNECTIONS") == -1);
+}
+
+TEST_CASE("C API: C API server: ?PEERS lists the clients and the senders", "[network_c]")
+{
+  c_api_server s{"c_api_peers_server"};
+  float_parameter(s.dev, "/level");
+  settle();
+  raw_client client{s.url()};
+  REQUIRE(client.ws.connected());
+  settle();
+
+  // Two UDP sources, the first one sent first
+  const uint16_t first = free_port(false), second = free_port(false);
+  send_osc_float("127.0.0.1", s.osc, "/level", 0.25f, "127.0.0.1", first);
+  std::this_thread::sleep_for(std::chrono::milliseconds(60));
+  send_osc_float("127.0.0.1", s.osc, "/level", 0.5f, "127.0.0.1", second);
+  settle();
+
+  auto doc = json_at(s.ws, "/?PEERS");
+  REQUIRE(!doc.HasParseError());
+  REQUIRE(doc["CLIENTS"].Size() == 1);
+  const auto& c = doc["CLIENTS"][0];
+  REQUIRE(std::string{c["IP"].GetString()} == "127.0.0.1");
+  REQUIRE(c["PORT"].GetInt() > 0);
+  REQUIRE(c["LISTEN"].IsArray());
+  REQUIRE(c["PACKETS"].IsInt64());
+  // A field the server cannot fill is omitted
+  REQUIRE(!has_key(c, "NAME"));
+  REQUIRE(!has_key(c, "OSC_PORT"));
+  REQUIRE(!has_key(c, "SENDER_PORT"));
+
+  // Most recent first
+  REQUIRE(doc["SENDERS"].Size() == 2);
+  REQUIRE(doc["SENDERS"][0]["PORT"].GetInt() == second);
+  REQUIRE(doc["SENDERS"][1]["PORT"].GetInt() == first);
+  REQUIRE(doc["SENDERS"][0]["LAST_MS"].IsInt64());
+  REQUIRE(doc["SENDERS"][0]["PACKETS"].GetInt64() == 1);
+
+  // A source that a client has since declared is that client
+  udp_sink sink{free_port(false)};
+  client.stream_to(sink.port(), first);
+  settle();
+  auto after = json_at(s.ws, "/?PEERS");
+  REQUIRE(after["SENDERS"].Size() == 1);
+  REQUIRE(after["SENDERS"][0]["PORT"].GetInt() == second);
+  REQUIRE(after["CLIENTS"][0]["OSC_PORT"].GetInt() == sink.port());
+  REQUIRE(after["CLIENTS"][0]["SENDER_PORT"].GetInt() == first);
+  // Its datagrams from then on are its packets
+  send_osc_float("127.0.0.1", s.osc, "/level", 0.75f, "127.0.0.1", first);
+  settle();
+  REQUIRE(json_at(s.ws, "/?PEERS")["CLIENTS"][0]["PACKETS"].GetInt64() == 1);
+
+  // At the root only: elsewhere it is an unknown attribute
+  REQUIRE(http_status(s.ws, "/level?PEERS") == 204);
+  REQUIRE(http_status(s.ws, "/nothing?PEERS") == 404);
+}
+
+TEST_CASE("C API: C API server: CLIENT_NAME names a client", "[network_c]")
+{
+  c_api_server s{"c_api_client_name_server"};
+  settle();
+  raw_client client{s.url()};
+  REQUIRE(client.ws.connected());
+  auto name = [&] {
+    settle();
+    auto doc = json_at(s.ws, "/?PEERS");
+    if(doc.HasParseError() || !doc.IsObject() || !doc.HasMember("CLIENTS")
+       || doc["CLIENTS"].Size() != 1)
+      return std::string{"no ?PEERS"};
+    const auto& c = doc["CLIENTS"][0];
+    return has_key(c, "NAME") ? std::string{c["NAME"].GetString()} : std::string{"absent"};
+  };
+  REQUIRE(name() == "absent");
+  client.ws.send_message(std::string{"{\"COMMAND\":\"CLIENT_NAME\",\"DATA\":\"one\"}"});
+  REQUIRE(name() == "one");
+  client.ws.send_message(std::string{"{\"COMMAND\":\"CLIENT_NAME\",\"DATA\":12}"});
+  REQUIRE(name() == "one");
+  // PRISM_NAME still does, during the transition
+  client.ws.send_message(std::string{"{\"COMMAND\":\"PRISM_NAME\",\"DATA\":\"old\"}"});
+  REQUIRE(name() == "old");
+}
+
 namespace
 {
 // A WebSocket client that opens its connection and resets it at once: with

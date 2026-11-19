@@ -112,7 +112,11 @@ public:
             r.type = ossia::net::server_reply::data_type::json;
             return r;
           }
-          // At the root only: elsewhere it is an attribute this server does not know
+        }
+        // An optional extension to the proposal, declared in EXTENSIONS. At
+        // the root only: elsewhere it is an attribute this server does not know
+        if constexpr(requires { proto.query_peers(); })
+        {
           if(path == "/" && parameters.find("PEERS") != parameters.end())
           {
             ossia::net::server_reply r{proto.query_peers()};
@@ -231,7 +235,7 @@ public:
           return oscquery::json_writer::query_host_info(
               proto.get_device().get_name(), transports(), local_client_ip,
               proto.get_ws_port(), requires { proto.query_connections(); },
-              proto.get_device().has_echo());
+              proto.get_device().has_echo(), requires { proto.query_peers(); });
         }
       }
       return {};
