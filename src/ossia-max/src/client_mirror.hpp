@@ -77,9 +77,15 @@ class oscquery_connect_attempt
 {
 public:
   // client_name: the name given to a server that lists its clients; the
-  // device's name when empty.
+  // device's name when empty. probe: the server's port is tried first, and a
+  // server that refuses the connection (it just closed, its announcement not
+  // yet withdrawn) ends the attempt with nothing built nor logged as an error
+  // (logged at debug level).
   oscquery_connect_attempt(
-      std::string ws_url, std::string device_name, std::string client_name = {});
+      std::string ws_url, std::string device_name, std::string client_name = {},
+      bool probe = false);
+  // How long the probe waits for the server's port.
+  static constexpr int probe_ms = 500;
   // Gives the build up and waits for its thread at most abandon_after; a
   // build still running then (a server that accepts the WebSocket and never
   // answers the tree request) is left to end on its own, without a word.
@@ -127,15 +133,21 @@ private:
   std::thread m_thread;
 };
 
-// The OSCQuery devices announced over mDNS (_oscjson._tcp), each mirrored:
-// what ossia.client finds by name, and what ossia.fuzzysearch searches.
+// The OSCQuery devices announced over mDNS (_oscjson._tcp): what
+// ossia.client finds by name, and what ossia.fuzzysearch searches. The
+// directory listens to the network and opens no connection by itself: a
+// device is mirrored only once asked for (request, request_all), and stays
+// mirrored while it is announced.
 // Every mirror is built on a thread of its own (oscquery_connect_attempt),
 // never on the thread that calls poll: built there, a mirror of a server of
 // the same Max, whose network context that thread polls, could never
-// connect. A build that fails is tried again every retry_ms while the device
-// is announced, and a mirror whose WebSocket goes down is dropped, reported,
-// and built again the same way. Each mirror is named after its device, and
-// gives a server that lists its clients the name max_client_<process>.
+// connect. A build first tries the server's port: one that refuses it (a
+// server that just closed, its announcement not withdrawn yet) is not
+// built, and nothing is logged as an error. A build that fails is tried again
+// every retry_ms while the device is announced, and a mirror whose WebSocket
+// goes down is dropped, reported, and built again the same way. Each mirror is
+// named after its device, and gives a server that lists its clients the name
+// max_client_<process>.
 class oscquery_directory
 {
 public:
@@ -161,9 +173,26 @@ public:
   void inject(bool added, std::string name, std::string host = {}, std::string port = {});
 
   // Any thread. The mirror of the device announced under that name, nullptr
-  // while it is not built.
+  // while it is not built. Asks for nothing.
   std::shared_ptr<ossia::net::generic_device> find(const std::string& name) const;
+  // The mirrors built.
   std::vector<std::shared_ptr<ossia::net::generic_device>> devices() const;
+  // The names announced, mirrored or not.
+  std::vector<std::string> names() const;
+
+  enum class status
+  {
+    absent,   // not announced
+    building, // asked for, its mirror on its way (from the next poll)
+    failed,   // asked for, the last build failed: tried again every retry_ms
+    ready     // mirrored
+  };
+  // Any thread. Asks for the mirror of the device announced under that name:
+  // built from the next poll on. The device once it is ready.
+  std::shared_ptr<ossia::net::generic_device>
+  request(const std::string& name, status* out = nullptr);
+  // Any thread. Asks for the mirror of every device announced now.
+  void request_all();
 
   // Any thread. The instance name under which this machine announces the
   // server whose WebSocket listens on ws_port: the name it was given, or the

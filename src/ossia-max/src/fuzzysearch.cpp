@@ -74,6 +74,10 @@ void fuzzysearch::search(fuzzysearch* x, t_symbol* s, long argc, t_atom* argv)
     // gather all known devices
     // first all ZeroConf devices
     x->m_roots.clear();
+    // Searching every device needs their trees: the directory mirrors the
+    // devices announced, which it does only when asked; those still on their
+    // way are searched at the next search
+    ZeroconfOscqueryListener::request_all();
     auto oscq_devices = ZeroconfOscqueryListener::get_devices();
     auto minuit_devices = ZeroconfMinuitListener::get_devices();
 

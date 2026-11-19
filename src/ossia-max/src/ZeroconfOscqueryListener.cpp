@@ -24,9 +24,28 @@ ZeroconfOscqueryListener::~ZeroconfOscqueryListener()
 }
 
 std::shared_ptr<ossia::net::generic_device>
-ZeroconfOscqueryListener::find_device(const std::string& instance)
+ZeroconfOscqueryListener::find_device(const std::string& instance, bool* building)
 {
-  return s_directory ? s_directory->find(instance) : nullptr;
+  if(building)
+    *building = false;
+  if(!s_directory)
+    return nullptr;
+  oscquery_directory::status st{};
+  auto dev = s_directory->request(instance, &st);
+  if(building)
+    *building = st == oscquery_directory::status::building;
+  return dev;
+}
+
+void ZeroconfOscqueryListener::request_all()
+{
+  if(s_directory)
+    s_directory->request_all();
+}
+
+std::vector<std::string> ZeroconfOscqueryListener::get_names()
+{
+  return s_directory ? s_directory->names() : std::vector<std::string>{};
 }
 
 std::vector<std::shared_ptr<ossia::net::generic_device>>

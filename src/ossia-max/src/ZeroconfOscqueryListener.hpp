@@ -25,9 +25,17 @@ public:
   ZeroconfOscqueryListener();
   ~ZeroconfOscqueryListener();
 
+  // The mirror of the device announced under that name, asked for: nullptr
+  // until it is built (building says whether it is on its way). The
+  // directory connects to a device only once asked for.
   static std::shared_ptr<ossia::net::generic_device>
-  find_device(const std::string& name);
+  find_device(const std::string& name, bool* building = nullptr);
+  // The mirrors built.
   static std::vector<std::shared_ptr<ossia::net::generic_device>> get_devices();
+  // Asks for the mirror of every device announced (ossia.fuzzysearch).
+  static void request_all();
+  // The names announced, mirrored or not.
+  static std::vector<std::string> get_names();
 
   void browse();
 

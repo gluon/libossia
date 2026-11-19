@@ -461,8 +461,16 @@ void client::connect_impl(client* x)
     }
     else
     {
-      // Connect by device name : retrieve connection info
-      x->m_device = ZeroconfOscqueryListener::find_device(name);
+      // Connect by device name : retrieve connection info. The directory
+      // mirrors an OSCQuery device only once asked for: while its mirror is
+      // on its way, the object waits without reporting a failure.
+      bool building = false;
+      x->m_device = ZeroconfOscqueryListener::find_device(name, &building);
+      if(!x->m_device && building)
+      {
+        clock_delay(x->m_clock, 50);
+        return;
+      }
       if(!x->m_device)
       {
         x->m_device = ZeroconfMinuitListener::find_device(name);
@@ -572,7 +580,8 @@ void client::attempt_check_impl(client* x)
 void client::get_devices(client* x)
 {
   auto minuit_devices = ZeroconfMinuitListener::get_devices();
-  auto oscq_devices = ZeroconfOscqueryListener::get_devices();
+  // Announced, whether mirrored or not: listing them connects to none
+  auto oscq_devices = ZeroconfOscqueryListener::get_names();
 
   t_atom a;
   A_SETLONG(&a, minuit_devices.size() + oscq_devices.size());
@@ -586,10 +595,10 @@ void client::get_devices(client* x)
     outlet_anything(x->m_dumpout, gensym("device"), 2, av.data());
   }
 
-  for(const auto& dev : oscq_devices)
+  for(const auto& name : oscq_devices)
   {
     A_SETSYM(av.data(), gensym("oscquery"));
-    A_SETSYM(av.data() + 1, gensym(dev->get_name().c_str()));
+    A_SETSYM(av.data() + 1, gensym(name.c_str()));
     outlet_anything(x->m_dumpout, gensym("device"), 2, av.data());
   }
 }

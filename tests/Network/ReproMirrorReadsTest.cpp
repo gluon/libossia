@@ -527,10 +527,11 @@ TEST_CASE("ossia-max: the directory stops its mirrors when Max quits", "[directo
   ossia::max_binding::oscquery_directory d;
   d.inject(true, "judge", "127.0.0.1", std::to_string(s.port));
   std::shared_ptr<ossia::net::generic_device> dev;
+  // Asked for, as ossia.client asks for the name it connects to
   for(int i = 0; i < 400 && !dev; i++)
   {
+    dev = d.request("judge");
     d.poll();
-    dev = d.find("judge");
     std::this_thread::sleep_for(25ms);
   }
   REQUIRE(dev);
@@ -565,6 +566,127 @@ TEST_CASE("ossia-max: the directory stops its mirrors when Max quits", "[directo
   CHECK(d.find("judge") == dev);
   std::printf("directory-shutdown: %d value reads queued, WebSocket open %d, requests begun after "
               "the shutdown %d\n", queued, int(s.ws_open), later);
+}
+
+
+// The directory listens to mDNS and opens no connection by itself: a device
+// announced is mirrored only once asked for (ossia.client connect <name>,
+// ossia.fuzzysearch). Before, every Max with the package connected to every
+// device announced on the network.
+TEST_CASE("ossia-max: the directory mirrors a device only once asked for", "[directory-on-demand]")
+{
+  tree_shape sh;
+  sh.base_tracks = 1;
+  sh.tracks = 0;
+  sh.devices = 1;
+  sh.parameters = 4;
+  synthetic_tree tree{sh};
+  bench_server a{tree, 0}, b{tree, 0};
+  ossia::max_binding::oscquery_directory d;
+  d.inject(true, "asked", "127.0.0.1", std::to_string(a.port));
+  d.inject(true, "searched", "127.0.0.1", std::to_string(b.port));
+
+  // Announced, polled for 1.5 s as the browse clock does, asked for by nobody
+  for(int i = 0; i < 60; i++)
+  {
+    d.poll();
+    std::this_thread::sleep_for(25ms);
+  }
+  const int unasked_a = a.tcp_total, unasked_b = b.tcp_total;
+  // The directory browses the network too: other devices may be announced
+  const auto names = d.names();
+  auto listed = [&](const char* n) { return std::find(names.begin(), names.end(), n) != names.end(); };
+  std::printf("directory-on-demand: announced %zu, connections without a request: %d and %d\n",
+              names.size(), unasked_a, unasked_b);
+  CHECK(unasked_a == 0);
+  CHECK(unasked_b == 0);
+  CHECK(d.find("asked") == nullptr);
+  CHECK(d.devices().empty());
+  CHECK(listed("asked"));
+  CHECK(listed("searched"));
+
+  // ossia.client connect asked: mirrored, the other one untouched
+  ossia::max_binding::oscquery_directory::status st{};
+  std::shared_ptr<ossia::net::generic_device> dev;
+  for(int i = 0; i < 400 && !dev; i++)
+  {
+    dev = d.request("asked", &st);
+    d.poll();
+    std::this_thread::sleep_for(25ms);
+  }
+  REQUIRE(dev);
+  CHECK(st == ossia::max_binding::oscquery_directory::status::ready);
+  CHECK(a.ws_open == 1);
+  CHECK(b.tcp_total == 0);
+  CHECK(d.request("nothing", &st) == nullptr);
+  CHECK(st == ossia::max_binding::oscquery_directory::status::absent);
+
+  // Another name asked for (request_all, as ossia.fuzzysearch asks, would
+  // also mirror the devices of the network around this test)
+  std::shared_ptr<ossia::net::generic_device> other;
+  for(int i = 0; i < 400 && !other; i++)
+  {
+    other = d.request("searched");
+    d.poll();
+    std::this_thread::sleep_for(25ms);
+  }
+  CHECK(other);
+  CHECK(b.ws_open == 1);
+  CHECK(d.devices().size() == 2);
+  d.shutdown();
+}
+
+// A server of this Max closes (a patch with an ossia.device closed) while its
+// announcement is still there: the directory, which mirrored it, saw its
+// WebSocket go down and built it again a second later, and each build logged
+// "HTTP Error: <host>:<port>/?HOST_INFO=1: Connection refused" and the same
+// for the tree, in red in Max's console. A server that refuses its port is
+// not built again, and its refusal is logged at debug level only.
+TEST_CASE("ossia-max: the mirror of a server that closed is not built against it", "[directory-closed-server]")
+{
+  auto sink = std::make_shared<captured_log>();
+  auto& sinks = ossia::logger().sinks();
+  sinks.push_back(sink);
+  tree_shape sh;
+  sh.base_tracks = 1;
+  sh.tracks = 0;
+  sh.devices = 1;
+  sh.parameters = 4;
+  synthetic_tree tree{sh};
+  auto srv = std::make_unique<bench_server>(tree, 0);
+  const auto port = srv->port;
+  ossia::max_binding::oscquery_directory d;
+  d.inject(true, "closing", "127.0.0.1", std::to_string(port));
+  std::shared_ptr<ossia::net::generic_device> dev;
+  for(int i = 0; i < 400 && !dev; i++)
+  {
+    dev = d.request("closing");
+    d.poll();
+    std::this_thread::sleep_for(25ms);
+  }
+  REQUIRE(dev);
+  dev.reset();
+  sink->take();
+
+  // The server closes, its announcement stays: lost, then 3 s of attempts
+  srv.reset();
+  bool lost = false;
+  for(int i = 0; i < 160; i++)
+  {
+    auto ch = d.poll();
+    for(auto& n : ch.lost)
+      lost = lost || n == "closing";
+    std::this_thread::sleep_for(25ms);
+  }
+  const auto lines = sink->take();
+  sinks.erase(std::remove(sinks.begin(), sinks.end(), sink), sinks.end());
+  std::printf("directory-closed-server: lost %d, %zu lines written\n", int(lost), lines.size());
+  for(auto& l : lines)
+    std::printf("  %s\n", l.c_str());
+  CHECK(lost);
+  CHECK(d.find("closing") == nullptr);
+  CHECK(lines.empty());
+  d.shutdown();
 }
 
 
@@ -603,6 +725,7 @@ TEST_CASE("ossia-max: a mirror build is given up at quit, silently", "[silent-bu
     const int before = srv.http_requests;
     for(int i = 0; i < 400 && srv.http_requests <= before; i++)
     {
+      d->request("silent");
       d->poll();
       std::this_thread::sleep_for(5ms);
     }

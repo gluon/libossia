@@ -3132,17 +3132,23 @@ struct dns_sd_announcement
 };
 
 // The directory polled every 100 ms, as the browse clock of ossia-max does,
-// until `done` or `timeout_ms`; what it reported meanwhile is gathered.
+// until `done` or `timeout_ms`; what it reported meanwhile is gathered. The
+// directory mirrors a device only once asked for: the names in `wanted` are
+// asked for at each poll, as ossia.client asks for the name it connects to.
 struct directory_poller
 {
   ossia::max_binding::oscquery_directory dir;
-  std::vector<std::string> removed, lost;
+  std::vector<std::string> removed, lost, wanted;
+
+  void want(const std::string& name) { wanted.push_back(name); }
 
   template <typename F>
   bool until(F done, int timeout_ms)
   {
     for(int t = 0; t <= timeout_ms; t += 100)
     {
+      for(const auto& name : wanted)
+        dir.request(name);
       auto ch = dir.poll();
       removed.insert(removed.end(), ch.removed.begin(), ch.removed.end());
       lost.insert(lost.end(), ch.lost.begin(), ch.lost.end());
@@ -3210,6 +3216,7 @@ TEST_CASE("oscquery_directory_finds_its_own_device", "oscquery_directory_finds_i
   });
 
   directory_poller p;
+  p.want(name);
   const bool found = p.until([&] {
     auto d = p.dir.find(name);
     return d && ossia::net::find_node(d->get_root_node(), "/foo/bar");
@@ -3258,7 +3265,10 @@ TEST_CASE("oscquery_directory_keeps_its_build", "oscquery_directory_keeps_its_bu
   };
 
   directory_poller p;
+  p.want(name);
   p.dir.inject(true, name, "127.0.0.1", std::to_string(ws));
+  p.dir.poll(); // the announcement is seen
+  p.dir.request(name);
   p.dir.poll(); // the build starts
   p.dir.inject(false, name);
   p.dir.inject(true, name, "127.0.0.1", std::to_string(ws));
@@ -3304,6 +3314,7 @@ TEST_CASE("oscquery_directory_names_its_client", "oscquery_directory_names_its_c
   });
 
   directory_poller p;
+  p.want(name);
   const bool found = p.until([&] { return p.dir.find(name) != nullptr; }, 15000);
   std::string connections;
   const bool named = found && p.until([&] {
@@ -3334,6 +3345,7 @@ TEST_CASE("oscquery_directory_follows_the_websocket", "oscquery_directory_follow
   REQUIRE(announcement.announce());
 
   directory_poller p;
+  p.want(name);
   INFO("step: the device is built");
   REQUIRE(p.until([&] { return p.dir.find(name) != nullptr; }, 15000));
 
@@ -3364,6 +3376,7 @@ TEST_CASE("oscquery_directory_retries_a_failed_build", "oscquery_directory_retri
   REQUIRE(announcement.announce());
 
   directory_poller p;
+  p.want(name);
   p.until([] { return false; }, 4000);
   INFO("step: nothing built while the server is down");
   REQUIRE(p.dir.find(name) == nullptr);

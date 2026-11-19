@@ -3,6 +3,7 @@
 
 #include "client_mirror.hpp"
 
+#include <ossia/detail/logger.hpp>
 #include <ossia/network/minuit/minuit.hpp>
 
 #include <servus/listener.h>
@@ -86,14 +87,23 @@ bool oscquery_server_reachable(std::string_view ws_url, int timeout_ms)
 }
 
 oscquery_connect_attempt::oscquery_connect_attempt(
-    std::string ws_url, std::string device_name, std::string client_name)
+    std::string ws_url, std::string device_name, std::string client_name, bool probe)
 {
   // The thread holds the state, not this object: a build given up can end
   // after the attempt is gone
   m_thread = std::thread([st = m_state, url = std::move(ws_url), name = std::move(device_name),
-                          client = std::move(client_name)]() mutable {
+                          client = std::move(client_name), probe]() mutable {
     try
     {
+      // A server that just closed, still announced: its port refuses, and a
+      // mirror built on it would log the refusals of its HTTP requests
+      if(probe && !oscquery_server_reachable(url, probe_ms))
+      {
+        ossia::logger().debug("{}: the server does not answer on its port, not mirrored", url);
+        st->error = url + " does not answer";
+        st->done = true;
+        return;
+      }
       auto mirror = std::make_unique<ossia::oscquery::oscquery_mirror_protocol>(url);
       mirror->set_client_name(std::move(client));
       auto* proto = mirror.get();
@@ -182,6 +192,10 @@ struct oscquery_directory::impl final : servus::Listener
     ossia::oscquery::oscquery_mirror_protocol* mirror{};
     std::unique_ptr<oscquery_connect_attempt> attempt;
     clock::time_point next_try{};
+    // Asked for: mirrored while announced
+    bool wanted{};
+    // The last build failed
+    bool failed{};
   };
 
   servus::Servus service{"_oscjson._tcp"};
@@ -301,7 +315,9 @@ oscquery_directory::changes oscquery_directory::poll()
       if(e.url != url)
       {
         d.abandon(e);
+        const bool wanted = e.wanted;
         e = impl::entry{};
+        e.wanted = wanted;
         e.host = host;
         e.port = port;
         e.url = url;
@@ -329,10 +345,12 @@ oscquery_directory::changes oscquery_directory::poll()
       {
         e.mirror = polled_oscquery_mirror(*dev);
         e.device = std::move(dev);
+        e.failed = false;
       }
       else
       {
         e.next_try = now + std::chrono::milliseconds(retry_ms);
+        e.failed = true;
       }
     }
     else if(e.device)
@@ -347,9 +365,9 @@ oscquery_directory::changes oscquery_directory::poll()
         out.lost.push_back(name);
       }
     }
-    else if(now >= e.next_try)
+    else if(e.wanted && now >= e.next_try)
     {
-      e.attempt = std::make_unique<oscquery_connect_attempt>(e.url, name, d.client_name);
+      e.attempt = std::make_unique<oscquery_connect_attempt>(e.url, name, d.client_name, true);
     }
   }
 
@@ -433,6 +451,41 @@ std::optional<std::string> oscquery_directory::announced_name(int ws_port) const
     if(e.port == port && host_label(e.host) == self)
       return name;
   return std::nullopt;
+}
+
+std::vector<std::string> oscquery_directory::names() const
+{
+  std::lock_guard lock{m_impl->mutex};
+  std::vector<std::string> out;
+  for(const auto& [name, e] : m_impl->entries)
+    out.push_back(name);
+  return out;
+}
+
+std::shared_ptr<ossia::net::generic_device>
+oscquery_directory::request(const std::string& name, status* out)
+{
+  std::lock_guard lock{m_impl->mutex};
+  auto it = m_impl->entries.find(name);
+  status st = status::absent;
+  std::shared_ptr<ossia::net::generic_device> dev;
+  if(it != m_impl->entries.end())
+  {
+    auto& e = it->second;
+    e.wanted = true;
+    dev = e.device;
+    st = dev ? status::ready : (e.failed && !e.attempt ? status::failed : status::building);
+  }
+  if(out)
+    *out = st;
+  return dev;
+}
+
+void oscquery_directory::request_all()
+{
+  std::lock_guard lock{m_impl->mutex};
+  for(auto& [name, e] : m_impl->entries)
+    e.wanted = true;
 }
 
 std::vector<std::shared_ptr<ossia::net::generic_device>> oscquery_directory::devices() const
