@@ -210,6 +210,79 @@ TEST_CASE("HOST_INFO: EXTENDED_TYPE is declared when it is served", "[hostinfo-e
   CHECK(declared);
 }
 
+// Proposal, line 84: an attribute not listed in EXTENSIONS is not supported.
+// Every attribute of a node that has them all is declared, on both servers.
+TEST_CASE("HOST_INFO: every attribute served is declared", "[hostinfo-every-attribute]")
+{
+  const bool use_asio = GENERATE(false, true);
+  std::unique_ptr<api_server> api;
+  std::unique_ptr<asio_server> asio;
+  ossia::net::node_base* root{};
+  if(use_asio)
+  {
+    asio = std::make_unique<asio_server>();
+    root = &asio->root();
+  }
+  else
+  {
+    api = std::make_unique<api_server>();
+    root = &api->root();
+  }
+  auto& n = ossia::net::create_node(*root, "/all");
+  auto* p = n.create_parameter(ossia::val_type::FLOAT);
+  p->set_value(0.5f);
+  p->set_domain(ossia::make_domain(0.f, 1.f));
+  p->set_bounding(ossia::bounding_mode::CLIP);
+  p->set_repetition_filter(ossia::repetition_filter::ON);
+  p->set_unit(ossia::parse_pretty_unit("gain.linear"));
+  ossia::net::set_default_value(n, 0.25f);
+  ossia::net::set_tags(n, std::vector<std::string>{"a"});
+  ossia::net::set_refresh_rate(n, 10);
+  ossia::net::set_priority(n, 2.f);
+  ossia::net::set_value_step_size(n, 0.1);
+  ossia::net::set_instance_bounds(n, ossia::net::instance_bounds{0, 4});
+  ossia::net::set_critical(n, true);
+  ossia::net::set_hidden(n, true);
+  ossia::net::set_disabled(n, true);
+  ossia::net::set_description(n, std::string("all of them"));
+  ossia::net::set_app_name(n, std::string("app"));
+  ossia::net::set_app_creator(n, std::string("someone"));
+  ossia::net::set_app_version(n, std::string("1"));
+  if(asio)
+    asio->start();
+  const uint16_t ws = asio ? asio->ws : api->ws;
+
+  auto node = http_get(ws, "/all");
+  auto info = http_get(ws, "/?HOST_INFO");
+  show("hostinfo-every-attribute", "/all", node);
+  rapidjson::Document dn, di;
+  dn.Parse(node.body.c_str());
+  di.Parse(info.body.c_str());
+  REQUIRE(!dn.HasParseError());
+  REQUIRE(!di.HasParseError());
+  REQUIRE(di.HasMember("EXTENSIONS"));
+  const auto& ext = di["EXTENSIONS"];
+  std::vector<std::string> missing;
+  int served = 0;
+  for(auto it = dn.MemberBegin(); it != dn.MemberEnd(); ++it)
+  {
+    const std::string key{it->name.GetString()};
+    // Always there, not optional (proposal, lines 79 to 81)
+    if(key == "FULL_PATH" || key == "CONTENTS")
+      continue;
+    served++;
+    if(!ext.HasMember(key.c_str()) || !ext[key.c_str()].IsTrue())
+      missing.push_back(key);
+  }
+  std::string list;
+  for(auto& m : missing)
+    list += m + " ";
+  std::printf("hostinfo-every-attribute: %s server, %d attributes served, not declared: %s\n",
+              use_asio ? "asio" : "C API", served, list.c_str());
+  CHECK(served >= 20);
+  CHECK(missing.empty());
+}
+
 // A parameter with a unit gets one EXTENDED_TYPE key, not two.
 TEST_CASE("JSON: one EXTENDED_TYPE key for a parameter with a unit", "[extended-type-twice]")
 {
