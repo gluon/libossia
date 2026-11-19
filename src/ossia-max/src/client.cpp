@@ -688,6 +688,9 @@ void client::disconnect_impl(client* x)
     // to on_node_removing signal
     x->unregister_children();
     x->stop_bundles();
+    // Destroyed on a thread of its own when this was its last reference: a
+    // device the size of a Live set held Max 150 ms or more
+    release_device(std::move(x->m_device));
     x->m_device = nullptr;
     x->m_oscq_protocol = nullptr;
     x->m_tree_read = {};

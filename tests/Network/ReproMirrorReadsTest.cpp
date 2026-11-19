@@ -16,6 +16,8 @@
 #include "include_catch.hpp"
 
 #include <ossia/detail/logger.hpp>
+#include <ossia/network/local/local.hpp>
+#include <ossia/network/oscquery/detail/json_parser.hpp>
 
 #include <spdlog/sinks/base_sink.h>
 
@@ -568,6 +570,49 @@ TEST_CASE("ossia-max: the directory stops its mirrors when Max quits", "[directo
               "the shutdown %d\n", queued, int(s.ws_open), later);
 }
 
+
+// The device of an ossia.client whose server reloads is let go on Max's
+// scheduler (the directory's clock): destroyed there, a device the size of a
+// Live set held the scheduler, and Max's main thread with it, 150 to 170 ms
+// (342,992 leaves). release_device destroys it on a thread of its own.
+TEST_CASE("ossia-max: a device let go is destroyed on a thread of its own", "[device-released]")
+{
+  tree_shape sh;
+  synthetic_tree tree{sh};
+  tree.present = sh.base_tracks + sh.tracks;
+  std::string all;
+  tree.json("/", all);
+  auto doc = ossia::oscquery::json_parser::parse(all);
+  auto build = [&] {
+    auto dev = std::make_shared<ossia::net::generic_device>(
+        std::make_unique<ossia::net::multiplex_protocol>(), "released");
+    ossia::oscquery::json_parser::parse_namespace(dev->get_root_node(), *doc);
+    return dev;
+  };
+
+  // The last reference: the caller does not wait for the destruction
+  auto dev = build();
+  REQUIRE(count_leaves(dev->get_root_node()) == tree.leaves());
+  std::weak_ptr<ossia::net::generic_device> watch = dev;
+  const auto t0 = clock_type::now();
+  ossia::max_binding::release_device(std::move(dev));
+  const double call_ms = seconds_since(t0) * 1000;
+  const auto t1 = clock_type::now();
+  ossia::max_binding::join_released_devices();
+  const double destroy_ms = seconds_since(t1) * 1000 + call_ms;
+  std::printf("device-released: %ld leaves, the call %.2f ms, destroyed within %.1f ms\n",
+              tree.leaves(), call_ms, destroy_ms);
+  CHECK(call_ms < 20);
+  CHECK(watch.expired());
+
+  // Another holder: let go only, not destroyed
+  auto shared = build();
+  auto other = shared;
+  ossia::max_binding::release_device(std::move(shared));
+  ossia::max_binding::join_released_devices();
+  CHECK(other.use_count() == 1);
+  CHECK(count_leaves(other->get_root_node()) == tree.leaves());
+}
 
 // The directory listens to mDNS and opens no connection by itself: a device
 // announced is mirrored only once asked for (ossia.client connect <name>,

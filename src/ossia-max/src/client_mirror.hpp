@@ -48,6 +48,16 @@ polled_oscquery_mirror(ossia::net::device_base& dev)
   return mirror;
 }
 
+// Destroys dev on a thread of its own when the caller holds its last
+// reference, else only lets it go. A device the size of a Live set (342,992
+// nodes) takes 150 ms or more to destroy, and was destroyed on Max's
+// scheduler (an ossia.client whose server reloads), Max's main thread held
+// as long. Nothing of Max may still point into its tree: the client has
+// unregistered its objects and disconnected its slots.
+void release_device(std::shared_ptr<ossia::net::generic_device> dev);
+// Waits for the devices released and still being destroyed (Max quits).
+void join_released_devices();
+
 // What applying the tree changes may take of Max's main thread at each poll;
 // the rest waits for the next poll, at once. A reading of the tracks of a Live
 // set of 64 tracks takes 110 to 120 ms to apply whole, the tree read again

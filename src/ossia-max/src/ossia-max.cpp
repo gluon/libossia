@@ -395,6 +395,8 @@ void ossia_max::quit(ossia_max* x)
   for(auto* c : x->clients.reference())
     if(c->m_device)
       c->m_device->get_protocol().stop();
+  // The devices let go and still being destroyed
+  join_released_devices();
 }
 
 void ossia_max::discover_network_devices(ossia_max*)

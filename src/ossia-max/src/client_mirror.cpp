@@ -86,6 +86,58 @@ bool oscquery_server_reachable(std::string_view ws_url, int timeout_ms)
   }
 }
 
+namespace
+{
+struct device_releaser
+{
+  struct job
+  {
+    std::thread thread;
+    std::shared_ptr<std::atomic_bool> done;
+  };
+  std::mutex mutex;
+  std::vector<job> jobs;
+};
+device_releaser& releaser()
+{
+  static device_releaser r;
+  return r;
+}
+}
+
+void release_device(std::shared_ptr<ossia::net::generic_device> dev)
+{
+  if(!dev || dev.use_count() > 1)
+    return;
+  auto& r = releaser();
+  std::lock_guard lock{r.mutex};
+  // Those done are joined now
+  std::erase_if(r.jobs, [](device_releaser::job& j) {
+    if(!*j.done)
+      return false;
+    j.thread.join();
+    return true;
+  });
+  auto done = std::make_shared<std::atomic_bool>(false);
+  r.jobs.push_back({std::thread([d = std::move(dev), done]() mutable {
+    d.reset();
+    *done = true;
+  }), done});
+}
+
+void join_released_devices()
+{
+  std::vector<device_releaser::job> jobs;
+  {
+    auto& r = releaser();
+    std::lock_guard lock{r.mutex};
+    jobs.swap(r.jobs);
+  }
+  for(auto& j : jobs)
+    if(j.thread.joinable())
+      j.thread.join();
+}
+
 oscquery_connect_attempt::oscquery_connect_attempt(
     std::string ws_url, std::string device_name, std::string client_name, bool probe)
 {
@@ -292,6 +344,16 @@ oscquery_directory::changes oscquery_directory::poll()
   }
 
   const auto now = impl::clock::now();
+  // The devices let go are destroyed on threads of their own, after the lock
+  struct release_after
+  {
+    std::vector<std::shared_ptr<ossia::net::generic_device>> devices;
+    ~release_after()
+    {
+      for(auto& dev : devices)
+        release_device(std::move(dev));
+    }
+  } released;
   std::lock_guard lock{d.mutex};
   if(d.stopped)
     return out;
@@ -316,6 +378,7 @@ oscquery_directory::changes oscquery_directory::poll()
       {
         d.abandon(e);
         const bool wanted = e.wanted;
+        released.devices.push_back(std::move(e.device));
         e = impl::entry{};
         e.wanted = wanted;
         e.host = host;
@@ -328,6 +391,7 @@ oscquery_directory::changes oscquery_directory::poll()
     else if(auto it = d.entries.find(name); it != d.entries.end())
     {
       d.abandon(it->second);
+      released.devices.push_back(std::move(it->second.device));
       d.entries.erase(it);
       out.removed.push_back(name);
     }
@@ -359,7 +423,7 @@ oscquery_directory::changes oscquery_directory::poll()
       // still announced. Dropped now, built again when it answers.
       if(e.mirror && !e.mirror->connected())
       {
-        e.device.reset();
+        released.devices.push_back(std::move(e.device));
         e.mirror = nullptr;
         e.next_try = now + std::chrono::milliseconds(retry_ms);
         out.lost.push_back(name);
