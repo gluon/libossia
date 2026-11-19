@@ -20,7 +20,6 @@
 #include <ossia/network/osc/osc.hpp>
 #include <ossia/network/oscquery/oscquery_client.hpp>
 #include <ossia/network/oscquery/oscquery_server.hpp>
-#include <ossia/protocols/oscquery/oscquery_mirror_asio.hpp>
 #include <ossia/protocols/oscquery/oscquery_server_asio.hpp>
 
 #include <boost/algorithm/string/case_conv.hpp>

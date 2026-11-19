@@ -1196,9 +1196,8 @@ TEST_CASE("test_oscquery_osc_to_ws", "test_oscquery_osc_to_ws")
   REQUIRE(ws_param->value().get<float>() == 4.5f);
 }
 
-// TODO test oscquery_server_asio & oscquery_mirror_asio
+// TODO test oscquery_server_asio
 // #include <ossia/protocols/oscquery/oscquery_server_asio.hpp>
-// #include <ossia/protocols/oscquery/oscquery_mirror_asio.hpp>
 
 #endif
 

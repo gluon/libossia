@@ -12,7 +12,6 @@
 #include <ossia/network/exceptions.hpp>
 #include <ossia/network/oscquery/oscquery_mirror.hpp>
 #include <ossia/network/sockets/websocket_server_beast.hpp>
-#include <ossia/protocols/oscquery/oscquery_mirror_asio.hpp>
 #include <ossia/network/value/value_conversion.hpp>
 
 #include "include_catch.hpp"
@@ -385,52 +384,21 @@ struct changing_server
 };
 
 // The mirror of an ossia client (oscquery_mirror_protocol, which applies the
-// tree on the thread that runs its commands) or the asio mirror (which applies
-// it on the thread of its context).
+// tree on the thread that runs its commands)
 struct mirror_under_test
 {
-  bool asio;
-  ossia::net::network_context_ptr ctx;
   std::unique_ptr<ossia::net::generic_device> dev;
   ossia::oscquery::oscquery_mirror_protocol* mirror{};
-  std::atomic_bool polling{true};
-  std::thread poller;
   bool updated{};
 
-  mirror_under_test(bool use_asio, const std::string& url)
-      : asio{use_asio}
+  explicit mirror_under_test(const std::string& url)
   {
-    if(asio)
-    {
-      ctx = ossia::net::create_network_context();
-      auto p = std::make_unique<ossia::oscquery_asio::oscquery_mirror_asio_protocol>(ctx, url);
-      auto* proto = p.get();
-      dev = std::make_unique<ossia::net::generic_device>(std::move(p), "changing_asio");
-      updated = proto->update(dev->get_root_node());
-      poller = std::thread([this] {
-        while(polling)
-        {
-          ctx->context.poll();
-          std::this_thread::sleep_for(1ms);
-        }
-      });
-    }
-    else
-    {
-      auto p = std::make_unique<ossia::oscquery::oscquery_mirror_protocol>(url, free_port(false));
-      mirror = p.get();
-      dev = std::make_unique<ossia::net::generic_device>(std::move(p), "changing");
-      updated = mirror->update(dev->get_root_node());
-    }
+    auto p = std::make_unique<ossia::oscquery::oscquery_mirror_protocol>(url, free_port(false));
+    mirror = p.get();
+    dev = std::make_unique<ossia::net::generic_device>(std::move(p), "changing");
+    updated = mirror->update(dev->get_root_node());
   }
-  ~mirror_under_test()
-  {
-    polling = false;
-    if(poller.joinable())
-      poller.join();
-    dev.reset();
-  }
-  const char* name() const { return asio ? "asio mirror" : "mirror"; }
+  const char* name() const { return "mirror"; }
   bool wait(const std::function<bool()>& done, int ms = 3000)
   {
     for(int t = 0; t < ms; t += 10)
@@ -467,9 +435,8 @@ struct mirror_under_test
 // whole tree.
 TEST_CASE("Mirror: PATH_CHANGED reads the address again", "[path-changed]")
 {
-  const bool use_asio = GENERATE(false, true);
   changing_server s;
-  mirror_under_test m{use_asio, s.url()};
+  mirror_under_test m{s.url()};
   REQUIRE(m.updated);
   REQUIRE(m.wait([&] { return m.alive("/f"); }));
   std::this_thread::sleep_for(300ms); // the WebSocket is up
