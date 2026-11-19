@@ -143,15 +143,14 @@ void node_base::preset(node_base* x, t_symbol*, long argc, t_atom* argv)
 
 void node_base::get_namespace(node_base* x, t_symbol* s, long argc, t_atom* argv)
 {
-  const static t_symbol* prependsym = gensym("namespace");
-
   bool only_parameter = argc == 0;
+  std::vector<namespace_output::line> lines;
 
   if(x->m_matchers.empty())
   {
-    t_atom a;
-    A_SETLONG(&a, 0);
-    outlet_anything(x->m_dumpout, gensym("namespace_size"), 1, &a);
+    namespace_output::line l;
+    l.size = 0;
+    lines.push_back(std::move(l));
   }
 
   for(const auto& m : x->m_matchers)
@@ -165,9 +164,11 @@ void node_base::get_namespace(node_base* x, t_symbol* s, long argc, t_atom* argv
           children, [](const auto& n) { return n->get_parameter() == nullptr; });
     }
 
-    t_atom a;
-    A_SETLONG(&a, children.size());
-    outlet_anything(x->m_dumpout, gensym("namespace_size"), 1, &a);
+    {
+      namespace_output::line l;
+      l.size = long(children.size());
+      lines.push_back(std::move(l));
+    }
 
     // Those nothing follows are read again for next time: many at once, their
     // tree is read once instead of a value read each
@@ -184,24 +185,82 @@ void node_base::get_namespace(node_base* x, t_symbol* s, long argc, t_atom* argv
     if(pos > 1)
       pos++; // root node always have '/' osc_address,
              // while subnode doesn't ends with '/' (e.g. '/foo')
+    // What the tree holds now: a later change of the tree does not reach the
+    // lines still to send
+    lines.reserve(lines.size() + children.size());
     for(ossia::net::node_base* child : children)
     {
-      ossia::value name = ossia::net::osc_parameter_string(*child).substr(pos);
-
-      std::vector<t_atom> va;
-      value2atom vm{va};
-      name.apply(vm);
-
-      auto param = child->get_parameter();
-      if(param)
+      namespace_output::line l;
+      l.name = ossia::net::osc_parameter_string(*child).substr(pos);
+      if(auto param = child->get_parameter())
       {
-        ossia::value val = param->value();
-        val.apply(vm);
+        l.value = param->value();
+        l.has_value = true;
       }
-
-      outlet_anything(x->m_dumpout, prependsym, va.size(), va.data());
+      lines.push_back(std::move(l));
     }
   }
+
+  // A namespace asked while another is being sent replaces it
+  if(x->m_namespace_qelem)
+    qelem_unset(x->m_namespace_qelem);
+  x->m_namespace_pending = std::make_unique<namespace_output>();
+  x->m_namespace_pending->lines = std::move(lines);
+  if(x->m_namespace_pending->lines.size() <= namespace_at_once)
+  {
+    output_namespace_slice(x);
+    return;
+  }
+  if(!x->m_namespace_qelem)
+    x->m_namespace_qelem = qelem_new(x, (method)node_base::output_namespace_slice);
+  output_namespace_slice(x);
+}
+
+void node_base::output_namespace_slice(node_base* x)
+{
+  const static t_symbol* prependsym = gensym("namespace");
+  auto* out = x->m_namespace_pending.get();
+  if(!out)
+    return;
+  const bool at_once = out->lines.size() <= namespace_at_once;
+  const auto end = std::chrono::steady_clock::now() + namespace_slice;
+  std::vector<t_atom> va;
+  while(out->next < out->lines.size())
+  {
+    auto& l = out->lines[out->next++];
+    if(l.size >= 0)
+    {
+      t_atom a;
+      A_SETLONG(&a, l.size);
+      outlet_anything(x->m_dumpout, gensym("namespace_size"), 1, &a);
+      if(x->m_namespace_pending.get() != out)
+        return;
+      continue;
+    }
+    va.clear();
+    value2atom vm{va};
+    ossia::value name{std::move(l.name)};
+    name.apply(vm);
+    if(l.has_value)
+      l.value.apply(vm);
+    outlet_anything(x->m_dumpout, prependsym, va.size(), va.data());
+    // The patch may have asked for another namespace, or freed the output
+    if(x->m_namespace_pending.get() != out)
+      return;
+    if(!at_once && (out->next & 63) == 0 && std::chrono::steady_clock::now() >= end)
+    {
+      qelem_set(x->m_namespace_qelem);
+      return;
+    }
+  }
+  long sent = 0;
+  for(const auto& l : out->lines)
+    if(l.size < 0)
+      sent++;
+  t_atom a;
+  A_SETLONG(&a, sent);
+  x->m_namespace_pending.reset();
+  outlet_anything(x->m_dumpout, gensym("namespace_done"), 1, &a);
 }
 
 void node_base::push_default_value(node_base* x)

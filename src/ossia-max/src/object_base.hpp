@@ -60,6 +60,22 @@ struct search_result
   friend bool operator<(search_result a, search_result b) { return a.level < b.level; }
 };
 
+// The lines of a namespace output still to send, and the qelem that sends
+// them a slice at a time (node_base::get_namespace)
+struct namespace_output
+{
+  struct line
+  {
+    std::string name;
+    ossia::value value;
+    bool has_value{};
+    // namespace_size of a node of the object, in its place, when >= 0
+    long size{-1};
+  };
+  std::vector<line> lines;
+  std::size_t next{};
+};
+
 struct object_base
 {
 public:
@@ -84,6 +100,9 @@ public:
   void* m_clock{};
   void* m_highlight_clock{}; // clock to reset color after some amount of time
                              // to highlight the object in the patcher
+  // A namespace output of a large tree, sent in slices on the main thread
+  void* m_namespace_qelem{};
+  std::unique_ptr<namespace_output> m_namespace_pending;
 
   float m_rate{10.f};
 

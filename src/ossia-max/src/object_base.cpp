@@ -39,6 +39,13 @@ object_base::~object_base()
     clock_unset(m_highlight_clock);
     object_free(m_highlight_clock);
   }
+  if(m_namespace_qelem)
+  {
+    qelem_unset(m_namespace_qelem);
+    qelem_free(m_namespace_qelem);
+    m_namespace_qelem = nullptr;
+  }
+  m_namespace_pending.reset();
 
   auto& omax = ossia_max::instance();
 
