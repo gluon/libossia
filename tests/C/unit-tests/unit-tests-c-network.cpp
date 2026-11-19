@@ -396,6 +396,8 @@ struct mirror
   std::thread::id pushing = std::this_thread::get_id();
   std::mutex mutex;
   std::vector<float> received;
+  // When each came
+  std::vector<std::chrono::steady_clock::time_point> times;
 
   mirror(const std::string& url, const char* name)
   {
@@ -420,6 +422,7 @@ struct mirror
         return;
       std::lock_guard lock{self.mutex};
       self.received.push_back(ossia_value_to_float(v));
+      self.times.push_back(std::chrono::steady_clock::now());
         },
         this);
     return p;
@@ -428,6 +431,15 @@ struct mirror
   {
     std::lock_guard lock{mutex};
     return received;
+  }
+  std::vector<float> values_after(std::chrono::steady_clock::time_point t)
+  {
+    std::lock_guard lock{mutex};
+    std::vector<float> v;
+    for(std::size_t i = 0; i < received.size(); i++)
+      if(times[i] > t)
+        v.push_back(received[i]);
+    return v;
   }
   bool has(float f)
   {
@@ -2598,6 +2610,9 @@ struct fake_device
   std::atomic_int value_delay_ms{0};
   std::atomic_int lost_answers{0};
   std::atomic_int value_requests{0};
+  // The reads that follow a LISTEN (?VALUE&FULL_PATH on the WebSocket),
+  // answered as ossia's servers do, apart from value_requests
+  std::atomic_int listen_reads{0};
   std::map<std::string, std::string> extra; // path -> JSON of the node
   ossia::net::ws_connection_handle client;
   // The beast server runs on a context of its own, which the thread runs
@@ -2619,6 +2634,14 @@ struct fake_device
       reply.type = ossia::net::server_reply::data_type::json;
       if(text.find("HOST_INFO") != std::string::npos)
         reply.data = host_info;
+      else if(auto q = text.find("?VALUE&FULL_PATH"); q != std::string::npos)
+      {
+        listen_reads++;
+        if(value_delay_ms > 0)
+          std::this_thread::sleep_for(std::chrono::milliseconds(value_delay_ms.load()));
+        reply.data = "{\"FULL_PATH\":\"" + text.substr(0, q) + "\",\"VALUE\":"
+                     + std::to_string(value.load()) + "}";
+      }
       else if(text.find("?VALUE") != std::string::npos)
       {
         value_requests++;
@@ -2768,14 +2791,18 @@ TEST_CASE("C API: reading a mirrored parameter nothing follows asks the server",
   // The request, and one that a read after the answer may have sent
   REQUIRE(d.value_requests <= asked + 2);
 
-  // Once followed, the values come by themselves: no request
+  // Once followed, the values come by themselves: no request, but the read
+  // that follows the LISTEN, on the WebSocket behind it
   auto noop = [](void*, ossia_value_t) {};
+  const int listened = d.listen_reads;
   auto cb = ossia_parameter_add_callback(f, noop, nullptr);
   const int followed = d.value_requests;
+  REQUIRE(wait_for([&] { return d.listen_reads == listened + 1; }, 1000));
   d.value = 4.f;
   std::this_thread::sleep_for(std::chrono::milliseconds(150));
   REQUIRE(value_of(f) == 3.f);
   REQUIRE(d.value_requests == followed);
+  REQUIRE(d.listen_reads == listened + 1);
   ossia_parameter_remove_callback(f, cb);
 
   // What this client has just written is the latest it knows
@@ -2824,9 +2851,13 @@ TEST_CASE("C API: an answer older than a write of this client does not undo it",
   m.listen("/f");
   REQUIRE(wait_for([&] { return d.value_requests == before + 1; }, 1000));
   ossia_parameter_push_f(f, 0.5f);
+  // The read after the LISTEN may bring the server's 0.3 before the write;
+  // nothing older than the write comes after it
+  const auto written = std::chrono::steady_clock::now();
   std::this_thread::sleep_for(std::chrono::milliseconds(700));
-  INFO("received " << m.values().size());
-  REQUIRE(m.values().empty());
+  INFO("received " << Catch::Detail::stringify(m.values()) << ", after the write "
+                   << Catch::Detail::stringify(m.values_after(written)));
+  REQUIRE(m.values_after(written).empty());
   REQUIRE(value_of(f) == 0.5f);
 }
 

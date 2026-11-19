@@ -6,6 +6,7 @@
 #include <ossia/network/base/listening.hpp>
 #include <ossia/network/base/protocol.hpp>
 #include <ossia/network/oscquery/host_info.hpp>
+#include <ossia/network/value/value.hpp>
 
 #include <atomic>
 #include <chrono>
@@ -262,12 +263,16 @@ private:
   struct value_read;
   void queue_value_read(
       std::string address, std::optional<std::promise<void>> promise, bool only_if_changed,
-      bool after_listen = false);
+      bool after_listen = false, bool first_of_new = false,
+      std::optional<ossia::value> unless_changed_from = std::nullopt);
 
   // The reads that follow a LISTEN (see listen_read_mode)
   struct listen_reads;
   std::shared_ptr<listen_reads> m_listenReads;
-  void read_after_listen(const std::string& address);
+  // The answers that give a parameter its first value, applied one at a time
+  // when the mirror is not polled
+  std::recursive_mutex m_firstValueMutex;
+  void read_after_listen(const std::string& address, const ossia::value& current);
   // A text message of the WebSocket that answers such a read: true when it is
   // one, matched or not, so that it is never taken for a namespace
   bool on_listen_read_answer(const std::shared_ptr<rapidjson::Document>& doc);
@@ -277,12 +282,13 @@ private:
   // it is applied: it is then done
   void arm_listen_read_timer();
   void check_listen_reads();
-  void read_over_http(const std::vector<std::string>& addresses);
+  void read_over_http(const std::vector<std::pair<std::string, ossia::value>>& reads);
   void on_value_read(const std::shared_ptr<value_read>& r, const std::string& message);
   void on_value_read_failed(
       const std::shared_ptr<value_read>& r, unsigned int status, const std::string& error,
       const std::string& target);
-  void apply_value(const value_read& r, const rapidjson::Value& data);
+  // True when the value of the parameter was set
+  bool apply_value(const value_read& r, const rapidjson::Value& data);
   // The errors of value reads: one line, then at most one a second that says
   // how many failed since
   void log_value_read_error(const std::string& what);
