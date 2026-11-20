@@ -97,6 +97,16 @@ struct device_releaser
   };
   std::mutex mutex;
   std::vector<job> jobs;
+
+  // The last device released is joined only by the next release or by
+  // join_released_devices(): a process that exits without either destroys
+  // this static with a joinable thread, and std::thread then terminates it
+  ~device_releaser()
+  {
+    for(auto& j : jobs)
+      if(j.thread.joinable())
+        j.thread.join();
+  }
 };
 device_releaser& releaser()
 {
