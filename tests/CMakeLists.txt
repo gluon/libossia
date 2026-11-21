@@ -182,6 +182,13 @@ if(OSSIA_PROTOCOL_OSCQUERY)
   # The UDP side of the mirror: one socket, port 0, the address it listens on
   ossia_add_test(ReproMirrorUdpTest "${CMAKE_CURRENT_SOURCE_DIR}/Network/ReproMirrorUdpTest.cpp")
   ossia_add_test(ReproMirrorListenAddressTest "${CMAKE_CURRENT_SOURCE_DIR}/Network/ReproMirrorListenAddressTest.cpp")
+  # A number that is not finite written as null, with the flags of the
+  # library and with -ffast-math
+  ossia_add_test(ReproJsonNumberTest "${CMAKE_CURRENT_SOURCE_DIR}/Network/ReproJsonNumberTest.cpp")
+  if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    ossia_add_test(ReproJsonNumberFastMathTest "${CMAKE_CURRENT_SOURCE_DIR}/Network/ReproJsonNumberTest.cpp")
+    target_compile_options(ossia_ReproJsonNumberFastMathTest PRIVATE -ffast-math)
+  endif()
   # The mirror on the command line, to check it against another server
   add_executable(ossia_MirrorProbe "${CMAKE_CURRENT_SOURCE_DIR}/Network/MirrorProbe.cpp")
   target_compile_options(ossia_MirrorProbe PUBLIC ${OSSIA_COMPILE_OPTIONS})
