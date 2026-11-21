@@ -7,8 +7,14 @@
 #include <oscpack/osc/OscPacketListener.h>
 
 #include <functional>
+#include <atomic>
+#include <chrono>
+#include <cstring>
 #include <memory>
+#include <mutex>
 #include <sstream>
+#include <stdexcept>
+#include <string>
 #include <thread>
 
 namespace oscpack
@@ -61,7 +67,29 @@ public:
   }
 };
 }
-using ReceiveSocket = detail::UdpListeningReceiveSocket<detail::Implementation>;
+// The listening socket, and the port it is bound to: the one the system chose
+// when it was asked for port 0
+class ReceiveSocket final
+    : public detail::UdpListeningReceiveSocket<detail::Implementation>
+{
+public:
+  using detail::UdpListeningReceiveSocket<
+      detail::Implementation>::UdpListeningReceiveSocket;
+
+  int BoundPort()
+  {
+    struct sockaddr_in addr;
+    std::memset(&addr, 0, sizeof(addr));
+#if defined(_WIN32)
+    int len = sizeof(addr);
+#else
+    socklen_t len = sizeof(addr);
+#endif
+    if(::getsockname(this->impl_.Socket(), (struct sockaddr*)&addr, &len) != 0)
+      return 0;
+    return ntohs(addr.sin_port);
+  }
+};
 }
 namespace osc
 {
@@ -133,6 +161,11 @@ private:
  *
  * A OSC server.
  * Note : if a port cannot be opened, it will be incremented.
+ *
+ * Port 0 asks the system for a free port: port() gives the one bound.
+ * An address given listens on that address alone, all of them otherwise.
+ * send_to() sends from the listening socket, so that who receives sees a
+ * single port for both directions.
  */
 class receiver
 {
@@ -144,12 +177,41 @@ public:
     setPort(port);
   }
 
+  //! Listens on `address` alone (a dotted IPv4 address or a host name); on
+  //! every address when it is empty. Throws if nothing can be bound there.
+  template <typename Handler>
+  receiver(const std::string& address, unsigned int port, Handler msg)
+      : m_impl{std::make_unique<listener<Handler>>(msg)}
+  {
+    if(!address.empty())
+    {
+      // A name that does not resolve gives 0, which would be every address
+      m_address = oscpack::IpEndpointName(address.c_str(), 0).address;
+      if(m_address == 0 && address != "0.0.0.0")
+        throw std::runtime_error("osc::receiver: cannot listen on " + address);
+      if(m_address == 0)
+        m_address = oscpack::IpEndpointName::ANY_ADDRESS;
+      try
+      {
+        // A port that is taken is skipped; an address this machine does not
+        // have never binds, whatever the port
+        oscpack::UdpReceiveSocket probe{oscpack::IpEndpointName(m_address, 0)};
+      }
+      catch(std::runtime_error&)
+      {
+        throw std::runtime_error("osc::receiver: cannot listen on " + address);
+      }
+    }
+    setPort(port);
+  }
+
   receiver() = default;
   receiver(receiver&& other) noexcept
   {
     other.stop();
     m_impl = std::move(other.m_impl);
     m_socket = std::move(other.m_socket);
+    m_address = other.m_address;
     setPort(other.m_port);
   }
 
@@ -159,6 +221,7 @@ public:
 
     m_impl = std::move(other.m_impl);
     m_socket = std::move(other.m_socket);
+    m_address = other.m_address;
 
     setPort(other.m_port);
 
@@ -172,9 +235,11 @@ public:
     if(m_runThread.joinable())
       stop();
 
+    m_done = false;
     m_runThread = std::thread([this] {
       ossia::set_thread_name("ossia osc");
       run_impl();
+      m_done = true;
     });
     while(!m_running)
       std::this_thread::sleep_for(std::chrono::microseconds(1));
@@ -203,21 +268,32 @@ public:
       {
         try
         {
+          // To where the socket listens
+          const bool any = m_address == oscpack::IpEndpointName::ANY_ADDRESS;
           oscpack::UdpTransmitSocket send_socket(
-              oscpack::IpEndpointName("127.0.0.1", port()));
+              any ? oscpack::IpEndpointName("127.0.0.1", port())
+                  : oscpack::IpEndpointName(m_address, port()));
           send_socket.Send("__stop_", 8);
-          m_socket->AsynchronousBreak();
-          std::this_thread::sleep_for(std::chrono::milliseconds(50));
-
-          m_runThread.join();
         }
-        catch(std::exception& e)
+        catch(...)
         {
-          if(m_runThread.joinable())
-            m_runThread.detach();
+          // The break below stops the thread without it
         }
+
+        // The thread is always joined before its socket goes: left running,
+        // it would read a socket that is destroyed. A break that comes before
+        // the thread entered its loop is forgotten by it, so it is asked again
+        // until the thread is out.
+        while(!m_done)
+        {
+          m_socket->AsynchronousBreak();
+          for(int i = 0; i < 50 && !m_done; i++)
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        m_runThread.join();
       }
 
+      std::lock_guard lock{m_sendMutex};
       m_socket.reset();
     }
     else
@@ -230,6 +306,7 @@ public:
     }
   }
 
+  //! The port the socket is bound to
   unsigned int port() const { return m_port; }
 
   unsigned int setPort(unsigned int port)
@@ -241,9 +318,13 @@ public:
     {
       try
       {
-        m_socket = std::make_unique<oscpack::ReceiveSocket>(
-            oscpack::IpEndpointName(oscpack::IpEndpointName::ANY_ADDRESS, m_port),
-            m_impl.get());
+        auto socket = std::make_unique<oscpack::ReceiveSocket>(
+            oscpack::IpEndpointName(m_address, m_port), m_impl.get());
+        // Port 0: the port the system chose
+        if(const int bound = socket->BoundPort(); bound > 0)
+          m_port = bound;
+        std::lock_guard lock{m_sendMutex};
+        m_socket = std::move(socket);
         ok = true;
       }
       catch(std::runtime_error&)
@@ -255,12 +336,27 @@ public:
     return m_port;
   }
 
+  //! Sends a datagram from the listening socket. From any thread; false when
+  //! the socket is closed.
+  bool send_to(const oscpack::IpEndpointName& to, const char* data, std::size_t size)
+  {
+    std::lock_guard lock{m_sendMutex};
+    if(!m_socket)
+      return false;
+    m_socket->SendTo(to, data, size);
+    return true;
+  }
+
 private:
   unsigned int m_port = 0;
+  unsigned long m_address = oscpack::IpEndpointName::ANY_ADDRESS;
   std::unique_ptr<oscpack::OscPacketListener> m_impl;
   std::unique_ptr<oscpack::ReceiveSocket> m_socket;
+  // Sending and closing the socket exclude each other
+  std::mutex m_sendMutex;
 
   std::thread m_runThread;
   std::atomic_bool m_running = false;
+  std::atomic_bool m_done = true;
 };
 }
