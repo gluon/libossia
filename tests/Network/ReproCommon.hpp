@@ -8,7 +8,8 @@
 // - ws_client: a minimal WebSocket client on POSIX sockets, independent of
 //   the WebSocket library the servers use.
 // - osc_float, osc_messages: OSC messages sent and received in binary frames.
-// - udp_sink: what an OSCQuery peer receives over UDP, datagram by datagram.
+// - udp_sink: what an OSCQuery peer receives over UDP, datagram by datagram,
+//   and the port each datagram came from.
 // - api_server: ossia::oscquery::oscquery_server_protocol, the server of the
 //   C API (ossia_protocol_oscquery_server_create), zeroconf disabled.
 // - asio_server: ossia::oscquery_asio::oscquery_server_protocol under a
@@ -413,6 +414,7 @@ struct udp_sink
   std::thread thread;
   std::mutex mutex;
   std::vector<std::size_t> datagrams;
+  std::vector<uint16_t> sources; // the port each datagram came from
   std::vector<osc_message> messages;
   std::atomic_bool running{true};
 
@@ -435,6 +437,7 @@ struct udp_sink
         }
         std::lock_guard lock{mutex};
         datagrams.push_back(n);
+        sources.push_back(from.port());
         decode_osc(buf.data(), n, messages);
       }
     });
@@ -449,6 +452,7 @@ struct udp_sink
   {
     std::lock_guard lock{mutex};
     datagrams.clear();
+    sources.clear();
     messages.clear();
   }
   bool wait_messages(std::size_t n, int ms)

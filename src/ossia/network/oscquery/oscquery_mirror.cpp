@@ -378,11 +378,12 @@ auto wait_for(std::future<void>& fut, std::chrono::milliseconds dur)
 */
 
 oscquery_mirror_protocol::oscquery_mirror_protocol(
-    std::string host, uint16_t local_osc_port)
+    std::string host, uint16_t local_osc_port, std::string local_osc_address)
     : protocol_base{flags{SupportsMultiplex}}
     , m_queryHost{std::move(host)}
     , m_httpHost{m_queryHost}
     , m_osc_port{local_osc_port}
+    , m_osc_address{std::move(local_osc_address)}
     , m_http{std::make_unique<http_client_context>()}
     , m_id{*this, {}}
 {
@@ -403,9 +404,11 @@ void oscquery_mirror_protocol::stop()
 
 void oscquery_mirror_protocol::cleanup_connections()
 {
+  m_oscTarget = 0;
   try
   {
-    m_oscServer->stop();
+    if(m_oscServer)
+      m_oscServer->stop();
   }
   catch(...)
   {
@@ -1248,13 +1251,14 @@ bool oscquery_mirror_protocol::push(
     const auto& osc_addr = addr.get_node().osc_address();
     // Before it leaves: the server's value may come back before this returns
     record_sent(osc_addr, val);
-    if((!critical || !m_hasWS) && m_oscSender)
+    if((!critical || !m_hasWS) && osc_udp_ready())
     {
       if(m_logger.outbound_logger)
       {
         m_logger.outbound_logger->info("Out: {} {}", osc_addr, val);
       }
-      ossia::oscquery::osc_writer::send_message(addr, val, m_oscSender->socket());
+      const auto msg = osc_writer::to_message(addr, val);
+      osc_udp_send(msg.data(), msg.size());
     }
     else if(m_hasWS)
     {
@@ -1283,13 +1287,14 @@ bool oscquery_mirror_protocol::echo_incoming_message(
     return true;
 
   auto critical = addr.get_critical();
-  if((!critical || !m_hasWS) && m_oscSender)
+  if((!critical || !m_hasWS) && osc_udp_ready())
   {
     if(m_logger.outbound_logger)
     {
       m_logger.outbound_logger->info("Out: {} {}", addr.get_node().osc_address(), val);
     }
-    ossia::oscquery::osc_writer::send_message(addr, val, m_oscSender->socket());
+    const auto msg = osc_writer::to_message(addr, val);
+    osc_udp_send(msg.data(), msg.size());
     return true;
   }
   else if(m_hasWS)
@@ -1317,13 +1322,14 @@ bool oscquery_mirror_protocol::push_raw(const net::full_parameter_data& addr)
   {
     // Push to server
     auto critical = addr.get_critical();
-    if((!critical || !m_hasWS) && m_oscSender)
+    if((!critical || !m_hasWS) && osc_udp_ready())
     {
       if(m_logger.outbound_logger)
       {
         m_logger.outbound_logger->info("Out: {} {}", addr.address, val);
       }
-      ossia::oscquery::osc_writer::send_message(addr, val, m_oscSender->socket());
+      const auto msg = osc_writer::to_message(addr, val);
+      osc_udp_send(msg.data(), msg.size());
     }
     else if(m_hasWS)
     {
@@ -1444,7 +1450,7 @@ bool oscquery_mirror_protocol::push_bundle_impl(const Parameters& parameters, bo
     if(!val.valid())
       continue;
     const bool critical = param.get_critical();
-    if((!critical || !m_hasWS) && m_oscSender)
+    if((!critical || !m_hasWS) && osc_udp_ready())
       udp.push_back(osc_writer::to_message(param, val));
     else if(m_hasWS)
       ws.push_back(osc_writer::to_message(param, val));
@@ -1459,13 +1465,7 @@ bool oscquery_mirror_protocol::push_bundle_impl(const Parameters& parameters, bo
   if(!udp.empty())
   {
     split_osc_bundles(udp, [this](const char* data, std::size_t size) {
-      try
-      {
-        m_oscSender->socket().Send(data, size);
-      }
-      catch(...)
-      {
-      }
+      osc_udp_send(data, size);
     });
   }
   if(!ws.empty())
@@ -1665,6 +1665,23 @@ host_info oscquery_mirror_protocol::get_host_info() const noexcept
   return m_host_info;
 }
 
+void oscquery_mirror_protocol::osc_udp_send(const char* data, std::size_t size)
+{
+  const uint64_t target = m_oscTarget.load();
+  if(!target || !m_oscServer)
+    return;
+  try
+  {
+    m_oscServer->send_to(
+        oscpack::IpEndpointName(
+            (unsigned long)((target >> 16) & 0xFFFFFFFFul), int(target & 0xFFFF)),
+        data, size);
+  }
+  catch(...)
+  {
+  }
+}
+
 void oscquery_mirror_protocol::connect()
 {
   init();
@@ -1676,11 +1693,15 @@ void oscquery_mirror_protocol::init()
     m_queues = std::make_shared<http_queues>();
   if(!m_listenReads->alive)
     m_listenReads = std::make_shared<listen_reads>();
+  // One socket for OSC: bound here, it receives the values of the server and
+  // sends those of the client
+  m_oscTarget = 0;
   m_oscServer = std::make_unique<osc::receiver>(
-      m_osc_port,
+      m_osc_address, m_osc_port,
       [this](const oscpack::ReceivedMessage& m, const oscpack::IpEndpointName& ip) {
     this->on_OSCMessage(m, ip);
       });
+  m_osc_bound_port = m_oscServer->port();
 
   m_websocketClient = std::make_unique<ossia::net::websocket_client_beast>(
       ossia::net::ws_client_message_handler{[this](
@@ -1952,14 +1973,20 @@ bool oscquery_mirror_protocol::on_WSMessage(
           if(m_host_info.osc_transport == host_info::UDP
              && osc_ip.find(':') == std::string::npos)
           {
-            m_oscSender = std::make_unique<osc::sender<oscquery::osc_outbound_visitor>>(
-                m_logger, osc_ip, *m_host_info.osc_port);
-
-            // Send to the server the local receiver port
-            if(m_host_info.extensions["OSC_STREAMING"])
+            // The values of the client leave from the socket that receives
+            // those of the server: one port, declared for both directions
+            const oscpack::IpEndpointName target{
+                osc_ip.c_str(), *m_host_info.osc_port};
+            if(target.address != 0 && target.port > 0 && target.port < 65536)
             {
-              ws_send_message(json_writer::start_osc_streaming(
-                  m_oscServer->port(), m_oscSender->localPort()));
+              if(m_host_info.extensions["OSC_STREAMING"])
+              {
+                ws_send_message(json_writer::start_osc_streaming(
+                    m_oscServer->port(), m_oscServer->port()));
+              }
+              m_oscTarget = (uint64_t(1) << 48)
+                            | (uint64_t(target.address & 0xFFFFFFFFul) << 16)
+                            | uint64_t(target.port);
             }
           }
           else

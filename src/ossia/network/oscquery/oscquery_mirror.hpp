@@ -22,8 +22,6 @@
 
 namespace osc
 {
-template <typename T>
-class sender;
 class receiver;
 }
 
@@ -49,7 +47,18 @@ struct http_responder;
 class OSSIA_EXPORT oscquery_mirror_protocol final : public ossia::net::protocol_base
 {
 public:
-  oscquery_mirror_protocol(std::string host, uint16_t local_osc_port = 10203);
+  /**
+   * One UDP socket for OSC, bound once to local_osc_port: it receives the
+   * values of the server and sends those of the client, and is what
+   * START_OSC_STREAMING declares as LOCAL_SERVER_PORT and LOCAL_SENDER_PORT.
+   * A port that is taken is skipped for the next one; port 0 takes a free
+   * port. local_osc_address is the address the socket listens on (a dotted
+   * IPv4 address, "127.0.0.1" for this machine alone); every address of the
+   * machine when empty. connect() throws if nothing can be bound there.
+   */
+  oscquery_mirror_protocol(
+      std::string host, uint16_t local_osc_port = 10203,
+      std::string local_osc_address = {});
   ~oscquery_mirror_protocol() override;
 
   bool pull(net::parameter_base&) override;
@@ -217,6 +226,10 @@ public:
 
   host_info get_host_info() const noexcept;
 
+  //! The UDP port bound for OSC, the one the system chose for port 0; 0
+  //! before connect()
+  int get_local_osc_port() const noexcept { return m_osc_bound_port; }
+
   bool connected() const noexcept override { return m_hasWS; }
   void connect() override;
 
@@ -333,8 +346,14 @@ private:
   void record_sent(const std::string& address, const ossia::value& v);
   void check_crossing(std::string_view address);
 
-  std::unique_ptr<osc::sender<oscquery::osc_outbound_visitor>> m_oscSender;
+  // The one UDP socket of OSC: it receives, and sends to m_oscTarget
   std::unique_ptr<osc::receiver> m_oscServer;
+  // Where the server takes OSC over UDP, once HOST_INFO told it: bit 48 set,
+  // then its IPv4 address and its port; 0 until then (the values then go over
+  // the WebSocket)
+  std::atomic<uint64_t> m_oscTarget{0};
+  bool osc_udp_ready() const noexcept { return m_oscTarget.load() != 0; }
+  void osc_udp_send(const char* data, std::size_t size);
   std::unique_ptr<ossia::net::websocket_client_interface> m_websocketClient;
   std::atomic_bool m_hasWS{};
 
@@ -406,6 +425,8 @@ private:
   std::string m_queryPort;
   std::string m_httpHost;
   int m_osc_port{};
+  std::string m_osc_address;
+  std::atomic<int> m_osc_bound_port{0};
 
   std::unique_ptr<http_client_context> m_http;
   host_info m_host_info;

@@ -99,11 +99,26 @@ TEST_CASE("Mirror: push_bundle sends the values", "[mirror-push-bundle]")
   std::size_t largest = 0;
   for(auto size : server.sink.datagrams)
     largest = std::max(largest, size);
-  std::printf("mirror-push-bundle: push_bundle returned %d; %zu message(s) in %zu datagram(s), largest %zu bytes\n",
-              int(sent), server.sink.messages.size(), server.sink.datagrams.size(), largest);
+  // Every datagram leaves from the port the client declared to the server
+  // (LOCAL_SERVER_PORT of START_OSC_STREAMING, OSC_PORT of ?PEERS)
+  int declared = 0;
+  {
+    const auto peers = http_get(server.ws, "/?PEERS").body;
+    if(const auto at = peers.find("\"OSC_PORT\":"); at != std::string::npos)
+      declared = std::atoi(peers.c_str() + at + 11);
+  }
+  std::size_t elsewhere = 0;
+  for(auto port : server.sink.sources)
+    if(port != declared)
+      elsewhere++;
+  std::printf("mirror-push-bundle: push_bundle returned %d; %zu message(s) in %zu datagram(s), largest %zu bytes; "
+              "%zu datagram(s) from another port than %d, the one declared\n",
+              int(sent), server.sink.messages.size(), server.sink.datagrams.size(), largest, elsewhere, declared);
   CHECK(sent);
   CHECK(all);
   CHECK(largest <= 1400);
+  CHECK(declared > 0);
+  CHECK(elsewhere == 0);
 }
 
 // A server exposed through a multiplex (ossia.device) sends a bundle of

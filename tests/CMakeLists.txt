@@ -179,6 +179,13 @@ if(OSSIA_PROTOCOL_OSCQUERY)
   target_include_directories(ossia_ReproMirrorReadsTest PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../src/ossia-max/src")
   # The value read again after a LISTEN, behind it on the WebSocket
   ossia_add_test(ReproListenReadTest "${CMAKE_CURRENT_SOURCE_DIR}/Network/ReproListenReadTest.cpp")
+  # The UDP side of the mirror: one socket, port 0, the address it listens on
+  ossia_add_test(ReproMirrorUdpTest "${CMAKE_CURRENT_SOURCE_DIR}/Network/ReproMirrorUdpTest.cpp")
+  ossia_add_test(ReproMirrorListenAddressTest "${CMAKE_CURRENT_SOURCE_DIR}/Network/ReproMirrorListenAddressTest.cpp")
+  # The mirror on the command line, to check it against another server
+  add_executable(ossia_MirrorProbe "${CMAKE_CURRENT_SOURCE_DIR}/Network/MirrorProbe.cpp")
+  target_compile_options(ossia_MirrorProbe PUBLIC ${OSSIA_COMPILE_OPTIONS})
+  target_link_libraries(ossia_MirrorProbe PUBLIC ${OSSIA_LINK_OPTIONS} ossia)
   # The client against a large tree: a bench run by hand, not a ctest test
   add_executable(ossia_LargeTreeBench
       "${CMAKE_CURRENT_SOURCE_DIR}/Network/LargeTreeBench.cpp;${CMAKE_CURRENT_SOURCE_DIR}/../src/ossia-max/src/client_mirror.cpp")
