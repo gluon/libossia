@@ -941,6 +941,11 @@ host_info json_parser::parse_host_info(const rapidjson::Value& doc)
 {
   host_info info;
 
+  if(auto name = doc.FindMember("NAME"); name != doc.MemberEnd())
+  {
+    if(name->value.IsString())
+      info.name = std::string(name->value.GetString(), name->value.GetStringLength());
+  }
   if(auto osc_ip = doc.FindMember("OSC_IP"); osc_ip != doc.MemberEnd())
   {
     if(osc_ip->value.IsString())
