@@ -4,6 +4,68 @@ All notable changes to **ossia-prism**, the Max package built from this reposito
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow [Semantic Versioning](https://semver.org/) as `UPSTREAM+prism.N`: the ossia version the package is built from, then the number of the ossia-prism release on top of it.
 
+## [2.1.0+prism.16] - 2026-11-21
+
+The OSCQuery client sends and receives its OSC values on one UDP socket,
+can be told which address that socket listens on, survives a local port
+of 0, and reads the `NAME` of `HOST_INFO`.
+
+### Behavior changes
+
+- OSCQuery client: one UDP socket per connection. The values the client
+  writes leave from the socket that receives the server's, and
+  `START_OSC_STREAMING` declares that port as both `LOCAL_SERVER_PORT` and
+  `LOCAL_SENDER_PORT`. Up to `2.1.0+prism.15` they left from a second
+  socket, on a port the system chose: a server saw two UDP ports for one
+  client, and knew the writes were the client's only by `LOCAL_SENDER_PORT`. In
+  `?PEERS`, `OSC_PORT` and `SENDER_PORT` of a client are now equal, and no
+  sender is left that is no client; the asio server of an `ossia.device`
+  (`?PRISM_CONNECTIONS`), the server of the C API and the server of
+  prism-oscquery 0.5.3 alike. A firewall or a NAT in front of a client now
+  has one port to let through.
+- OSC, Minuit and OSCQuery: closing a UDP receiver (`osc::receiver::stop`,
+  which every protocol of the three calls) always waits for its thread to
+  end before the socket goes. Up to `2.1.0+prism.15` it waited 50 ms in
+  every case, and let the thread run when its stop message could not be
+  sent, which then crashed on the socket destroyed under it.
+
+### Added
+
+- `oscquery_mirror_protocol(host, local_osc_port, local_osc_address)`: the
+  address of the machine the client's UDP socket listens on, given before
+  the connection. Empty (the default), every address, as before, so that
+  nothing changes for the packages. Bound to `127.0.0.1`, the client takes
+  no OSC message from another machine, and still reaches a server of this
+  machine both ways. An address the machine does not have throws at once.
+- `oscquery_mirror_protocol::get_local_osc_port()`: the UDP port the client
+  bound, the one the system gave for a port of 0.
+- `osc::receiver(address, port, handler)` and `osc::receiver::send_to`: a
+  receiver bound to one address, and a datagram sent from its socket.
+- `ossia::safe_isfinite` (`safe_math.hpp`), and `safe_isnan` and
+  `safe_isinf` that hold under clang's `-ffast-math`: the bits of the
+  number are read where the optimizer cannot see them.
+
+### Fixed
+
+- OSCQuery client: a local UDP port of 0 no longer crashes the client when it
+  is destroyed. The receiver kept 0 as its port: its stop message, sent to
+  port 0, failed, its receiving thread was let run, and the socket was
+  destroyed under it (`SIGSEGV`). The receiver now keeps the port the
+  system gave, which the client declares to the server, and its stop waits
+  for the thread whatever happens. 100 clients with port 0 created and
+  destroyed against a server: a crash in each of 3 runs before, none in 3
+  after, and the first ten declare their port to the server.
+  `[mirror-port-zero]` of `tests/Network/ReproMirrorUdpTest.cpp`.
+- OSCQuery client: the `NAME` of `HOST_INFO` is read into `host_info::name`;
+  it stayed empty. `[mirror-hostinfo-name]`.
+- JSON: a number that is not finite (NaN, infinity) is written as `null`
+  also when `json.hpp` is compiled with `-ffast-math`, under which
+  `std::isfinite` is always true and they were written as `NaN` and
+  `Infinity`, which JSON does not have. The Max and Unity packages are not
+  built with `-ffast-math` and were not affected. `[json-number]` of
+  `tests/Network/ReproJsonNumberTest.cpp`, built with and without
+  `-ffast-math`.
+
 ## [2.1.0+prism.15] - 2026-11-19
 
 The mDNS directory of the Max package connects to a device only when asked,
