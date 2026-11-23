@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 The fixes found while preparing the pull requests for ossia, brought back:
 a string the C API cannot allocate, the paths of a Boost outside the source
-tree, and three tests that measured the machine more than the code; and a
+tree, and five tests that measured the machine more than the code; and a
 WebSocket client that no longer races with itself when it is stopped.
 
 ### Fixed
@@ -48,6 +48,18 @@ WebSocket client that no longer races with itself when it is stopped.
   loopback of a server bound to `127.0.0.1` run on every machine; only
   those that need another interface are skipped without one, where the
   whole test returned with a warning.
+- `ossia-max: the directory stops its mirrors when Max quits` waits for a
+  value read in flight, 10 s at most, instead of giving the reads it queued
+  100 ms. It failed once in a full run of the suite, and once in 5 runs of
+  its binary under a load of 121; 0 failures in 5 runs after, under 120 to
+  135.
+- `Mirror: a polled mirror removes in slices` checks how many nodes a call
+  of `run_commands_for` removes (at most its 10 ms over the 20 us each
+  removal waits in the test's listener, and one more) instead of how long
+  the call lasts (under 40 ms), which failed in 10 runs of 10 under a load
+  of 92 to 100; 0 failures in 10 after. It fails when the budget is ignored
+  inside a removal, when it is doubled, and when the listener no longer
+  waits.
 
 ## [2.1.0+prism.16] - 2026-11-21
 
