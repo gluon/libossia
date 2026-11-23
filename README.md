@@ -402,6 +402,7 @@ Everything `2.1.0+prism.1` to `2.1.0+prism.17` add to ossia 2.1.0, one line per 
 | The `NAME` of `HOST_INFO` read by the client | `json_reader_detail.cpp`: `parse_host_info`; `host_info::name` | .16 | CHANGELOG, `[2.1.0+prism.16]` | `[mirror-hostinfo-name]` |
 | A number that is not finite written as `null`, also under `-ffast-math` | `json.hpp`: `write_number`; `safe_math.hpp`: `safe_isfinite` | .16 | CHANGELOG, `[2.1.0+prism.16]` | `[json-number]`, built with and without `-ffast-math` |
 | A string the C API cannot allocate is returned as `NULL`, without a crash | `ossia_utils.hpp`: `copy_string` | .17 | CHANGELOG, `[2.1.0+prism.17]` | `C API: a string the API cannot allocate is null` (macOS) |
+| A WebSocket client stopped from another thread closes its socket on its strand, without a race with its reads and writes | `websocket_client_beast.cpp`: `stop` | .17 | CHANGELOG, `[2.1.0+prism.17]` | `[ws-client-stop]`, under ThreadSanitizer |
 | No path of a Boost given outside the source tree in the binaries | `-ffile-prefix-map` of `BOOST_ROOT` | .17 | CHANGELOG, `[2.1.0+prism.17]` | `tests/binary_paths.py` on binaries built against such a Boost |
 
 

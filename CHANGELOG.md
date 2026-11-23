@@ -8,7 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 The fixes found while preparing the pull requests for ossia, brought back:
 a string the C API cannot allocate, the paths of a Boost outside the source
-tree, and three tests that measured the machine more than the code.
+tree, and three tests that measured the machine more than the code; and a
+WebSocket client that no longer races with itself when it is stopped.
 
 ### Fixed
 
@@ -20,6 +21,14 @@ tree, and three tests that measured the machine more than the code.
   `malloc` returned and crashed. `C API: a string the API cannot allocate is null` of
   `tests/C/unit-tests/unit-tests-c-api.cpp` (macOS, not under the
   sanitizers): `SIGSEGV` in each of 3 runs before, passed in 3 after.
+- WebSocket client (the OSCQuery mirror's, as an `ossia.client` or a Unity
+  client has): stopping it, as destroying the mirror does, no longer races
+  with the read or the write its own thread is running; the socket is closed
+  on its strand. A write in flight could crash on the socket closed under it
+  (`SIGSEGV`, seen once in 65 runs of the burst test of `ossia.v8connector`).
+  `[ws-client-stop]` of `tests/Network/ReproWsClientStopTest.cpp`: under
+  ThreadSanitizer, 4 to 6 data races through `stop()` in each of 3 runs
+  before, none in 3 after.
 - Build: a Boost given outside the source tree (`BOOST_ROOT`) leaves no
   path in the binaries; its folder, user name included, came through the
   lambda names in `boost::asio`'s signatures. `tests/binary_paths.py` on
