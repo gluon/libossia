@@ -118,11 +118,14 @@ protected:
 // The removal of a node costs what Max's console output of it costs
 struct slow_listener
 {
+  // Each removal costs at least this, on any machine: the wait is the test's,
+  // not a measure
+  static constexpr auto cost = 20us;
   long removed{};
   void on_removing(const ossia::net::node_base&)
   {
     removed++;
-    const auto end = clock_type::now() + 20us;
+    const auto end = clock_type::now() + cost;
     while(clock_type::now() < end)
       ;
   }
@@ -421,6 +424,7 @@ TEST_CASE("Mirror: a polled mirror removes in slices", "[sliced-removal]")
   slow_listener listener;
   c.dev->on_node_removing.connect<&slow_listener::on_removing>(&listener);
 
+  constexpr auto budget = 10ms;
   double longest_ms = 0;
   long most_removed = 0;
   auto poll_until = [&](const std::function<bool()>& done) {
@@ -429,7 +433,7 @@ TEST_CASE("Mirror: a polled mirror removes in slices", "[sliced-removal]")
     {
       const auto c0 = clock_type::now();
       const long r0 = listener.removed;
-      const bool more = c.mirror->run_commands_for(std::chrono::milliseconds(10));
+      const bool more = c.mirror->run_commands_for(budget);
       longest_ms = std::max(
           longest_ms, std::chrono::duration<double, std::milli>(clock_type::now() - c0).count());
       most_removed = std::max(most_removed, listener.removed - r0);
@@ -470,10 +474,13 @@ TEST_CASE("Mirror: a polled mirror removes in slices", "[sliced-removal]")
   std::printf("sliced-removal: longest call %.1f ms, at most %ld nodes removed in a call, leaves "
               "%ld of %ld\n",
               longest_ms, most_removed, leaves, tree.leaves());
-  CHECK(most_removed < 2000);
-#if !defined(OSSIA_TEST_THREAD_SANITIZER)
-  CHECK(longest_ms < 40);
-#endif
+  // The listener makes each removal last at least slow_listener::cost: a call
+  // that keeps to its budget removes at most budget / cost nodes, and one more,
+  // the one that crosses the budget, whatever the speed or the load of the
+  // machine (a call takes longer under load, it does not remove more). The
+  // length of a call is printed, not checked: it is the time of the machine,
+  // not the slicing.
+  CHECK(most_removed <= budget / slow_listener::cost + 1);
   CHECK(leaves == tree.leaves());
   c.dev->on_node_removing.disconnect<&slow_listener::on_removing>(&listener);
 }
