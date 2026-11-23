@@ -4,6 +4,42 @@ All notable changes to **ossia-prism**, the Max package built from this reposito
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow [Semantic Versioning](https://semver.org/) as `UPSTREAM+prism.N`: the ossia version the package is built from, then the number of the ossia-prism release on top of it.
 
+## [2.1.0+prism.17] - 2026-11-23
+
+The fixes found while preparing the pull requests for ossia, brought back:
+a string the C API cannot allocate, the paths of a Boost outside the source
+tree, and three tests that measured the machine more than the code.
+
+### Fixed
+
+- C API: a string the API returns (`ossia_value_to_string`,
+  `ossia_parameter_to_string`, `ossia_node_get_description`,
+  `ossia_node_get_extended_type`, each tag of `ossia_node_get_tags`, the
+  names and hosts of `ossia_oscquery_list_devices`) is `NULL` when its
+  buffer cannot be allocated; the copy wrote through the null pointer
+  `malloc` returned and crashed. `C API: a string the API cannot allocate is null` of
+  `tests/C/unit-tests/unit-tests-c-api.cpp` (macOS, not under the
+  sanitizers): `SIGSEGV` in each of 3 runs before, passed in 3 after.
+- Build: a Boost given outside the source tree (`BOOST_ROOT`) leaves no
+  path in the binaries; its folder, user name included, came through the
+  lambda names in `boost::asio`'s signatures. `tests/binary_paths.py` on
+  two test binaries: 83 strings before, none after. The Max and Unity
+  packages, built with Boost inside the tree, were not affected.
+
+### Tests
+
+- `v8connector_binds_follow_a_burst_of_leaves` compares how the longest
+  poll grows from 1000 to 3000 leaves (under 9) instead of asserting its
+  time (under 1 s) and no HTTP error, which held on a fast Mac only.
+  Measured: 4.2 to 5.0; 16.4 to 16.8 when every waiting binding is resolved
+  again at each creation.
+- The HTTP client of the C API tests runs until its request ends, 30 s at
+  most, instead of 2 s, which a refused connection takes on Windows.
+- `C API: a server on 127.0.0.1 serves the loopback`: the checks on the
+  loopback of a server bound to `127.0.0.1` run on every machine; only
+  those that need another interface are skipped without one, where the
+  whole test returned with a warning.
+
 ## [2.1.0+prism.16] - 2026-11-21
 
 The OSCQuery client sends and receives its OSC values on one UDP socket,
