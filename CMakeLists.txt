@@ -42,6 +42,10 @@ include(CheckCXXCompilerFlag)
 check_cxx_compiler_flag("-ffile-prefix-map=a=b" FILE_PREFIX_MAP_SUPPORTED)
 if(FILE_PREFIX_MAP_SUPPORTED AND NOT MSVC)
   add_compile_options("-ffile-prefix-map=${CMAKE_SOURCE_DIR}/=" "-ffile-prefix-map=${CMAKE_BINARY_DIR}/=")
+  # A Boost given outside the source tree
+  if(BOOST_ROOT)
+    add_compile_options("-ffile-prefix-map=${BOOST_ROOT}/=")
+  endif()
 endif()
 
 # Dependencies
