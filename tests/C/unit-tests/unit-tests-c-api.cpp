@@ -111,3 +111,51 @@ TEST_CASE("C API: a string the API returns is freed as it was allocated", "[stri
   REQUIRE(ossia_free_string(text) == OSSIA_PRESETS_OK);
   REQUIRE(ossia_presets_free(p) == OSSIA_PRESETS_OK);
 }
+
+// malloc made to fail: on macOS, a malloc defined in the test binary, which
+// the library linked into it calls, and which serves through the default zone
+// otherwise; not under the sanitizers, which take malloc for themselves
+#if defined(__has_feature)
+#if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer)
+#define OSSIA_TEST_NO_MALLOC_HOOK 1
+#endif
+#endif
+#if defined(__APPLE__) && !defined(OSSIA_TEST_NO_MALLOC_HOOK)
+#include <malloc/malloc.h>
+
+#include <atomic>
+
+namespace
+{
+//! The size for which malloc returns null, none if 0
+std::atomic<std::size_t> failing_malloc_size{0};
+}
+
+extern "C" void* malloc(std::size_t size)
+{
+  if(size != 0 && size == failing_malloc_size.load(std::memory_order_relaxed))
+    return nullptr;
+  return malloc_zone_malloc(malloc_default_zone(), size);
+}
+
+// A string the API returns is copied into a buffer from malloc: when malloc
+// fails, the API returns null rather than writing through it
+TEST_CASE("C API: a string the API cannot allocate is null", "[strings]")
+{
+  const std::string text(1234567, 'a');
+  ossia_value_t v = ossia_value_create_string(text.c_str());
+
+  failing_malloc_size = text.size() + 1;
+  // through a volatile pointer: the compiler may drop a malloc whose result
+  // is only compared, and take it for non-null
+  void* (*volatile allocate)(std::size_t) = &malloc;
+  void* probe = allocate(text.size() + 1);
+  const char* s = probe ? nullptr : ossia_value_to_string(v);
+  failing_malloc_size = 0;
+  free(probe);
+
+  ossia_value_free(v);
+  REQUIRE(probe == nullptr);
+  REQUIRE(s == nullptr);
+}
+#endif
