@@ -542,7 +542,9 @@ TEST_CASE("ossia-max: the directory stops its mirrors when Max quits", "[directo
   REQUIRE(s.ws_open == 1);
   std::this_thread::sleep_for(1100ms);
 
-  // Value reads in flight, 20 ms each on the server
+  // Value reads in flight, 20 ms each on the server. Waited for, with a wide
+  // bound, rather than given 100 ms: a loaded machine took longer to send the
+  // first one.
   int queued = 0;
   for(auto* n : ossia::net::list_all_children(&dev->get_root_node()))
     if(n->get_parameter() && queued < 200)
@@ -550,8 +552,14 @@ TEST_CASE("ossia-max: the directory stops its mirrors when Max quits", "[directo
       mirror->refresh_unfollowed(n->osc_address());
       queued++;
     }
-  std::this_thread::sleep_for(100ms);
-  REQUIRE(s.readings_open > 0);
+  const auto t_queued = clock_type::now();
+  bool in_flight = false;
+  for(int i = 0; i < 1000 && !(in_flight = s.readings_open > 0); i++)
+    std::this_thread::sleep_for(10ms);
+  INFO("first value read in flight after "
+       << std::chrono::duration_cast<std::chrono::milliseconds>(clock_type::now() - t_queued).count()
+       << " ms");
+  REQUIRE(in_flight);
 
   d.shutdown();
   const auto t_stop = clock_type::now();
