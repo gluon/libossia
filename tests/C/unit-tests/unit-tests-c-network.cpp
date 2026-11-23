@@ -871,27 +871,39 @@ TEST_CASE("C API: ossia_device_set_echo spares the sender over the WebSocket", "
   REQUIRE(a.values().empty());
 }
 
+// What a server on 127.0.0.1 gives the clients of the machine, checked on
+// every machine: a machine without another interface skips only the case
+// after this one
+TEST_CASE("C API: a server on 127.0.0.1 serves the loopback", "[network_c]")
+{
+  server s{"c_bound_loopback_server", 0, "127.0.0.1"};
+  auto level = float_parameter(s.dev, "/level");
+  std::this_thread::sleep_for(std::chrono::milliseconds(200));
+
+  mirror a{s.url(), "c_bound_loopback_a"};
+  REQUIRE(tcp_connects("127.0.0.1", s.ws));
+  send_osc_float("127.0.0.1", s.osc, "/level", 0.75f);
+  REQUIRE(wait_for([&] { return value_of(level) == 0.75f; }, 2000));
+}
+
 TEST_CASE("C API: a server on 127.0.0.1 only", "[network_c]")
 {
   const auto other = other_ipv4();
   if(other.empty())
-  {
-    WARN("no interface other than the loopback: not tested");
-    return;
-  }
+    SKIP("no interface other than the loopback");
   server announced_server{"c_unbound_server"};
   server s{"c_bound_server", 0, "127.0.0.1"};
   auto level = float_parameter(s.dev, "/level");
   std::this_thread::sleep_for(std::chrono::milliseconds(200));
 
   mirror a{s.url(), "c_bound_a"};
-  REQUIRE(tcp_connects("127.0.0.1", s.ws));
   INFO("other interface: " << other);
   REQUIRE(!tcp_connects(other, s.ws));
 
   send_osc_float(other, s.osc, "/level", 0.25f);
   std::this_thread::sleep_for(std::chrono::milliseconds(300));
   REQUIRE(value_of(level) != 0.25f);
+  // the server receives: the loopback reaches it
   send_osc_float("127.0.0.1", s.osc, "/level", 0.75f);
   REQUIRE(wait_for([&] { return value_of(level) == 0.75f; }, 2000));
 
