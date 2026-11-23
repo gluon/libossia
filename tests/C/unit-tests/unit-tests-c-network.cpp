@@ -2085,7 +2085,10 @@ std::string http_client_log(
   using request = ossia::net::http_get_request<http_ignored, http_error_ignored>;
   std::make_shared<request>(http_ignored{}, http_error_ignored{}, ctx, host, path)
       ->resolve(host, std::to_string(port));
-  ctx.run_for(std::chrono::seconds(2));
+  // Returns once the request has answered or failed, however long that
+  // takes: a refused connection takes about 2 s on Windows, whose loopback
+  // retries, and a name that does not resolve depends on the resolver
+  ctx.run_for(std::chrono::seconds(30));
   sinks.pop_back();
   return log.str();
 }
