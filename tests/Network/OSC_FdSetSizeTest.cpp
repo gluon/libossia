@@ -5,17 +5,24 @@
 // and of an OSCQuery client (oscquery_mirror_protocol), in a process that
 // has more than FD_SETSIZE (1024) descriptors open, as Max with many devices.
 //
-// With select() and an fd_set, a descriptor numbered FD_SETSIZE or more
+// A: with select() and an fd_set, a descriptor numbered FD_SETSIZE or more
 // cannot be watched: on macOS FD_SET ignores it and select() fails with
 // EINVAL, so the receive loop throws; with glibc FD_SET writes past the
-// fd_set. Nothing is received, and run_impl starts the loop again at once,
-// on a full core.
+// fd_set. Nothing is received.
+// B: run_impl started a loop that throws again at once, without end: the
+// thread spins on a core, and a break asked meanwhile is lost each time the
+// loop starts again, so stop() may never return (it did not, in the
+// receiver of prism.14).
 #include "ReproCommon.hpp"
 
+#include <ossia/detail/logger.hpp>
 #include <ossia/network/osc/detail/receiver.hpp>
 #include <ossia/network/osc/osc.hpp>
 #include <ossia/network/oscquery/oscquery_mirror.hpp>
 #include <ossia/network/value/value_conversion.hpp>
+
+#include <spdlog/sinks/ostream_sink.h>
+#include <spdlog/spdlog.h>
 
 #include "include_catch.hpp"
 
@@ -31,6 +38,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <memory>
+#include <mutex>
+#include <sstream>
 #include <string_view>
 #include <thread>
 #include <vector>
@@ -161,6 +170,26 @@ void send_udp(uint16_t port, const std::string& datagram, int count)
   }
 }
 
+// What ossia::logger() writes, for the time of a test
+struct log_capture
+{
+  std::ostringstream out;
+  std::mutex mutex;
+  std::shared_ptr<spdlog::sinks::ostream_sink_mt> sink
+      = std::make_shared<spdlog::sinks::ostream_sink_mt>(out);
+  log_capture() { ossia::logger().sinks().push_back(sink); }
+  ~log_capture()
+  {
+    auto& s = ossia::logger().sinks();
+    s.erase(std::remove(s.begin(), s.end(), sink), s.end());
+  }
+  std::string text()
+  {
+    ossia::logger().flush();
+    return out.str();
+  }
+};
+
 struct outcome
 {
   int received{};
@@ -212,6 +241,7 @@ TEST_CASE("OSC receiver: descriptors below FD_SETSIZE (control)", "[fdsetsize]")
   CHECK(o.stop_s < 2.);
 }
 
+// A
 TEST_CASE("OSC receiver: descriptors past FD_SETSIZE", "[fdsetsize]")
 {
   watchdog w{60};
@@ -227,7 +257,7 @@ TEST_CASE("OSC receiver: descriptors past FD_SETSIZE", "[fdsetsize]")
   CHECK(o.stop_s < 2.);
 }
 
-// Through an OSC device (ossia::net::osc_protocol, the OSC of ossia.device
+// A, through an OSC device (ossia::net::osc_protocol, the OSC of ossia.device
 // and ossia.client in Max, and of the C API)
 TEST_CASE("OSC device: descriptors past FD_SETSIZE", "[fdsetsize]")
 {
@@ -259,7 +289,7 @@ TEST_CASE("OSC device: descriptors past FD_SETSIZE", "[fdsetsize]")
   CHECK(stop_s < 2.);
 }
 
-// Through an OSCQuery client: the value it listens to comes over its UDP
+// A, through an OSCQuery client: the value it listens to comes over its UDP
 // socket. The server is an asio one on the loopback, which is not announced
 TEST_CASE("OSCQuery mirror: descriptors past FD_SETSIZE", "[fdsetsize]")
 {
@@ -299,4 +329,65 @@ TEST_CASE("OSCQuery mirror: descriptors past FD_SETSIZE", "[fdsetsize]")
   CHECK(got == 0.25f);
   CHECK(cpu < 0.25);
   CHECK(stop_s < 2.);
+}
+
+// B: a receive loop that keeps failing. Its socket is closed before it
+// starts, which makes the wait fail at once each time (select: EBADF; poll:
+// POLLNVAL). The thread must wait between tries, give up after a few, say so,
+// and stop.
+TEST_CASE("OSC receiver: a receive loop that keeps failing gives up", "[fdsetsize]")
+{
+  watchdog w{60};
+  log_capture log;
+
+  // The socket of the receiver gets the lowest descriptor free
+  const int fd = next_fd();
+  auto r = std::make_unique<osc::receiver>(
+      "127.0.0.1", 0, [](const oscpack::ReceivedMessage&, const oscpack::IpEndpointName&) {
+  });
+  sockaddr_in addr{};
+  socklen_t len = sizeof(addr);
+  REQUIRE(::getsockname(fd, (sockaddr*)&addr, &len) == 0);
+  REQUIRE(ntohs(addr.sin_port) == r->port());
+
+  // Closed before the loop starts: a wait already under way on macOS is not
+  // woken by poll() when its descriptor is closed (it is by select())
+  const double c0 = cpu_seconds();
+  ::close(fd);
+  const auto t0 = clk::now();
+  r->run();
+  // The waits between tries add up to 1.27 s: the thread gives up after them
+  double gave_up = -1.;
+  while(clk::now() < t0 + 2500ms)
+  {
+    if(log.text().find("given up") != std::string::npos)
+    {
+      gave_up = std::chrono::duration<double>(clk::now() - t0).count();
+      break;
+    }
+    std::this_thread::sleep_for(10ms);
+  }
+  std::this_thread::sleep_until(t0 + 2500ms);
+  const double failing_cpu = cpu_seconds() - c0;
+  const double cpu = idle_cpu();
+
+  // The receiver closes its descriptor when it goes: give it one it owns
+  const int devnull = ::open("/dev/null", O_RDONLY);
+  REQUIRE(::dup2(devnull, fd) == fd);
+  ::close(devnull);
+  const double stop_s = seconds_of([&] { r->stop(); });
+  r.reset();
+
+  const std::string text = log.text();
+  INFO(
+      "socket " << fd << " closed: given up after " << gave_up << " s, CPU "
+                << failing_cpu << " s in 2.5 s, then " << cpu << " s in 1 s; stop "
+                << stop_s << " s; log:\n"
+                << text);
+  CHECK(failing_cpu < 0.5);
+  CHECK(cpu < 0.25);
+  CHECK(stop_s < 2.);
+  CHECK(text.find("given up") != std::string::npos);
+  CHECK(gave_up >= 1.);
+  CHECK(gave_up < 2.5);
 }
