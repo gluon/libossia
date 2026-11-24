@@ -210,6 +210,36 @@ TEST_CASE("HOST_INFO: EXTENDED_TYPE is declared when it is served", "[hostinfo-e
   CHECK(declared);
 }
 
+// HOST_INFO asked over HTTP gives the address the server is reached on: a
+// client that takes WS_IP for the address subscribes there (the OSCQuery
+// Inspector, on an empty WS_IP, never did). On both servers.
+TEST_CASE("HOST_INFO over HTTP: WS_IP is the address reached", "[hostinfo-ws-ip]")
+{
+  const bool use_asio = GENERATE(false, true);
+  std::unique_ptr<api_server> api;
+  std::unique_ptr<asio_server> asio;
+  uint16_t ws{};
+  if(use_asio)
+  {
+    asio = std::make_unique<asio_server>();
+    asio->start();
+    ws = asio->ws;
+  }
+  else
+  {
+    api = std::make_unique<api_server>();
+    ws = api->ws;
+  }
+  auto info = http_get(ws, "/?HOST_INFO");
+  show(use_asio ? "hostinfo-ws-ip asio" : "hostinfo-ws-ip api", "/?HOST_INFO", info);
+  rapidjson::Document d;
+  d.Parse(info.body.c_str());
+  REQUIRE(!d.HasParseError());
+  REQUIRE(d.HasMember("WS_IP"));
+  REQUIRE(d["WS_IP"].IsString());
+  CHECK(std::string(d["WS_IP"].GetString()) == "127.0.0.1");
+}
+
 // Proposal, line 84: an attribute not listed in EXTENSIONS is not supported.
 // Every attribute of a node that has them all is declared, on both servers.
 TEST_CASE("HOST_INFO: every attribute served is declared", "[hostinfo-every-attribute]")
