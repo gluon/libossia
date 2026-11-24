@@ -183,6 +183,9 @@ if(OSSIA_PROTOCOL_OSCQUERY)
   # The UDP side of the mirror: one socket, port 0, the address it listens on
   ossia_add_test(ReproMirrorUdpTest "${CMAKE_CURRENT_SOURCE_DIR}/Network/ReproMirrorUdpTest.cpp")
   ossia_add_test(ReproMirrorListenAddressTest "${CMAKE_CURRENT_SOURCE_DIR}/Network/ReproMirrorListenAddressTest.cpp")
+  # The OSC receiver of an OSC device and of the mirror past FD_SETSIZE
+  # descriptors, and a receive loop that keeps failing
+  ossia_add_test(OSC_FdSetSizeTest "${CMAKE_CURRENT_SOURCE_DIR}/Network/OSC_FdSetSizeTest.cpp")
   # A number that is not finite written as null, with the flags of the
   # library and with -ffast-math
   ossia_add_test(ReproJsonNumberTest "${CMAKE_CURRENT_SOURCE_DIR}/Network/ReproJsonNumberTest.cpp")

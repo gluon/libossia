@@ -1,6 +1,7 @@
 #pragma once
 #include <ossia/detail/logger.hpp>
 #include <ossia/detail/thread.hpp>
+#include <ossia/network/osc/detail/poll_multiplexer.hpp>
 
 #include <oscpack/ip/UdpSocket.h>
 #include <oscpack/osc/OscDebug.h>
@@ -16,6 +17,17 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+
+namespace osc::detail
+{
+// How osc::receiver waits for its datagrams: with poll() on POSIX, where the
+// select() of oscpack cannot watch a descriptor numbered FD_SETSIZE or more
+#if defined(_WIN32)
+using receive_implementation = oscpack::detail::Implementation;
+#else
+using receive_implementation = poll_implementation;
+#endif
+}
 
 namespace oscpack
 {
@@ -70,11 +82,11 @@ public:
 // The listening socket, and the port it is bound to: the one the system chose
 // when it was asked for port 0
 class ReceiveSocket final
-    : public detail::UdpListeningReceiveSocket<detail::Implementation>
+    : public detail::UdpListeningReceiveSocket<::osc::detail::receive_implementation>
 {
 public:
   using detail::UdpListeningReceiveSocket<
-      detail::Implementation>::UdpListeningReceiveSocket;
+      ::osc::detail::receive_implementation>::UdpListeningReceiveSocket;
 
   int BoundPort()
   {
