@@ -4,6 +4,50 @@ All notable changes to **ossia-prism**, the Max package built from this reposito
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow [Semantic Versioning](https://semver.org/) as `UPSTREAM+prism.N`: the ossia version the package is built from, then the number of the ossia-prism release on top of it.
 
+## [2.1.0+prism.18] - 2026-11-24
+
+A UDP receiver that receives with more than 1024 descriptors open, and a
+receive loop that no longer spins on a core when it keeps failing.
+
+### Fixed
+
+- OSC, Minuit and OSCQuery: a UDP receiver (`osc::receiver`, the
+  "ossia osc" thread of an `ossia.device` or `ossia.client` over OSC, of the
+  OSCQuery client of an `ossia.client` or a Unity client, and of the
+  OSCQuery server of the C API) receives when its socket is numbered 1024
+  (`FD_SETSIZE`) or more, which a process with many devices open gets. It
+  waited with the `select()` of oscpack's POSIX multiplexer: on macOS
+  `FD_SET` ignores such a descriptor and `select()` fails at once, so the
+  thread received nothing and spun on a core. It now waits with `poll()`
+  (`src/ossia/network/osc/detail/poll_multiplexer.hpp`; oscpack itself is
+  unchanged, Windows keeps its multiplexer). Seen in Max with
+  `2.1.0+prism.14`: about 1,200 descriptors open, the "ossia osc" thread at
+  100 % of a core, and Max hung when a patch was closed. `[fdsetsize]` of
+  `tests/Network/OSC_FdSetSizeTest.cpp`, with 1029 descriptors held: a
+  receiver, an OSC device and an OSCQuery mirror received nothing and used
+  a whole core in each of 3 runs before (0 values of 20, about 1 s of CPU in
+  1 s); 20 of 20, `/f` received, and about 1 ms of CPU in 1 s in each of 3
+  runs after.
+- OSC, Minuit and OSCQuery: a receive loop that keeps failing no longer
+  spins on a core, and stopping its receiver no longer waits for it. The
+  loop threw again at once without end, and lost a stop asked meanwhile:
+  `stop()` took up to seconds, and never returned with the receiver of
+  `2.1.0+prism.14`. It is now started again after a wait that doubles from
+  10 ms to 1 s, each failure logged with its port, and given up after 8
+  failures in a row, which is logged too; `stop()` ends the wait.
+  `OSC receiver: a receive loop that keeps failing gives up`, the socket
+  closed before the loop starts: 2.5 s of CPU in 2.5 s and no give-up
+  before, given up after 1.3 s, 0.02 s of CPU and stopped in under 2 s
+  after, in each of 3 runs.
+
+### Behavior changes
+
+- OSC, Minuit and OSCQuery: a receiver whose loop fails 8 times in a row
+  (about 1.3 s) stops receiving on that port for good, and says so in the
+  log ("given up, nothing is received on this port any more"); up to
+  `2.1.0+prism.17` it tried again without end, at once. Closing and opening
+  the device or the client again opens a new receiver.
+
 ## [2.1.0+prism.17] - 2026-11-23
 
 The fixes found while preparing the pull requests for ossia, brought back:
