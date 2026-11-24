@@ -1,11 +1,13 @@
 #pragma once
 #include <ossia/detail/logger.hpp>
 #include <ossia/detail/thread.hpp>
+#include <ossia/network/osc/detail/poll_multiplexer.hpp>
 
 #include <oscpack/ip/UdpSocket.h>
 #include <oscpack/osc/OscDebug.h>
 #include <oscpack/osc/OscPacketListener.h>
 
+#include <algorithm>
 #include <functional>
 #include <atomic>
 #include <chrono>
@@ -16,6 +18,17 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+
+namespace osc::detail
+{
+// How osc::receiver waits for its datagrams: with poll() on POSIX, where the
+// select() of oscpack cannot watch a descriptor numbered FD_SETSIZE or more
+#if defined(_WIN32)
+using receive_implementation = oscpack::detail::Implementation;
+#else
+using receive_implementation = poll_implementation;
+#endif
+}
 
 namespace oscpack
 {
@@ -70,11 +83,11 @@ public:
 // The listening socket, and the port it is bound to: the one the system chose
 // when it was asked for port 0
 class ReceiveSocket final
-    : public detail::UdpListeningReceiveSocket<detail::Implementation>
+    : public detail::UdpListeningReceiveSocket<::osc::detail::receive_implementation>
 {
 public:
   using detail::UdpListeningReceiveSocket<
-      detail::Implementation>::UdpListeningReceiveSocket;
+      ::osc::detail::receive_implementation>::UdpListeningReceiveSocket;
 
   int BoundPort()
   {
@@ -245,17 +258,56 @@ public:
       std::this_thread::sleep_for(std::chrono::microseconds(1));
   }
 
+  //! Failures in a row of the receive loop after which its thread gives up
+  static constexpr int max_failures = 8;
+
+  // A receive loop that throws is started again after a wait that doubles,
+  // from 10 ms to 1 s, and given up after max_failures in a row. A failure
+  // that lasts (a descriptor the loop cannot watch, one closed under it)
+  // would otherwise start it again at once, without end, on a full core, and
+  // a break asked meanwhile would be lost each time the loop starts again.
   void run_impl()
   {
+    using namespace std::chrono;
     m_running = true;
-  osc_thread_run:
-    try
+    int failures = 0;
+    auto wait = milliseconds(10);
+    while(m_running)
     {
-      m_socket->Run();
-    }
-    catch(...)
-    {
-      goto osc_thread_run;
+      std::string error;
+      try
+      {
+        m_socket->Run();
+        return;
+      }
+      catch(std::exception& e)
+      {
+        error = e.what();
+      }
+      catch(...)
+      {
+        error = "unknown error";
+      }
+      while(!error.empty() && (error.back() == '\n' || error.back() == ' '))
+        error.pop_back();
+
+      if(++failures >= max_failures)
+      {
+        ossia::logger().error(
+            "osc::receiver: port {}: the receive loop failed {} times in a row "
+            "({}): given up, nothing is received on this port any more",
+            m_port, failures, error);
+        return;
+      }
+      ossia::logger().error(
+          "osc::receiver: port {}: the receive loop failed ({}), again in {} ms",
+          m_port, error, wait.count());
+
+      // stop() may come during the wait
+      const auto end = steady_clock::now() + wait;
+      while(m_running && steady_clock::now() < end)
+        std::this_thread::sleep_for(milliseconds(1));
+      wait = std::min(wait * 2, milliseconds(1000));
     }
   }
 
