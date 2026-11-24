@@ -7,8 +7,8 @@ Julien Bayle, PRISM (CNRS), https://www.prism.cnrs.fr/
 
 | Package | Latest version | Documentation | Changes | Binaries |
 |---|---|---|---|---|
-| ossia-prism (Max) | `2.1.0+prism.18` | [this README](#ossia-prism-for-max) | [CHANGELOG](CHANGELOG.md) | [Release `v2.1.0+prism.18`](https://gitlab.prism.cnrs.fr/labo/outils/libossia/-/releases/v2.1.0%2Bprism.18) |
-| ossia (PRISM), `io.ossia.ossia-unity` (Unity) | `2.1.0+prism.18` | [README](src/ossia-unity3d/README.md) | [CHANGELOG](CHANGELOG.md) | [Release `v2.1.0+prism.18`](https://gitlab.prism.cnrs.fr/labo/outils/libossia/-/releases/v2.1.0%2Bprism.18) |
+| ossia-prism (Max) | `2.1.0+prism.19` | [this README](#ossia-prism-for-max) | [CHANGELOG](CHANGELOG.md) | [Release `v2.1.0+prism.19`](https://gitlab.prism.cnrs.fr/labo/outils/libossia/-/releases/v2.1.0%2Bprism.19) |
+| ossia (PRISM), `io.ossia.ossia-unity` (Unity) | `2.1.0+prism.19` | [README](src/ossia-unity3d/README.md) | [CHANGELOG](CHANGELOG.md) | [Release `v2.1.0+prism.19`](https://gitlab.prism.cnrs.fr/labo/outils/libossia/-/releases/v2.1.0%2Bprism.19) |
 
 Both are published for macOS universal (Apple Silicon and Intel); Windows x64 to come, same version, added to the Release later. Every version is on the [Releases](https://gitlab.prism.cnrs.fr/labo/outils/libossia/-/releases) page. Questions and defects: the [issues](https://gitlab.prism.cnrs.fr/labo/outils/libossia/-/issues) of this repository.
 
@@ -242,7 +242,7 @@ The help patcher (right click on the object, Open Help) has three tabs: Basic, S
 
 ### What PRISM adds to ossia 2.1.0
 
-Everything `2.1.0+prism.1` to `2.1.0+prism.18` add to ossia 2.1.0, one line per function: the fixes are here too, since a function that now works is what they add. **Since** is the version that brought it, from the [CHANGELOG](CHANGELOG.md) (`.N` for `2.1.0+prism.N`). `.N (unreleased)` marks what the sources hold and no Release has yet; its section of the CHANGELOG is `[Unreleased]`. **Documentation**: a section of this README or of the [Unity README](src/ossia-unity3d/README.md), or the help or the reference page of the object in Max (`src/ossia-max/help`, `src/ossia-max/docs/refpages`). **Proven by**: a test of this repository: a name in `tests/C/unit-tests/unit-tests-c-network.cpp` (`C API: ...`), `tests/Network/V8ConnectorTest.cpp`, `tests/Network/OSCQueryTest.cpp` or `tests/Network/OSCQueryColorTest.cpp`, a line of `tests/Max/check_max.py`, or `Class.Method` under `src/ossia-unity3d/Tests`. "No automated test" says so where a function has none.
+Everything `2.1.0+prism.1` to `2.1.0+prism.19` add to ossia 2.1.0, one line per function: the fixes are here too, since a function that now works is what they add. **Since** is the version that brought it, from the [CHANGELOG](CHANGELOG.md) (`.N` for `2.1.0+prism.N`). `.N (unreleased)` marks what the sources hold and no Release has yet; its section of the CHANGELOG is `[Unreleased]`. **Documentation**: a section of this README or of the [Unity README](src/ossia-unity3d/README.md), or the help or the reference page of the object in Max (`src/ossia-max/help`, `src/ossia-max/docs/refpages`). **Proven by**: a test of this repository: a name in `tests/C/unit-tests/unit-tests-c-network.cpp` (`C API: ...`), `tests/Network/V8ConnectorTest.cpp`, `tests/Network/OSCQueryTest.cpp` or `tests/Network/OSCQueryColorTest.cpp`, a line of `tests/Max/check_max.py`, or `Class.Method` under `src/ossia-unity3d/Tests`. "No automated test" says so where a function has none.
 
 #### Max package
 
@@ -406,13 +406,18 @@ Everything `2.1.0+prism.1` to `2.1.0+prism.18` add to ossia 2.1.0, one line per 
 | No path of a Boost given outside the source tree in the binaries | `-ffile-prefix-map` of `BOOST_ROOT` | .17 | CHANGELOG, `[2.1.0+prism.17]` | `tests/binary_paths.py` on binaries built against such a Boost |
 | A UDP receiver receives on a socket numbered 1024 (`FD_SETSIZE`) or more, for OSC, Minuit and OSCQuery | `poll_multiplexer.hpp`: `poll_receive_multiplexer`; `osc::receiver` | .18 | CHANGELOG, `[2.1.0+prism.18]` | `[fdsetsize]` (a receiver, an OSC device, an OSCQuery mirror, 1029 descriptors held) |
 | A receive loop that keeps failing waits, logs and gives up after 8 failures, and its receiver stops at once | `receiver.hpp`: `osc::receiver::run_impl` | .18 | CHANGELOG, `[2.1.0+prism.18]` | `OSC receiver: a receive loop that keeps failing gives up` |
+| `HOST_INFO` asked over HTTP gives in `WS_IP` the address the server is reached on, and leaves `WS_IP` out rather than empty | `websocket_server_beast.cpp`: `get_local_ip`; `json_writer_detail.cpp`: `query_host_info` | .19 | CHANGELOG, `[2.1.0+prism.19]` | `[hostinfo-ws-ip]` (asio server and server of the C API) |
 
 
 ### Differences from ossia 2.1.0
 
-State on 2026-11-24, `2.1.0+prism.18`; the changes of the Unity package and of the C API are in the [CHANGELOG](CHANGELOG.md). "Fixed" means fixed in ossia-prism, not in ossia.
+State on 2026-11-24, `2.1.0+prism.19`; the changes of the Unity package and of the C API are in the [CHANGELOG](CHANGELOG.md). "Fixed" means fixed in ossia-prism, not in ossia.
 
 Since `2.1.0+prism.14` the base is not ossia 2.1.0 as released but its pull request [ossia#876](https://github.com/ossia/libossia/pull/876): the WebSocket server and client are Boost.Beast, `websocket_server.hpp` and `websocket_client.hpp` are gone, and the sockets speak IPv6, except the OSCQuery server, which listens on IPv4 as in ossia 2.1.0 (a client that came over IPv6 got no values, the OSC side being IPv4; the dual stack stays behind `set_dual_stack`, which nothing of the packages sets). Every difference below is a difference from ossia, not from that branch, and each one is on it with its test; the CHANGELOG, `[2.1.0+prism.14]`, says which of them had to be written again for it.
+
+Changed in `2.1.0+prism.19` (details, measures and what stops working: the CHANGELOG, `[2.1.0+prism.19]`; tests: the table above):
+
+- **`HOST_INFO` leaves out `WS_IP` when the server cannot read the address a request came to** (`query_host_info`), instead of serving it empty. ossia's websocketpp server reads that address on the socket of the request, HTTP included, as ossia-prism's does again since this version; the Boost.Beast server of ossia#876 served `"WS_IP":""` over HTTP.
 
 Changed in `2.1.0+prism.18` (details, measures and what stops working: the CHANGELOG, `[2.1.0+prism.18]`; tests: the table above):
 

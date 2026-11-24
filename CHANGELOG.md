@@ -4,6 +4,38 @@ All notable changes to **ossia-prism**, the Max package built from this reposito
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow [Semantic Versioning](https://semver.org/) as `UPSTREAM+prism.N`: the ossia version the package is built from, then the number of the ossia-prism release on top of it.
 
+## [2.1.0+prism.19] - 2026-11-24
+
+An OSCQuery server whose `HOST_INFO` asked over HTTP gives the address it is
+reached on again, as in ossia 2.1.0.
+
+### Fixed
+
+- OSCQuery server (the asio one of an `ossia.device` in Max, and the one of
+  the C API that a Unity device uses): `HOST_INFO` asked over HTTP
+  (`GET /?HOST_INFO`) gives in `WS_IP` the address the server was reached
+  on; since `2.1.0+prism.14` it gave `"WS_IP":""`. A client that takes
+  `WS_IP` for the address of the server never subscribed: the OSCQuery
+  Inspector got no value from a server built on this library (found on
+  2026-11-23 on PRISM's REAPER server), and an `[ossia.device]` in Max 9
+  with `2.1.0+prism.18` answered `"WS_IP":""` too. The Boost.Beast server of
+  ossia#876 registers a connection only once it becomes a WebSocket, and
+  looked for the address among those only; it is now read on the
+  connection of the request itself, as ossia's websocketpp server does
+  (`get_local_ip` of `websocket_server_beast.cpp`). A dual-stack server
+  reached over IPv4 gives the IPv4 address, not the mapped one
+  (`::ffff:a.b.c.d`). `[hostinfo-ws-ip]` of
+  `tests/Network/ReproHttpJsonTest.cpp`, on both servers, on the loopback:
+  `"" == "127.0.0.1"` for both in 1 run before, passed in each of 3 runs
+  after.
+
+### Behavior changes
+
+- OSCQuery server: `HOST_INFO` leaves out `WS_IP` when the server cannot
+  read the address the request came to, instead of serving it empty
+  (`query_host_info` of `json_writer_detail.cpp`); a client then keeps the
+  address it reached the server on.
+
 ## [2.1.0+prism.18] - 2026-11-24
 
 A UDP receiver that receives with more than 1024 descriptors open, and a
