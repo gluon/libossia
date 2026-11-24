@@ -4,6 +4,52 @@ All notable changes to **ossia-prism**, the Max package built from this reposito
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow [Semantic Versioning](https://semver.org/) as `UPSTREAM+prism.N`: the ossia version the package is built from, then the number of the ossia-prism release on top of it.
 
+## [2.1.0+prism.20] - 2026-11-24
+
+`?PEERS` and `CLIENT_NAME` alone: `?PRISM_CONNECTIONS` and `PRISM_NAME`,
+their old names, are gone.
+
+### Removed
+
+- OSCQuery servers (the asio one of an `ossia.device` in Max, and the one of
+  the C API): `?PRISM_CONNECTIONS` is no longer served nor declared in the
+  `EXTENSIONS` of `HOST_INFO`, and `PRISM_NAME` no longer names a client.
+  `?PEERS` and `CLIENT_NAME`, their neutral names since `2.1.0+prism.12`,
+  stay unchanged. `?PRISM_CONNECTIONS` is now an attribute the server does
+  not know: 400. `[prism-names]` of `tests/Network/ReproHttpJsonTest.cpp`,
+  on both servers, with the sources of `2.1.0+prism.19`: 6 of 26 checks
+  failed in 1 run (the server of the C API listed a client under the name it
+  gave with `PRISM_NAME` and answered `?PRISM_CONNECTIONS` with 204; the
+  asio one declared `PRISM_CONNECTIONS`, took `PRISM_NAME` and answered
+  `?PRISM_CONNECTIONS` with 200 and the clients); passed in each of 3 runs
+  after.
+- OSCQuery client (`ossia.client`, a Unity client): it gives its name with
+  `CLIENT_NAME` to a server that declares it, and no longer with
+  `PRISM_NAME` to a server that declares only `PRISM_CONNECTIONS`.
+- `tools/prism-map`: reads `?PEERS` only; a device that declares only
+  `?PRISM_CONNECTIONS` is listed, its connections unknown.
+
+### Behavior changes
+
+- A client that gives its name with `PRISM_NAME` only (ossia-prism before
+  `2.1.0+prism.12`, the TouchDesigner component before `oscquery` 0.4.0)
+  still connects to a server of this version, but shows without a name in
+  its `?PEERS`; a client of this version shows without a name on a server
+  that declares only `PRISM_CONNECTIONS`. A tool that asks
+  `?PRISM_CONNECTIONS` gets 400.
+
+### Tests
+
+- `[prism-names]`: `HOST_INFO` declares `PEERS` and `CLIENT_NAME` and not
+  `PRISM_CONNECTIONS`; `?PEERS` lists a client named with `CLIENT_NAME` under
+  that name and not one named with `PRISM_NAME`; `?PRISM_CONNECTIONS` is
+  400. On both servers.
+- The tests that read `?PRISM_CONNECTIONS` or sent `PRISM_NAME` read `?PEERS`
+  and send `CLIENT_NAME` (the C API, the mirror, `tests/Max`, the Unity
+  client tests, the cross bench, `tools/prism-map`); the two C API tests of
+  `?PRISM_CONNECTIONS` became `C API: ?PEERS gives each client and sender in
+  full` and `C API: ?PEERS keeps the last 256 senders`.
+
 ## [2.1.0+prism.19] - 2026-11-24
 
 An OSCQuery server whose `HOST_INFO` asked over HTTP gives the address it is

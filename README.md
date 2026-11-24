@@ -7,8 +7,8 @@ Julien Bayle, PRISM (CNRS), https://www.prism.cnrs.fr/
 
 | Package | Latest version | Documentation | Changes | Binaries |
 |---|---|---|---|---|
-| ossia-prism (Max) | `2.1.0+prism.19` | [this README](#ossia-prism-for-max) | [CHANGELOG](CHANGELOG.md) | [Release `v2.1.0+prism.19`](https://gitlab.prism.cnrs.fr/labo/outils/libossia/-/releases/v2.1.0%2Bprism.19) |
-| ossia (PRISM), `io.ossia.ossia-unity` (Unity) | `2.1.0+prism.19` | [README](src/ossia-unity3d/README.md) | [CHANGELOG](CHANGELOG.md) | [Release `v2.1.0+prism.19`](https://gitlab.prism.cnrs.fr/labo/outils/libossia/-/releases/v2.1.0%2Bprism.19) |
+| ossia-prism (Max) | `2.1.0+prism.20` | [this README](#ossia-prism-for-max) | [CHANGELOG](CHANGELOG.md) | [Release `v2.1.0+prism.20`](https://gitlab.prism.cnrs.fr/labo/outils/libossia/-/releases/v2.1.0%2Bprism.20) |
+| ossia (PRISM), `io.ossia.ossia-unity` (Unity) | `2.1.0+prism.20` | [README](src/ossia-unity3d/README.md) | [CHANGELOG](CHANGELOG.md) | [Release `v2.1.0+prism.20`](https://gitlab.prism.cnrs.fr/labo/outils/libossia/-/releases/v2.1.0%2Bprism.20) |
 
 Both are published for macOS universal (Apple Silicon and Intel); Windows x64 to come, same version, added to the Release later. Every version is on the [Releases](https://gitlab.prism.cnrs.fr/labo/outils/libossia/-/releases) page. Questions and defects: the [issues](https://gitlab.prism.cnrs.fr/labo/outils/libossia/-/issues) of this repository.
 
@@ -242,7 +242,7 @@ The help patcher (right click on the object, Open Help) has three tabs: Basic, S
 
 ### What PRISM adds to ossia 2.1.0
 
-Everything `2.1.0+prism.1` to `2.1.0+prism.19` add to ossia 2.1.0, one line per function: the fixes are here too, since a function that now works is what they add. **Since** is the version that brought it, from the [CHANGELOG](CHANGELOG.md) (`.N` for `2.1.0+prism.N`). `.N (unreleased)` marks what the sources hold and no Release has yet; its section of the CHANGELOG is `[Unreleased]`. **Documentation**: a section of this README or of the [Unity README](src/ossia-unity3d/README.md), or the help or the reference page of the object in Max (`src/ossia-max/help`, `src/ossia-max/docs/refpages`). **Proven by**: a test of this repository: a name in `tests/C/unit-tests/unit-tests-c-network.cpp` (`C API: ...`), `tests/Network/V8ConnectorTest.cpp`, `tests/Network/OSCQueryTest.cpp` or `tests/Network/OSCQueryColorTest.cpp`, a line of `tests/Max/check_max.py`, or `Class.Method` under `src/ossia-unity3d/Tests`. "No automated test" says so where a function has none.
+Everything `2.1.0+prism.1` to `2.1.0+prism.20` add to ossia 2.1.0, one line per function: the fixes are here too, since a function that now works is what they add. **Since** is the version that brought it, from the [CHANGELOG](CHANGELOG.md) (`.N` for `2.1.0+prism.N`). `.N (unreleased)` marks what the sources hold and no Release has yet; its section of the CHANGELOG is `[Unreleased]`. **Documentation**: a section of this README or of the [Unity README](src/ossia-unity3d/README.md), or the help or the reference page of the object in Max (`src/ossia-max/help`, `src/ossia-max/docs/refpages`). **Proven by**: a test of this repository: a name in `tests/C/unit-tests/unit-tests-c-network.cpp` (`C API: ...`), `tests/Network/V8ConnectorTest.cpp`, `tests/Network/OSCQueryTest.cpp` or `tests/Network/OSCQueryColorTest.cpp`, a line of `tests/Max/check_max.py`, or `Class.Method` under `src/ossia-unity3d/Tests`. "No automated test" says so where a function has none.
 
 #### Max package
 
@@ -373,13 +373,13 @@ Everything `2.1.0+prism.1` to `2.1.0+prism.19` add to ossia 2.1.0, one line per 
 | The cross bench of Unity, Max and TouchDesigner, and the doc test of a sample | `tests/Unity/cross/cross_run.py`, `doc_follow.py` | .9 | [Unity README, With Max and TouchDesigner](src/ossia-unity3d/README.md#with-max-and-touchdesigner) | `tests/Unity/cross/cross_run.py`, `tests/Unity/cross/doc_follow.py` |
 | Crossed writes: the client reads the value again; the same value is not a new one | `oscquery_mirror_protocol` | .10 | [Differences from ossia 2.1.0](#differences-from-ossia-210) | `C API: a mirror reads the value again after a crossing`, `C API: a value read again that did not change is not a new value` |
 | A server on one address, not announced | `ossia_protocol_oscquery_server_asio_create_bound` | .10 | `src/ossia-c/ossia-c.h` | `C API: a server on 127.0.0.1 only` |
-| Who follows: the clients, what they listen to, and the last 256 other senders | `?PRISM_CONNECTIONS`, declared in the `EXTENSIONS` of `HOST_INFO`; `PRISM_NAME` | .10 | [Differences from ossia 2.1.0](#differences-from-ossia-210); [`tools/prism-map/README.md`](tools/prism-map/README.md) | `C API: ?PRISM_CONNECTIONS lists the clients and the senders`, `C API: ?PRISM_CONNECTIONS keeps the last 256 senders`, `?PRISM_CONNECTIONS from ossia.device` |
+| Who follows: the clients, what they listen to, and the last 256 other senders | `?PRISM_CONNECTIONS` and `PRISM_NAME` from .10 to .19; since .20, `?PEERS` and `CLIENT_NAME` alone (next line) | .10 | [Differences from ossia 2.1.0](#differences-from-ossia-210); [`tools/prism-map/README.md`](tools/prism-map/README.md); CHANGELOG, `[2.1.0+prism.20]` | `C API: ?PEERS gives each client and sender in full`, `C API: ?PEERS keeps the last 256 senders`, `?PEERS from ossia.device, without PRISM_CONNECTIONS` |
 | A boolean is served as `true` or `false` | `value_to_json.hpp` | .10 | [Differences from ossia 2.1.0](#differences-from-ossia-210) | `C API: a bool is served as true or false`, `bool served as true or false` |
 | The asio client declares the port its values leave from | `oscquery_mirror_asio.cpp` | .10 | CHANGELOG, `2.1.0+prism.10` | `C API: ossia_device_set_echo spares an asio mirror` |
 | Draws the map of the devices of a network | `tools/prism-map/prism_map.py` | .10 | [`tools/prism-map/README.md`](tools/prism-map/README.md) | `tools/prism-map/test_prism_map.py` |
 | The binaries hold no path of the machine that built them | `-ffile-prefix-map` | .10 | [Differences from ossia 2.1.0](#differences-from-ossia-210) | `tests/binary_paths.py` |
 | The fixes of Max checked in a running Max, with no click | `tests/Max/check_max.py` | .10 | its own header | `tests/Max/check_max.py` |
-| Who follows, under neutral names: the clients, what they listen to, the other senders | `?PEERS` and `CLIENT_NAME`, declared in the `EXTENSIONS` of `HOST_INFO`; `?PRISM_CONNECTIONS` and `PRISM_NAME` kept for the transition, to be removed later | .12 | CHANGELOG, `[2.1.0+prism.12]`; `propositions/oscquery-peers-extension.md` of PRISM | `C API: PEERS and CLIENT_NAME are declared`, `C API: ?PEERS lists the clients and the senders`, `C API: CLIENT_NAME names a client`, `tools/prism-map/test_prism_map.py` |
+| Who follows, under neutral names: the clients, what they listen to, the other senders | `?PEERS` and `CLIENT_NAME`, declared in the `EXTENSIONS` of `HOST_INFO`; alone since .20, `?PRISM_CONNECTIONS` and `PRISM_NAME`, their old names, removed | .12 | CHANGELOG, `[2.1.0+prism.12]` and `[2.1.0+prism.20]`; `propositions/oscquery-peers-extension.md` of PRISM | `C API: PEERS and CLIENT_NAME are declared`, `C API: ?PEERS lists the clients and the senders`, `C API: CLIENT_NAME names a client`, `[prism-names]`, `tools/prism-map/test_prism_map.py` |
 | A client gets only the addresses it sent `LISTEN` for; `IGNORE` is applied | `oscquery_server_asio.cpp`, `oscquery_server.cpp`, `listens_to` | .12 | CHANGELOG, Behavior changes | `C API: asio server filters by LISTEN`, `C API: C API server filters by LISTEN`, `C API: a bundle follows what each client listens to`, `C API: a mirror listens again after a reconnection` |
 | The server applies `ACCESS`: no network write to `GET`, 204 to `?VALUE` of `SET` | `osc_client_message_applier`, `get_query_parser.hpp` | .12 | CHANGELOG, Behavior changes | `C API: asio server applies ACCESS`, `C API: C API server applies ACCESS` |
 | A read of a mirrored parameter nothing follows asks the server, without waiting, at most every 100 ms | `read_followed_value`, `refresh_unfollowed` | .12 | `ossia_parameter_get_value` in `src/ossia-c/ossia-c.h`; CHANGELOG | `C API: reading a mirrored parameter nothing follows asks the server`, `C API: an added parameter read then followed gets its value once` |
@@ -411,9 +411,13 @@ Everything `2.1.0+prism.1` to `2.1.0+prism.19` add to ossia 2.1.0, one line per 
 
 ### Differences from ossia 2.1.0
 
-State on 2026-11-24, `2.1.0+prism.19`; the changes of the Unity package and of the C API are in the [CHANGELOG](CHANGELOG.md). "Fixed" means fixed in ossia-prism, not in ossia.
+State on 2026-11-24, `2.1.0+prism.20`; the changes of the Unity package and of the C API are in the [CHANGELOG](CHANGELOG.md). "Fixed" means fixed in ossia-prism, not in ossia.
 
 Since `2.1.0+prism.14` the base is not ossia 2.1.0 as released but its pull request [ossia#876](https://github.com/ossia/libossia/pull/876): the WebSocket server and client are Boost.Beast, `websocket_server.hpp` and `websocket_client.hpp` are gone, and the sockets speak IPv6, except the OSCQuery server, which listens on IPv4 as in ossia 2.1.0 (a client that came over IPv6 got no values, the OSC side being IPv4; the dual stack stays behind `set_dual_stack`, which nothing of the packages sets). Every difference below is a difference from ossia, not from that branch, and each one is on it with its test; the CHANGELOG, `[2.1.0+prism.14]`, says which of them had to be written again for it.
+
+Changed in `2.1.0+prism.20` (details, measures and what stops working: the CHANGELOG, `[2.1.0+prism.20]`; tests: the table above):
+
+- **`?PRISM_CONNECTIONS` and `PRISM_NAME` are gone** (`get_query_parser.hpp`, `json_writer_detail.cpp`, both servers, `oscquery_mirror.cpp`, `tools/prism-map`): ossia-prism's own names of the transition to `?PEERS` and `CLIENT_NAME`, which ossia never had. A device answers `?PEERS` and takes `CLIENT_NAME` only, and its client gives its name with `CLIENT_NAME` only.
 
 Changed in `2.1.0+prism.19` (details, measures and what stops working: the CHANGELOG, `[2.1.0+prism.19]`; tests: the table above):
 
@@ -441,7 +445,7 @@ Changed in `2.1.0+prism.12` (details, measures and what stops working: the CHANG
 
 - **A client gets only the addresses it listens to** (`oscquery_server_asio.cpp`, `oscquery_server.cpp`). An `ossia.device` sends a client only the addresses it sent `LISTEN` for, as the OSCQuery proposal says; an `ossia.client` listens to what its `ossia.remote` follow. A client that never sends `LISTEN` gets no value.
 - **An `ossia.device` applies `ACCESS`**: a value written over the network to a parameter published as `GET` is ignored.
-- **`?PEERS` and `CLIENT_NAME`**: a device lists its clients, what each listens to and the other senders, under neutral names; `?PRISM_CONNECTIONS` and `PRISM_NAME` stay during the transition.
+- **`?PEERS` and `CLIENT_NAME`**: a device lists its clients, what each listens to and the other senders, under neutral names; `?PRISM_CONNECTIONS` and `PRISM_NAME` stay during the transition (until `2.1.0+prism.19`: removed in `2.1.0+prism.20`).
 - **Reading a parameter nothing follows no longer waits for the server** (`namespace`, the explorer): the read returns the last value known and asks the server again, at most every 100 ms. An `ossia.remote` is the way to follow a value.
 - **One connection of the package to a device announced again at its address** (`client_mirror.cpp`): a server that restarted got two.
 - **No red line in the console for a client that leaves as soon as it connects, nor for an `ossia.client` stopped while its server closes the connection**; that `disconnect` held Max up to 5 s, it now returns at once. An HTTP error names the host, the port and the request.
@@ -564,7 +568,7 @@ What the Max package does for each requirement of the PRISM platform, and what p
 | Reconnection | a client that comes back is served; `expose` after a stop serves again | tries again every second; `@reconnect 0` stops it, first connection included | `bidir_run.py`, reconnection; `check_max.py` (`@reconnect 0`) |
 | Taking control | `@hold <ms>` on `ossia.parameter` | `@hold <ms>` on `ossia.remote` | `check_max.py` (`@hold 500`); `examples/ossia.panel.maxpat`, the PRISM tab of the help of `ossia.parameter` |
 | Where it listens | `expose oscquery <OSC port> <WebSocket port> <address>` listens there, and is not announced | no choice of interface | `check_max.py` (reached on `127.0.0.1`, refused through another interface, not announced) |
-| Who follows (map) | `?PRISM_CONNECTIONS`, the last 256 UDP senders | sends `PRISM_NAME` and what it listens to | `C API: ?PRISM_CONNECTIONS lists the clients and the senders`, `C API: ?PRISM_CONNECTIONS keeps the last 256 senders`; `check_max.py`; `tools/prism-map/test_prism_map.py` |
+| Who follows (map) | `?PEERS`, the last 256 UDP senders | sends `CLIENT_NAME` and what it listens to | `C API: ?PEERS gives each client and sender in full`, `C API: ?PEERS keeps the last 256 senders`; `check_max.py`; `tools/prism-map/test_prism_map.py` |
 
 What it does not do, also in the limits: a repeated value is not filtered by default; `[pattr @bindto]` cannot bind to an `ossia.parameter`; a gesture of the mouse on an interface object is measured by what the object sends, not with a mouse; `@hold` ends by time, not with the mouse button; a source that animates in Max is not paused by a value from the network (with `@hold`, the values it sends win over those of the network); a client does not choose the interface it follows from.
 

@@ -422,7 +422,7 @@ What the package does for each requirement of the PRISM platform, and what prove
 | Leaving Play | frees its ports, with or without a Client in the scene | the same | `Tests/Editor/PlayCycleTests.cs` |
 | Taking control | the event `ExposedObject.Received`: a script holds its own changes for a while | the event `Remote.Received` | `Tests/Runtime/ExposeOptionsTests.cs`, `ClientTests.cs`; the sample "Custom parameters" |
 | Where it listens | `Controller.listenAddress`; on one address, not announced | no choice of interface | `Tests/Runtime/ListenAddressTests.cs` |
-| Who follows (map) | `?PRISM_CONNECTIONS`, the last 256 UDP senders | sends `PRISM_NAME` and what it listens to | `C API` tests of `tests/C/unit-tests/unit-tests-c-network.cpp` |
+| Who follows (map) | `?PEERS` (`?PRISM_CONNECTIONS` until `2.1.0+prism.19`), the last 256 UDP senders | sends `CLIENT_NAME` and what it listens to | `C API` tests of `tests/C/unit-tests/unit-tests-c-network.cpp`, `[prism-names]` |
 
 What it does not do, also in the limits: a field does not hold network values during a gesture by itself: a script does it with `Received`; a client does not choose the interface it follows from; a node the device removes stays in the Client's tree, marked as removed; `ossia.client` and `ossia.remote` features not offered (patterns, unit conversion, `@clip`, `@mode`).
 
