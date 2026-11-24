@@ -8,12 +8,12 @@ usage: python3 prism_map.py [--host HOST:PORT ...] [--browse-ms MS] [--no-browse
 
 Finds the devices announced over mDNS (_oscjson._tcp, through dns-sd, on
 macOS) and the ones given with --host, reads the HOST_INFO of each, then
-?PEERS from those that declare it in EXTENSIONS, or else ?PRISM_CONNECTIONS
-from those that declare that: the libossia
-servers of ossia-prism (Max ossia.device, Unity Controller) since
-2.1.0+prism.10, and the TouchDesigner OSCQuery component (prism-td-oscquery)
-since oscquery 0.3.3. A device that declares neither is listed, its
-connections unknown.
+?PEERS from those that declare it in EXTENSIONS: the libossia servers of
+ossia-prism (Max ossia.device, Unity Controller) since 2.1.0+prism.12, and
+the TouchDesigner OSCQuery component (prism-td-oscquery) since oscquery
+0.4.0. A device that does not declare it is listed, its connections unknown;
+?PRISM_CONNECTIONS, the old name of ?PEERS, is no longer read since
+2.1.0+prism.20.
 
 Each client of a server becomes an edge "follows" from the client to the
 server, with the addresses it listens to and the OSC packets it sent; a
@@ -74,9 +74,8 @@ def read_device(host, port, announced=None):
         info = get_json(host, port, '?HOST_INFO')
         d['name'] = info.get('NAME') or d['name']
         extensions = info.get('EXTENSIONS', {})
-        query = next((q for q in ('PEERS', 'PRISM_CONNECTIONS') if extensions.get(q)), None)
-        if query:
-            conn = get_json(host, port, '?' + query)
+        if extensions.get('PEERS'):
+            conn = get_json(host, port, '?PEERS')
             d['connections'] = True
             d['clients'] = conn.get('CLIENTS', [])
             d['senders'] = conn.get('SENDERS', [])

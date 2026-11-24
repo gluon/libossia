@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 CNRS
 # SPDX-FileContributor: Julien Bayle, PRISM <https://www.prism.cnrs.fr/>
 """Tests of prism_map.py against fake OSCQuery servers on 127.0.0.1: they answer
-?PEERS, ?PRISM_CONNECTIONS, both, or neither.
+?PEERS, ?PRISM_CONNECTIONS (its old name, no longer read), both, or neither.
 
 usage: python3 test_prism_map.py
 """
@@ -22,9 +22,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 MAP = os.path.join(HERE, 'prism_map.py')
 
 
-def fake_server(name, connections, peers=None):
-    """An HTTP server answering ?HOST_INFO and, if connections or peers is not
-    None, ?PRISM_CONNECTIONS or ?PEERS; started on a port the system chooses.
+def fake_server(name, peers, connections=None):
+    """An HTTP server answering ?HOST_INFO and, if peers or connections is not
+    None, ?PEERS or ?PRISM_CONNECTIONS; started on a port the system chooses.
     It keeps the paths it was asked for in .asked."""
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
@@ -83,8 +83,8 @@ class PrismMapTests(unittest.TestCase):
         leaks = [str(w.message) for w in caught if issubclass(w.category, ResourceWarning)]
         self.assertEqual(leaks, [])
 
-    def serve(self, name, connections, peers=None):
-        s = fake_server(name, connections, peers)
+    def serve(self, name, peers, connections=None):
+        s = fake_server(name, peers, connections)
         self.servers.append(s)
         return s.server_port
 
@@ -125,12 +125,12 @@ class PrismMapTests(unittest.TestCase):
         self.assertEqual(sends['packets'], 3)
         self.assertEqual(len(doc['edges']), 3)
 
-    def test_peers_is_read_when_the_server_declares_it(self):
+    def test_peers_is_read_when_the_server_declares_both(self):
         a = self.serve('dev_a',
-                       {'CLIENTS': [{'IP': '127.0.0.1', 'PORT': 1, 'NAME': 'old', 'LISTEN': [], 'PACKETS': 0}],
-                        'SENDERS': []},
                        {'CLIENTS': [{'IP': '127.0.0.1', 'PORT': 1, 'NAME': 'new', 'LISTEN': ['/x'], 'PACKETS': 2}],
-                        'SENDERS': [{'IP': '127.0.0.1', 'PORT': 9, 'PACKETS': 1, 'LAST_MS': 5}]})
+                        'SENDERS': [{'IP': '127.0.0.1', 'PORT': 9, 'PACKETS': 1, 'LAST_MS': 5}]},
+                       {'CLIENTS': [{'IP': '127.0.0.1', 'PORT': 1, 'NAME': 'old', 'LISTEN': [], 'PACKETS': 0}],
+                        'SENDERS': []})
         doc = json.loads(self.run_map('--host', f'127.0.0.1:{a}', '--json', '-'))
         self.assertEqual({(e['from'], e['kind']) for e in doc['edges']}, {('new', 'follows'), ('127.0.0.1:9', 'sends')})
         self.assertTrue(doc['devices'][0]['connections'])
@@ -138,22 +138,27 @@ class PrismMapTests(unittest.TestCase):
         self.assertNotIn('/?PRISM_CONNECTIONS', self.asked(a))
 
     def test_peers_alone_is_enough(self):
-        a = self.serve('dev_a', None, {'CLIENTS': [{'IP': '127.0.0.1', 'PORT': 1, 'NAME': 'new', 'LISTEN': [],
-                                                    'PACKETS': 0}], 'SENDERS': []})
+        a = self.serve('dev_a', {'CLIENTS': [{'IP': '127.0.0.1', 'PORT': 1, 'NAME': 'new', 'LISTEN': [],
+                                              'PACKETS': 0}], 'SENDERS': []})
         doc = json.loads(self.run_map('--host', f'127.0.0.1:{a}', '--json', '-'))
         self.assertEqual([e['from'] for e in doc['edges']], ['new'])
 
-    def test_prism_connections_is_read_when_peers_is_not_declared(self):
-        a = self.serve('dev_a', {'CLIENTS': [{'IP': '127.0.0.1', 'PORT': 1, 'NAME': 'old', 'LISTEN': [],
-                                              'PACKETS': 0}], 'SENDERS': []})
+    def test_prism_connections_alone_is_no_longer_read(self):
+        # its old name, read until 2.1.0+prism.19: the device is listed, its
+        # connections unknown
+        a = self.serve('dev_a', None, {'CLIENTS': [{'IP': '127.0.0.1', 'PORT': 1, 'NAME': 'old', 'LISTEN': [],
+                                                    'PACKETS': 0}], 'SENDERS': []})
         doc = json.loads(self.run_map('--host', f'127.0.0.1:{a}', '--json', '-'))
-        self.assertEqual([e['from'] for e in doc['edges']], ['old'])
+        self.assertEqual(doc['edges'], [])
+        self.assertEqual([d['name'] for d in doc['devices']], ['dev_a'])
+        self.assertFalse(doc['devices'][0]['connections'])
         self.assertNotIn('/?PEERS', self.asked(a))
+        self.assertNotIn('/?PRISM_CONNECTIONS', self.asked(a))
 
     def test_fields_omitted_by_peers_are_read_and_drawn(self):
         # ?PEERS omits what the server cannot fill: no "None:None" on the map
-        a = self.serve('dev_a', None, {'CLIENTS': [{'LISTEN': [], 'PACKETS': 0}],
-                                       'SENDERS': [{'IP': '127.0.0.1', 'PORT': 9, 'PACKETS': 1}]})
+        a = self.serve('dev_a', {'CLIENTS': [{'LISTEN': [], 'PACKETS': 0}],
+                                 'SENDERS': [{'IP': '127.0.0.1', 'PORT': 9, 'PACKETS': 1}]})
         doc = json.loads(self.run_map('--host', f'127.0.0.1:{a}', '--json', '-'))
         edges = {(e['from'], e['kind']): e for e in doc['edges']}
         self.assertIn(('unknown', 'follows'), edges)

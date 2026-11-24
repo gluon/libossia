@@ -53,7 +53,7 @@ struct server_under_test
   const char* kind() const { return api ? "C API server" : "asio server"; }
 };
 
-// What a server answers to ?PEERS (or ?PRISM_CONNECTIONS): its clients, and
+// What a server answers to ?PEERS: its clients, and
 // the UDP sources that are no client
 struct peer
 {
@@ -215,12 +215,6 @@ TEST_CASE("Mirror: one UDP socket receives and sends", "[mirror-one-socket]")
   CHECK(mirrors[0].sender_port == mirrors[0].osc_port);
   CHECK(mirrors[0].packets >= 20);
   CHECK(peers.senders == 0);
-  if(use_asio)
-  {
-    const auto connections = read_peers(s.ws(), "/?PRISM_CONNECTIONS").streaming();
-    REQUIRE(connections.size() == 1);
-    CHECK(connections[0].sender_port == connections[0].osc_port);
-  }
 }
 
 // Port 0 asks the system for a free port. The client declares the port it

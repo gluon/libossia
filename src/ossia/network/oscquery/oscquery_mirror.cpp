@@ -1950,15 +1950,14 @@ bool oscquery_mirror_protocol::on_WSMessage(
             if(!m_host_info.osc_port)
               m_host_info.osc_port = std::stoi(m_queryPort);
           }
-          // Its name, to a server that lists its clients
-          const bool client_name = m_host_info.extensions["CLIENT_NAME"];
-          if((client_name || m_host_info.extensions["PRISM_CONNECTIONS"]) && m_device)
+          // Its name, to a server that takes it
+          if(m_host_info.extensions["CLIENT_NAME"] && m_device)
           {
             rapidjson::StringBuffer buf;
             rapidjson::Writer<rapidjson::StringBuffer> wr{buf};
             wr.StartObject();
             wr.Key("COMMAND");
-            wr.String(client_name ? "CLIENT_NAME" : "PRISM_NAME");
+            wr.String("CLIENT_NAME");
             wr.Key("DATA");
             wr.String(
                 m_clientName.empty() ? m_device->get_name().c_str()

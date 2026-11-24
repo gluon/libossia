@@ -544,7 +544,7 @@ struct transport_visitor
 json_writer::string_t json_writer::query_host_info(
     std::string_view name,
     const std::vector<ossia::net::osc_server_configuration>& osc_port,
-    std::string_view local_ip, int ws_port, bool prism_connections, bool echo, bool peers)
+    std::string_view local_ip, int ws_port, bool echo, bool peers)
 {
   string_t buf;
   writer_t wr(buf);
@@ -634,16 +634,11 @@ json_writer::string_t json_writer::query_host_info(
   wr.Bool(true);
 
   // An optional extension to the proposal: ?PEERS and CLIENT_NAME
-  if(peers || prism_connections)
+  if(peers)
   {
     wr.Key("PEERS");
     wr.Bool(true);
     wr.Key("CLIENT_NAME");
-    wr.Bool(true);
-  }
-  if(prism_connections)
-  {
-    wr.Key("PRISM_CONNECTIONS");
     wr.Bool(true);
   }
 

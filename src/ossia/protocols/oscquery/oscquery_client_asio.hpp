@@ -23,7 +23,7 @@ struct oscquery_client
   std::string client_ip;
   // Its TCP port: two clients of one machine differ by it
   uint16_t client_port{};
-  // The name it gave with PRISM_NAME, empty without
+  // The name it gave with CLIENT_NAME, empty without
   std::string name;
   std::unique_ptr<ossia::net::udp_send_socket> osc_socket;
   // The UDP port it receives the values on (START_OSC_STREAMING), 0 without

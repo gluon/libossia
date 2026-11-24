@@ -36,7 +36,7 @@ public:
         "TAGS", "EXTENDED_TYPE", "UNIT", "CRITICAL", "CLIPMODE", "OVERLOADS", "HTML",
         // declared in EXTENSIONS (json_writer::query_host_info)
         "OSC_STREAMING", "LISTEN", "IGNORE", "ECHO", "PATH_CHANGED", "PATH_RENAMED",
-        "PATH_ADDED", "PATH_REMOVED", "PEERS", "CLIENT_NAME", "PRISM_CONNECTIONS"};
+        "PATH_ADDED", "PATH_REMOVED", "PEERS", "CLIENT_NAME"};
     for(auto k : keys)
       if(k == key)
         return true;
@@ -103,16 +103,6 @@ public:
       }
       else
       {
-        // A PRISM extension, on any path as HOST_INFO
-        if constexpr(requires { proto.query_connections(); })
-        {
-          if(parameters.find("PRISM_CONNECTIONS") != parameters.end())
-          {
-            ossia::net::server_reply r{proto.query_connections()};
-            r.type = ossia::net::server_reply::data_type::json;
-            return r;
-          }
-        }
         // An optional extension to the proposal, declared in EXTENSIONS. At
         // the root only: elsewhere it is an attribute this server does not know
         if constexpr(requires { proto.query_peers(); })
@@ -234,8 +224,8 @@ public:
 
           return oscquery::json_writer::query_host_info(
               proto.get_device().get_name(), transports(), local_client_ip,
-              proto.get_ws_port(), requires { proto.query_connections(); },
-              proto.get_device().has_echo(), requires { proto.query_peers(); });
+              proto.get_ws_port(), proto.get_device().has_echo(),
+              requires { proto.query_peers(); });
         }
       }
       return {};

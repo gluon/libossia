@@ -382,3 +382,65 @@ TEST_CASE("HTTP: an attribute query agrees with the tree", "[attribute-queries]"
   std::printf("attribute-queries: %d of 9 disagree\n", disagree);
   CHECK(disagree == 0);
 }
+
+// D-0059 of PRISM: ?PRISM_CONNECTIONS and PRISM_NAME, the names of the
+// transition, are gone from 2.1.0+prism.20; ?PEERS and CLIENT_NAME stay. A
+// query for PRISM_CONNECTIONS is an unknown attribute, 400 (proposal, line
+// 71); a client that names itself with PRISM_NAME keeps no name. On both
+// servers.
+TEST_CASE("PEERS and CLIENT_NAME without the PRISM_* names", "[prism-names]")
+{
+  const bool use_asio = GENERATE(false, true);
+  std::unique_ptr<api_server> api;
+  std::unique_ptr<asio_server> asio;
+  uint16_t ws{};
+  if(use_asio)
+  {
+    asio = std::make_unique<asio_server>();
+    asio->start();
+    ws = asio->ws;
+  }
+  else
+  {
+    api = std::make_unique<api_server>();
+    ws = api->ws;
+  }
+  const char* which = use_asio ? "prism-names asio" : "prism-names api";
+
+  auto info = http_get(ws, "/?HOST_INFO");
+  show(which, "/?HOST_INFO", info);
+  rapidjson::Document d;
+  d.Parse(info.body.c_str());
+  REQUIRE(!d.HasParseError());
+  REQUIRE(d.HasMember("EXTENSIONS"));
+  const auto& ext = d["EXTENSIONS"];
+  CHECK((ext.HasMember("PEERS") && ext["PEERS"].IsTrue()));
+  CHECK((ext.HasMember("CLIENT_NAME") && ext["CLIENT_NAME"].IsTrue()));
+  CHECK(!ext.HasMember("PRISM_CONNECTIONS"));
+
+  ws_client named_new{ws};
+  ws_client named_old{ws};
+  REQUIRE(named_new.connected());
+  REQUIRE(named_old.connected());
+  named_new.command("CLIENT_NAME", "prism_names_new");
+  named_old.command("PRISM_NAME", "prism_names_old");
+
+  http_reply peers;
+  for(int i = 0; i < 40; i++)
+  {
+    peers = http_get(ws, "/?PEERS");
+    if(peers.body.find("prism_names_new") != std::string::npos)
+      break;
+    std::this_thread::sleep_for(50ms);
+  }
+  show(which, "/?PEERS", peers);
+  CHECK(peers.status == 200);
+  CHECK(peers.body.find("\"CLIENTS\"") != std::string::npos);
+  CHECK(peers.body.find("prism_names_new") != std::string::npos);
+  CHECK(peers.body.find("prism_names_old") == std::string::npos);
+
+  auto old = http_get(ws, "/?PRISM_CONNECTIONS");
+  show(which, "/?PRISM_CONNECTIONS", old);
+  CHECK(old.status == 400);
+  CHECK(old.body.find("CLIENTS") == std::string::npos);
+}

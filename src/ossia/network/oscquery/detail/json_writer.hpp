@@ -23,13 +23,12 @@ public:
   //! Sends the port at which a server opens its OSC port
   static string_t device_info(int port);
 
-  //! prism_connections: the server answers ?PRISM_CONNECTIONS
   //! echo: the server forwards a client's values to its other clients
+  //! peers: the server answers ?PEERS and takes CLIENT_NAME
   static string_t query_host_info(
       std::string_view name,
       const std::vector<ossia::net::osc_server_configuration>& osc_port,
-      std::string_view local_ip, int ws_port, bool prism_connections = false,
-      bool echo = false, bool peers = false);
+      std::string_view local_ip, int ws_port, bool echo = false, bool peers = false);
 
   // Format interface
   // Queries

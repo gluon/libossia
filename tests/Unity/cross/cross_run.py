@@ -446,7 +446,7 @@ def listen_part(pair, port):
     tree that also holds /probe/other, which the TouchDesigner server sends
     it nothing of."""
     try:
-        with urllib.request.urlopen(f'http://127.0.0.1:{port}/?PRISM_CONNECTIONS', timeout=2) as r:
+        with urllib.request.urlopen(f'http://127.0.0.1:{port}/?PEERS', timeout=2) as r:
             clients = json.loads(r.read().decode().rstrip('\0')).get('CLIENTS', [])
     except (OSError, ValueError) as e:
         check(f'{pair}: the server lists its clients', False, str(e))

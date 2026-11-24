@@ -156,7 +156,7 @@ namespace Ossia.Tests
       return r;
     }
 
-    // The entry of this client in ?PRISM_CONNECTIONS once the server applied
+    // The entry of this client in ?PEERS once the server applied
     // the LISTEN of /level, or after 3 s. A value the server changes before it
     // applied the LISTEN of a client is not sent to that client (README, Known
     // limits): a test that pushes right after a Remote binds waits for it.
@@ -169,7 +169,7 @@ namespace Ossia.Tests
       while (!listenEntry.Contains ("\"LISTEN\":[\"/level\"]") && Time.realtimeSinceStartup < end) {
         string connections;
         using (var web = new WebClient ())
-          connections = web.DownloadString ("http://127.0.0.1:" + server.WsPort + "/?PRISM_CONNECTIONS");
+          connections = web.DownloadString ("http://127.0.0.1:" + server.WsPort + "/?PEERS");
         var at = connections.IndexOf (name, StringComparison.Ordinal);
         listenEntry = at < 0 ? "" : connections.Substring (at, connections.IndexOf ('}', at) - at);
         if (!listenEntry.Contains ("\"LISTEN\":[\"/level\"]"))
@@ -362,7 +362,7 @@ namespace Ossia.Tests
       float end = Time.realtimeSinceStartup + 3;
       while (!connections.Contains (name) && Time.realtimeSinceStartup < end) {
         using (var web = new WebClient ())
-          connections = web.DownloadString ("http://127.0.0.1:" + server.WsPort + "/?PRISM_CONNECTIONS");
+          connections = web.DownloadString ("http://127.0.0.1:" + server.WsPort + "/?PEERS");
         yield return new WaitForSecondsRealtime (0.1f);
       }
       Debug.Log ("CLIENT connections: " + connections);

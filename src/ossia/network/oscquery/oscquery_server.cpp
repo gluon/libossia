@@ -614,7 +614,7 @@ bool oscquery_server_protocol::on_client_name(
   if(cmd == doc.MemberEnd() || !cmd->value.IsString())
     return false;
   const std::string_view command{cmd->value.GetString()};
-  if(command != "CLIENT_NAME" && command != "PRISM_NAME")
+  if(command != "CLIENT_NAME")
     return false;
   auto data = doc.FindMember("DATA");
   if(data == doc.MemberEnd() || !data->value.IsString())

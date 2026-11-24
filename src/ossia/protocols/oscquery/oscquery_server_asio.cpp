@@ -718,7 +718,7 @@ bool oscquery_server_protocol_base::on_client_name(
   if(cmd == doc.MemberEnd() || !cmd->value.IsString())
     return false;
   const std::string_view command{cmd->value.GetString()};
-  if(command != "CLIENT_NAME" && command != "PRISM_NAME")
+  if(command != "CLIENT_NAME")
     return false;
   auto data = doc.FindMember("DATA");
   if(data == doc.MemberEnd() || !data->value.IsString())
@@ -735,17 +735,7 @@ bool oscquery_server_protocol_base::on_client_name(
   return true;
 }
 
-std::string oscquery_server_protocol_base::query_connections()
-{
-  return write_connections(false);
-}
-
 std::string oscquery_server_protocol_base::query_peers()
-{
-  return write_connections(true);
-}
-
-std::string oscquery_server_protocol_base::write_connections(bool peers)
 {
   rapidjson::StringBuffer buf;
   rapidjson::Writer<rapidjson::StringBuffer> wr{buf};
@@ -803,18 +793,14 @@ std::string oscquery_server_protocol_base::write_connections(bool peers)
     std::vector<const sender_stats*> senders;
     for(auto& [key, st] : m_senders)
     {
-      if(peers)
-      {
-        lock_t clients_lock(m_clientsMutex);
-        if(ossia::any_of(m_clients, [&st = st](const auto& c) {
-             return c->client_ip == st.ip && c->remote_sender_port == st.port;
-           }))
-          continue;
-      }
+      lock_t clients_lock(m_clientsMutex);
+      if(ossia::any_of(m_clients, [&st = st](const auto& c) {
+           return c->client_ip == st.ip && c->remote_sender_port == st.port;
+         }))
+        continue;
       senders.push_back(&st);
     }
-    if(peers)
-      std::sort(senders.begin(), senders.end(), [](auto* a, auto* b) { return a->last > b->last; });
+    std::sort(senders.begin(), senders.end(), [](auto* a, auto* b) { return a->last > b->last; });
     for(auto* sender : senders)
     {
       auto& st = *sender;

@@ -47,7 +47,7 @@ def check(name, ok, detail=''):
 
 
 def connections():
-    with urllib.request.urlopen(f'http://127.0.0.1:{WS}/?PRISM_CONNECTIONS', timeout=2) as r:
+    with urllib.request.urlopen(f'http://127.0.0.1:{WS}/?PEERS', timeout=2) as r:
         return json.loads(r.read().decode().rstrip('\0')).get('CLIENTS', [])
 
 

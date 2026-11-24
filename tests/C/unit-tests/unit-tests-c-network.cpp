@@ -911,11 +911,11 @@ TEST_CASE("C API: a server on 127.0.0.1 only", "[network_c]")
   REQUIRE(!announced("c_bound_server", 2500));
 }
 
-// ?PRISM_CONNECTIONS, declared in the EXTENSIONS of HOST_INFO: the clients
+// ?PEERS, declared in the EXTENSIONS of HOST_INFO, each member: the clients
 // of the server, with the name a libossia mirror gives it, the addresses each
 // one listens to and the packets it sent; and the UDP senders that are none
-// of its clients.
-TEST_CASE("C API: ?PRISM_CONNECTIONS lists the clients and the senders", "[network_c]")
+// of its clients. ?PRISM_CONNECTIONS, its old name, until 2.1.0+prism.19.
+TEST_CASE("C API: ?PEERS gives each client and sender in full", "[network_c]")
 {
   // On 127.0.0.1, not announced: no client of the machine that follows the
   // devices announced comes in the list
@@ -926,7 +926,7 @@ TEST_CASE("C API: ?PRISM_CONNECTIONS lists the clients and the senders", "[netwo
 
   const auto host_info = http_get(s.ws, "/?HOST_INFO");
   INFO(host_info);
-  REQUIRE(host_info.find("\"PRISM_CONNECTIONS\":true") != std::string::npos);
+  REQUIRE(host_info.find("\"PEERS\":true") != std::string::npos);
 
   mirror a{s.url(), "c_conn_a"};
   auto pa = a.listen("/level");
@@ -963,7 +963,7 @@ TEST_CASE("C API: ?PRISM_CONNECTIONS lists the clients and the senders", "[netwo
   REQUIRE(wait_for([&] { return value_of(find_parameter(s.dev, "/other")) == 0.25f; }, 2000));
   std::this_thread::sleep_for(std::chrono::milliseconds(200));
 
-  const auto json = http_get(s.ws, "/?PRISM_CONNECTIONS");
+  const auto json = http_get(s.ws, "/?PEERS");
   INFO(json);
   rapidjson::Document doc;
   doc.Parse(json.c_str());
@@ -1005,7 +1005,7 @@ TEST_CASE("C API: ?PRISM_CONNECTIONS lists the clients and the senders", "[netwo
 
 // A source that changes its port at each datagram: the list keeps the last 256
 // to send, and a source that sends again is one of the last.
-TEST_CASE("C API: ?PRISM_CONNECTIONS keeps the last 256 senders", "[network_c]")
+TEST_CASE("C API: ?PEERS keeps the last 256 senders", "[network_c]")
 {
   server s{"c_senders_server", 0, "127.0.0.1"};
   auto other = float_parameter(s.dev, "/other");
@@ -1076,7 +1076,7 @@ TEST_CASE("C API: ?PRISM_CONNECTIONS keeps the last 256 senders", "[network_c]")
   ::close(kept);
   ::close(gone);
 
-  const auto json = http_get(s.ws, "/?PRISM_CONNECTIONS");
+  const auto json = http_get(s.ws, "/?PEERS");
   rapidjson::Document doc;
   doc.Parse(json.c_str());
   REQUIRE(!doc.HasParseError());
@@ -2159,7 +2159,8 @@ TEST_CASE("C API: PEERS and CLIENT_NAME are declared", "[network_c]")
   settle();
   REQUIRE(extension(s.ws, "PEERS") == 1);
   REQUIRE(extension(s.ws, "CLIENT_NAME") == 1);
-  REQUIRE(extension(s.ws, "PRISM_CONNECTIONS") == 1);
+  // Its old name, gone since 2.1.0+prism.20
+  REQUIRE(extension(s.ws, "PRISM_CONNECTIONS") == -1);
 }
 
 TEST_CASE("C API: ?PEERS lists the clients and the senders", "[network_c]")
@@ -2222,11 +2223,6 @@ TEST_CASE("C API: ?PEERS lists the clients and the senders", "[network_c]")
   REQUIRE(after["CLIENTS"][0]["OSC_PORT"].GetInt() == sink.port());
   REQUIRE(after["CLIENTS"][0]["SENDER_PORT"].GetInt() == first);
 
-  // ?PRISM_CONNECTIONS does not change
-  auto old = json_at(s.ws, "/level?PRISM_CONNECTIONS");
-  REQUIRE(!old.HasParseError());
-  REQUIRE(old["SENDERS"].Size() == 14);
-
   // At the root only: elsewhere it is an unknown attribute
   REQUIRE(http_status(s.ws, "/level?PEERS") == 204);
   REQUIRE(http_status(s.ws, "/nothing?PEERS") == 404);
@@ -2251,13 +2247,13 @@ TEST_CASE("C API: CLIENT_NAME names a client", "[network_c]")
   REQUIRE(name() == "two");
   client.ws.send_message(std::string{"{\"COMMAND\":\"CLIENT_NAME\",\"DATA\":12}"});
   REQUIRE(name() == "two");
-  // PRISM_NAME still does, during the transition
+  // PRISM_NAME, its old name, no longer since 2.1.0+prism.20
   client.ws.send_message(std::string{"{\"COMMAND\":\"PRISM_NAME\",\"DATA\":\"old\"}"});
-  REQUIRE(name() == "old");
+  REQUIRE(name() == "two");
 }
 
 // The server of the C API (ossia_protocol_oscquery_server_create) serves the
-// extension as the asio server does, ?PRISM_CONNECTIONS apart
+// extension as the asio server does
 namespace
 {
 struct c_api_server
@@ -2281,7 +2277,7 @@ TEST_CASE("C API: C API server: PEERS and CLIENT_NAME are declared", "[network_c
   settle();
   REQUIRE(extension(s.ws, "PEERS") == 1);
   REQUIRE(extension(s.ws, "CLIENT_NAME") == 1);
-  // Not this server's
+  // The old name, on neither server since 2.1.0+prism.20
   REQUIRE(extension(s.ws, "PRISM_CONNECTIONS") == -1);
 }
 
@@ -2360,9 +2356,9 @@ TEST_CASE("C API: C API server: CLIENT_NAME names a client", "[network_c]")
   REQUIRE(name() == "one");
   client.ws.send_message(std::string{"{\"COMMAND\":\"CLIENT_NAME\",\"DATA\":12}"});
   REQUIRE(name() == "one");
-  // PRISM_NAME still does, during the transition
+  // PRISM_NAME, its old name, no longer since 2.1.0+prism.20
   client.ws.send_message(std::string{"{\"COMMAND\":\"PRISM_NAME\",\"DATA\":\"old\"}"});
-  REQUIRE(name() == "old");
+  REQUIRE(name() == "one");
 }
 
 namespace
@@ -2676,9 +2672,11 @@ TEST_CASE("C API: a mirror gives its name with what the server declares", "[netw
     const char* extensions;
     int client_name, prism_name;
   };
+  // PRISM_NAME, to a server that declares only PRISM_CONNECTIONS, until
+  // 2.1.0+prism.19: never since 2.1.0+prism.20
   for(auto e : {expected{"\"CLIENT_NAME\":true,\"PRISM_CONNECTIONS\":true", 1, 0},
                 expected{"\"CLIENT_NAME\":true", 1, 0},
-                expected{"\"PRISM_CONNECTIONS\":true", 0, 1}, expected{"", 0, 0}})
+                expected{"\"PRISM_CONNECTIONS\":true", 0, 0}, expected{"", 0, 0}})
   {
     INFO(e.extensions);
     fake_device d{e.extensions};

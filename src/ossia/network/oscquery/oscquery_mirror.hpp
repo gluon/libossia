@@ -83,7 +83,7 @@ public:
   void set_device(net::device_base& dev) override;
   ossia::net::device_base& get_device() const { return *m_device; }
 
-  //! The name this client gives a server that lists its clients (PRISM_NAME);
+  //! The name this client gives a server that takes CLIENT_NAME;
   //! the name of the device when empty. Set before the device.
   void set_client_name(std::string name) { m_clientName = std::move(name); }
 

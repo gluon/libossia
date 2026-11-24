@@ -148,14 +148,15 @@ def main():
     # A second expose on the same ports: expose 0
     dup = counts.get('/check/dup_expose')
     check('second server on the same ports reports it', dup == 0, f'expose {dup!r}')
-    # ?PRISM_CONNECTIONS
+    # ?PEERS; ?PRISM_CONNECTIONS, its old name, gone since 2.1.0+prism.20
     try:
         info = get(7418, '/?HOST_INFO')
-        conn = get(7418, '/?PRISM_CONNECTIONS')
-        check('?PRISM_CONNECTIONS from ossia.device',
-              info['EXTENSIONS'].get('PRISM_CONNECTIONS') is True and 'CLIENTS' in conn, json.dumps(conn)[:120])
+        conn = get(7418, '/?PEERS')
+        check('?PEERS from ossia.device, without PRISM_CONNECTIONS',
+              info['EXTENSIONS'].get('PEERS') is True and 'PRISM_CONNECTIONS' not in info['EXTENSIONS']
+              and 'CLIENTS' in conn, json.dumps(conn)[:120])
     except Exception as e:
-        check('?PRISM_CONNECTIONS from ossia.device', False, str(e))
+        check('?PEERS from ossia.device, without PRISM_CONNECTIONS', False, str(e))
     # expose oscquery 7419 7420 127.0.0.1
     other = other_ipv4()
     check('expose on 127.0.0.1: reached there', connects('127.0.0.1', 7420))

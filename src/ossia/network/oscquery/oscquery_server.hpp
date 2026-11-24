@@ -139,7 +139,7 @@ private:
   // value its device echoes is not sent back to it
   void on_osc_message_from(const oscpack::ReceivedMessage& m, uintptr_t origin);
 
-  // CLIENT_NAME (PRISM_NAME, the name of the transition): true when doc is one
+  // CLIENT_NAME: true when doc is one
   bool on_client_name(const connection_handler& hdl, const rapidjson::Document& doc);
   // A datagram from a source that is none of the clients
   void record_sender(const std::string& ip, uint16_t port);
