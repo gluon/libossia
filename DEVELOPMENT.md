@@ -20,3 +20,7 @@ cmake --build build-ossia-max
 Any commit after that leaves the stamp one commit behind, a commit of documentation included.
 
 A Release is not concerned: it is built from its tag in a clean clone, configured once at that tag. The build of `v2.1.0+prism.10` holds `87e7fad2f`, the commit of the tag.
+
+## How the products and the releases build it
+
+The products that hold this repository as a submodule build libossia with `tools/prism/Libossia.cmake` and fetch its submodules with `tools/prism/submodules.sh`. The two packages of a release are built and checked by `tools/prism/release.sh`, which reads the paths of the machine from a local file. `tools/prism/README.md` says how.

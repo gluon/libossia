@@ -1,0 +1,34 @@
+# SPDX-FileCopyrightText: 2026 CNRS
+# SPDX-FileContributor: Julien Bayle, PRISM <https://www.prism.cnrs.fr/>
+#
+# The submodules of libossia that an OSCQuery client or server built with
+# Libossia.cmake needs, as paths in this tree. submodules.sh fetches these
+# and no other, each at the commit this tree records. The others are for the
+# Max and Unity packages, the other protocols and the tests. A product lists
+# them in its THIRD-PARTY.md too, with their licences.
+cmake/cmake-modules
+3rdparty/ios-cmake
+3rdparty/verdigris
+3rdparty/Servus
+3rdparty/oscpack
+3rdparty/websocketpp
+3rdparty/rapidjson
+3rdparty/fmt
+3rdparty/spdlog
+3rdparty/abseil-cpp
+3rdparty/re2
+3rdparty/compile-time-regular-expressions
+3rdparty/concurrentqueue
+3rdparty/readerwriterqueue
+3rdparty/nano-signal-slot
+3rdparty/SmallFunction
+3rdparty/unordered_dense
+3rdparty/rapidhash
+3rdparty/rapidfuzz-cpp
+3rdparty/magic_enum
+3rdparty/mdspan
+3rdparty/span
+3rdparty/tuplet
+3rdparty/rnd
+3rdparty/Flicks
+3rdparty/whereami

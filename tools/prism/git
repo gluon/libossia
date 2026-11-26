@@ -1,0 +1,20 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 CNRS
+# SPDX-FileContributor: Julien Bayle, PRISM <https://www.prism.cnrs.fr/>
+#
+# The git of a release build (GIT_EXECUTABLE, tools/prism/release.sh). In the
+# release worktree only, it answers `describe --always` with the release's
+# tag, which does not exist yet: the version of the Unity package comes from
+# it. Everything else goes to git. From the environment, which release.sh
+# sets:
+#   PRISM_RELEASE_GIT       the git to run
+#   PRISM_RELEASE_WORKTREE  the worktree of the release, as `pwd -P` gives it
+#   PRISM_RELEASE_TAG       the tag
+
+real=${PRISM_RELEASE_GIT:?the git to run}
+if [ "$*" = "describe --always" ] && [ -n "${PRISM_RELEASE_WORKTREE:-}" ] &&
+   [ "$("$real" rev-parse --show-toplevel 2>/dev/null)" = "$PRISM_RELEASE_WORKTREE" ]; then
+  echo "${PRISM_RELEASE_TAG:?the tag of the release}"
+  exit 0
+fi
+exec "$real" "$@"
