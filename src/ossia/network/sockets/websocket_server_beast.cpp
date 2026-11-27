@@ -62,7 +62,11 @@ void beast_ws_connection::enqueue_write(bool text, std::string data)
   // with the in-flight async_read. Marshal every send onto the connection
   // strand and serialize them through a queue so that only one async_write
   // is ever in flight, and the payload (copied here) outlives the operation.
-  boost::asio::dispatch(
+  // Posted, never run in place: a send made from a handler of this strand
+  // would otherwise be queued before one another thread asked for earlier
+  // and that waits for the handler to end, and the client would get the two
+  // in the wrong order.
+  boost::asio::post(
       m_ws.get_executor(),
       [self = shared_from_this(), text, data = std::move(data)]() mutable {
     // A client that does not read: no more is kept for it. Closing its
@@ -704,12 +708,14 @@ void websocket_server_beast::remove_connection(std::shared_ptr<beast_ws_connecti
 {
   ws_connection_handle hdl = conn;
 
+  // Once: a connection that fails is reported by its read and by its write
+  bool removed = false;
   {
     std::lock_guard lock{m_connections_mutex};
-    m_connections.erase(conn);
+    removed = m_connections.erase(conn) > 0;
   }
 
-  if(m_on_close)
+  if(removed && m_on_close)
     m_on_close(hdl);
 }
 

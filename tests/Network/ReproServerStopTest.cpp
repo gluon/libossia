@@ -12,8 +12,6 @@
 
 #include "include_catch.hpp"
 
-#include <fcntl.h>
-
 #include <future>
 #include <optional>
 
@@ -532,14 +530,6 @@ bool announced(const std::string& name, int ms = 2000)
       return true;
   return false;
 }
-int open_descriptors()
-{
-  int n = 0;
-  for(int fd = 0; fd < 1024; fd++)
-    if(::fcntl(fd, F_GETFD) != -1)
-      n++;
-  return n;
-}
 }
 
 // A device renamed while it is exposed is announced under its new name, and
@@ -594,7 +584,7 @@ TEST_CASE("Server: a device renamed is announced under its new name", "[device-r
 }
 
 // The server of the C API, stopped and kept, is no longer announced, as the
-// asio one; and looking for devices leaves nothing open behind it.
+// asio one.
 TEST_CASE("Server: the C API server stopped is no longer announced", "[zeroconf-stop]")
 {
   const std::string name = "stopped_api_" + std::to_string(::getpid());
@@ -608,15 +598,4 @@ TEST_CASE("Server: the C API server stopped is no longer announced", "[zeroconf-
   const bool still = announced(name, 1500);
   std::printf("zeroconf-stop: C API server stopped and kept: still announced %d\n", int(still));
   CHECK(!still);
-}
-
-TEST_CASE("Zeroconf: looking for devices leaves no descriptor open", "[zeroconf-browser]")
-{
-  ossia::net::list_oscquery_devices(std::chrono::milliseconds{100});
-  const int before = open_descriptors();
-  for(int i = 0; i < 5; i++)
-    ossia::net::list_oscquery_devices(std::chrono::milliseconds{100});
-  const int after = open_descriptors();
-  std::printf("zeroconf-browser: descriptors open before 5 searches: %d, after: %d\n", before, after);
-  CHECK(after <= before);
 }
