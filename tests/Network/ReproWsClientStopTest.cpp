@@ -121,16 +121,15 @@ TEST_CASE("WebSocket client: a server gone silent is seen", "[ws-client-idle]")
   auto client = std::make_unique<ossia::net::websocket_client_beast>(
       [](const ossia::net::ws_connection_handle&, ossia::net::ws_opcode, std::string&) {});
   const bool settable = set_idle_timeout(*client, 1000ms);
-  client->on_close.connect([&] { closed = true; });
-  client->on_fail.connect([&] { closed = true; });
   std::thread run([&] { client->connect_and_run(s.url()); });
   for(int i = 0; i < 2000 && !client->connected(); i++)
     std::this_thread::sleep_for(1ms);
   REQUIRE(client->connected());
   s.freeze();
   const auto t0 = std::chrono::steady_clock::now();
-  for(int i = 0; i < 4000 && !closed; i++)
+  for(int i = 0; i < 4000 && client->connected(); i++)
     std::this_thread::sleep_for(1ms);
+  closed = !client->connected();
   const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
                       std::chrono::steady_clock::now() - t0)
                       .count();
@@ -154,8 +153,6 @@ TEST_CASE("WebSocket client: what waits for a server that does not read is bound
       [](const ossia::net::ws_connection_handle&, ossia::net::ws_opcode, std::string&) {});
   const bool settable = set_write_queue_limit(*client, 4 << 20);
   set_idle_timeout(*client, 60000ms);
-  client->on_close.connect([&] { closed = true; });
-  client->on_fail.connect([&] { closed = true; });
   std::thread run([&] { client->connect_and_run(s.url()); });
   for(int i = 0; i < 2000 && !client->connected(); i++)
     std::this_thread::sleep_for(1ms);
@@ -163,10 +160,11 @@ TEST_CASE("WebSocket client: what waits for a server that does not read is bound
   s.freeze();
   // 64 MiB to a server that reads nothing
   const std::string chunk(1 << 16, 'x');
-  for(int i = 0; i < 1024 && !closed; i++)
+  for(int i = 0; i < 1024 && client->connected(); i++)
     client->send_binary_message(chunk);
-  for(int i = 0; i < 3000 && !closed; i++)
+  for(int i = 0; i < 3000 && client->connected(); i++)
     std::this_thread::sleep_for(1ms);
+  closed = !client->connected();
   std::printf("ws-queue-limit: client: limit settable %d; closed once past it: %d\n",
               int(settable), int(closed.load()));
   CHECK(settable);
