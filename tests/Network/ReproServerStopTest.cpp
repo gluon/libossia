@@ -12,6 +12,7 @@
 
 #include "include_catch.hpp"
 
+#include <future>
 #include <optional>
 
 using namespace repro;
@@ -418,4 +419,103 @@ TEST_CASE("Server stop: while datagrams arrive", "[stop-udp]")
   flood = false;
   sender.join();
   SUCCEED();
+}
+
+namespace
+{
+// Either server with a tree whose JSON is larger than what the system keeps
+// for a client that does not read
+struct large_server
+{
+  std::unique_ptr<api_server> api;
+  std::unique_ptr<asio_server> asio;
+  large_server(bool use_asio, int leaves)
+  {
+    auto build = [&](ossia::net::node_base& root) {
+      for(int i = 0; i < leaves; i++)
+        add_float(
+            root, "/a_group_with_a_long_name_" + std::to_string(i / 100) + "/a_parameter_" + std::to_string(i),
+            float(i));
+    };
+    if(use_asio)
+    {
+      asio = std::make_unique<asio_server>("large");
+      build(asio->root());
+      asio->start();
+    }
+    else
+    {
+      api = std::make_unique<api_server>("large");
+      build(api->root());
+    }
+  }
+  uint16_t ws() const { return api ? api->ws : asio->ws; }
+  const char* name() const { return api ? "C API server" : "asio server"; }
+};
+template <typename F>
+bool within(std::chrono::milliseconds limit, F&& f)
+{
+  auto done = std::make_shared<std::promise<void>>();
+  auto fut = done->get_future();
+  std::thread([f = std::forward<F>(f), done]() mutable {
+    f();
+    done->set_value();
+  }).detach();
+  return fut.wait_for(limit) == std::future_status::ready;
+}
+}
+
+// A client asks for a large tree over HTTP and does not read the answer. The
+// server goes on serving the others, and stops when asked: the answer is not
+// written on the thread of the context while everything waits.
+TEST_CASE("Server: a client that does not read its tree holds nobody", "[slow-http-reader]")
+{
+  const bool use_asio = GENERATE(false, true);
+  auto s = std::make_shared<large_server>(use_asio, 40000);
+  const uint16_t ws = s->ws();
+  const char* name = s->name();
+  const int slow = connect_loopback(ws, 3000);
+  REQUIRE(slow >= 0);
+  send_all(slow, "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
+  std::this_thread::sleep_for(500ms);
+
+  const auto t0 = std::chrono::steady_clock::now();
+  const auto info = http_get(ws, "/?HOST_INFO", 2000);
+  bool listens = false;
+  {
+    ws_client other{ws};
+    listens = other.connected();
+  }
+  const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                      std::chrono::steady_clock::now() - t0)
+                      .count();
+  const bool stopped = within(3000ms, [s]() mutable { s.reset(); });
+  std::printf("slow-http-reader: %s: while a client does not read the tree: HOST_INFO -> %d, another client connects %d (%lld ms); the server stops within 3 s: %d\n",
+              name, info.status, int(listens), (long long)ms, int(stopped));
+  CHECK(info.status == 200);
+  CHECK(listens);
+  CHECK(stopped);
+  // Lets a server still writing end, so that the process can
+  ::close(slow);
+  if(!stopped)
+    std::this_thread::sleep_for(2s);
+}
+
+// A connection that sends nothing, as a port scan or `nc` leaves one: the
+// server stops when asked all the same.
+TEST_CASE("Server: a connection that sends nothing does not keep the server from stopping", "[mute-connection]")
+{
+  const bool use_asio = GENERATE(false, true);
+  auto s = std::make_shared<large_server>(use_asio, 1);
+  const char* name = s->name();
+  const int mute = connect_loopback(s->ws(), 3000);
+  REQUIRE(mute >= 0);
+  std::this_thread::sleep_for(300ms);
+  const bool stopped = within(2000ms, [s]() mutable { s.reset(); });
+  std::printf("mute-connection: %s: stops within 2 s with a connection that sent nothing: %d\n",
+              name, int(stopped));
+  CHECK(stopped);
+  ::close(mute);
+  if(!stopped)
+    std::this_thread::sleep_for(2s);
 }

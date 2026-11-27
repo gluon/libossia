@@ -243,6 +243,8 @@ public:
   }
 
   bool connected() const { return m_connected && !m_closed; }
+  //! A client that stops reading what its server sends, until told to resume
+  void pause_reading(bool paused) { m_paused = paused; }
   bool closed() const { return m_closed; }
 
   void send_text(const std::string& s) { send_frame(0x1, s); }
@@ -316,6 +318,11 @@ private:
     char buf[65536];
     while(!m_stop && !m_closed)
     {
+      if(m_paused)
+      {
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        continue;
+      }
       auto n = ::recv(m_fd, buf, sizeof(buf), 0);
       if(n == 0)
       {
@@ -397,7 +404,7 @@ private:
   }
 
   int m_fd{-1};
-  std::atomic_bool m_connected{false}, m_closed{false}, m_stop{false};
+  std::atomic_bool m_connected{false}, m_closed{false}, m_stop{false}, m_paused{false};
   std::string m_buffer;
   frame m_pending;
   bool m_fragmented{};

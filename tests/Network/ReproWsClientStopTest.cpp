@@ -45,3 +45,161 @@ TEST_CASE("WebSocket client: stopped from another thread while it writes", "[ws-
   INFO(opened << " of " << rounds << " clients opened");
   REQUIRE(opened == rounds);
 }
+
+#include <ossia/network/sockets/websocket_server_beast.hpp>
+
+namespace
+{
+// What the client and the server of this library let a test set, if anything
+template <typename T>
+bool set_idle_timeout(T& t, std::chrono::milliseconds ms)
+{
+  if constexpr(requires { t.set_idle_timeout(ms); })
+  {
+    t.set_idle_timeout(ms);
+    return true;
+  }
+  return false;
+}
+template <typename T>
+bool set_write_queue_limit(T& t, std::size_t bytes)
+{
+  if constexpr(requires { t.set_write_queue_limit(bytes); })
+  {
+    t.set_write_queue_limit(bytes);
+    return true;
+  }
+  return false;
+}
+
+// A WebSocket server whose context a test stops and resumes: stopped, it
+// neither reads nor answers a ping, and closes nothing, as a machine gone
+struct freezable_server
+{
+  ossia::net::network_context_ptr ctx = ossia::net::create_network_context();
+  ossia::net::websocket_server_beast ws{ctx};
+  uint16_t port = free_port(true);
+  std::atomic<int> opened{0}, closed{0};
+  std::atomic<std::size_t> received{0};
+  std::thread thread;
+  freezable_server()
+  {
+    ws.set_open_handler([this](ossia::net::ws_connection_handle) { opened++; });
+    ws.set_close_handler([this](ossia::net::ws_connection_handle) { closed++; });
+    ws.set_message_handler(
+        [this](const ossia::net::ws_connection_handle&, ossia::net::ws_opcode,
+               const std::string& text) {
+      received += text.size();
+      return ossia::net::server_reply{};
+    });
+    ws.listen("127.0.0.1", port);
+    thread = std::thread([this] { ctx->run(); });
+  }
+  void freeze()
+  {
+    ossia::net::stop_network_context(*ctx);
+    thread.join();
+  }
+  ~freezable_server()
+  {
+    if(thread.joinable())
+      freeze();
+    ws.stop();
+  }
+  std::string url() const { return "ws://127.0.0.1:" + std::to_string(port); }
+};
+}
+
+// A server that goes without closing its connection: its client sees it by
+// its silence, within the idle timeout, instead of never.
+TEST_CASE("WebSocket client: a server gone silent is seen", "[ws-client-idle]")
+{
+  freezable_server s;
+  std::atomic_bool closed{false};
+  auto client = std::make_unique<ossia::net::websocket_client_beast>(
+      [](const ossia::net::ws_connection_handle&, ossia::net::ws_opcode, std::string&) {});
+  const bool settable = set_idle_timeout(*client, 1000ms);
+  client->on_close.connect([&] { closed = true; });
+  client->on_fail.connect([&] { closed = true; });
+  std::thread run([&] { client->connect_and_run(s.url()); });
+  for(int i = 0; i < 2000 && !client->connected(); i++)
+    std::this_thread::sleep_for(1ms);
+  REQUIRE(client->connected());
+  s.freeze();
+  const auto t0 = std::chrono::steady_clock::now();
+  for(int i = 0; i < 4000 && !closed; i++)
+    std::this_thread::sleep_for(1ms);
+  const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                      std::chrono::steady_clock::now() - t0)
+                      .count();
+  std::printf("ws-client-idle: idle timeout settable %d; server silent: the client saw it %d, after %lld ms\n",
+              int(settable), int(closed.load()), (long long)ms);
+  CHECK(settable);
+  CHECK(closed);
+  CHECK(!client->connected());
+  client->stop();
+  run.join();
+}
+
+// What waits to be written to a peer that does not read is bounded, on both
+// sides: past the bound the connection is closed, instead of the memory of
+// the process growing without end.
+TEST_CASE("WebSocket client: what waits for a server that does not read is bounded", "[ws-queue-limit]")
+{
+  freezable_server s;
+  std::atomic_bool closed{false};
+  auto client = std::make_unique<ossia::net::websocket_client_beast>(
+      [](const ossia::net::ws_connection_handle&, ossia::net::ws_opcode, std::string&) {});
+  const bool settable = set_write_queue_limit(*client, 4 << 20);
+  set_idle_timeout(*client, 60000ms);
+  client->on_close.connect([&] { closed = true; });
+  client->on_fail.connect([&] { closed = true; });
+  std::thread run([&] { client->connect_and_run(s.url()); });
+  for(int i = 0; i < 2000 && !client->connected(); i++)
+    std::this_thread::sleep_for(1ms);
+  REQUIRE(client->connected());
+  s.freeze();
+  // 64 MiB to a server that reads nothing
+  const std::string chunk(1 << 16, 'x');
+  for(int i = 0; i < 1024 && !closed; i++)
+    client->send_binary_message(chunk);
+  for(int i = 0; i < 3000 && !closed; i++)
+    std::this_thread::sleep_for(1ms);
+  std::printf("ws-queue-limit: client: limit settable %d; closed once past it: %d\n",
+              int(settable), int(closed.load()));
+  CHECK(settable);
+  CHECK(closed);
+  client->stop();
+  run.join();
+}
+
+TEST_CASE("WebSocket server: what waits for a client that does not read is bounded", "[ws-queue-limit]")
+{
+  freezable_server s;
+  const bool settable = set_write_queue_limit(s.ws, 4 << 20);
+  std::mutex mutex;
+  ossia::net::ws_connection_handle hdl;
+  s.ws.set_open_handler([&](ossia::net::ws_connection_handle h) {
+    std::lock_guard lock{mutex};
+    hdl = h;
+    s.opened++;
+  });
+  ws_client c{s.port};
+  REQUIRE(c.connected());
+  for(int i = 0; i < 2000 && s.opened == 0; i++)
+    std::this_thread::sleep_for(1ms);
+  REQUIRE(s.opened == 1);
+  c.pause_reading(true);
+  const std::string chunk(1 << 16, 'x');
+  for(int i = 0; i < 1024 && s.closed == 0; i++)
+  {
+    std::lock_guard lock{mutex};
+    s.ws.send_binary_message(hdl, chunk);
+  }
+  for(int i = 0; i < 3000 && s.closed == 0; i++)
+    std::this_thread::sleep_for(1ms);
+  std::printf("ws-queue-limit: server: limit settable %d; connection closed once past it: %d\n",
+              int(settable), int(s.closed.load()));
+  CHECK(settable);
+  CHECK(s.closed == 1);
+}

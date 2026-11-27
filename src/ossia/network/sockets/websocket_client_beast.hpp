@@ -9,6 +9,8 @@
 #include <boost/beast/websocket.hpp>
 
 #include <atomic>
+#include <chrono>
+#include <cstddef>
 #include <deque>
 #include <mutex>
 #include <string>
@@ -37,6 +39,18 @@ public:
   void connect_and_run(const std::string& uri) override;
   void stop() override;
   bool connected() const override;
+
+  //! A server that goes without closing (its machine off, its cable out) is
+  //! seen by its silence: the client pings a connection idle for half this
+  //! time, and one that stays silent for all of it is closed, as an error.
+  //! Set it before connect().
+  static constexpr std::chrono::milliseconds default_idle_timeout{60000};
+  void set_idle_timeout(std::chrono::milliseconds t) noexcept { m_idle_timeout = t; }
+
+  //! The messages waiting to be written may hold this many bytes: past it
+  //! the server is not reading, and the connection is closed, as an error.
+  static constexpr std::size_t default_write_queue_limit = std::size_t(1) << 30;
+  void set_write_queue_limit(std::size_t bytes) noexcept { m_write_queue_limit = bytes; }
 
   void send_message(const std::string& request) override;
   void send_message(const rapidjson::StringBuffer& request) override;
@@ -75,6 +89,9 @@ private:
 
   // Outbound queue, only touched on the stream strand. {is_text, payload}.
   std::deque<std::pair<bool, std::string>> m_write_queue;
+  std::size_t m_queued_bytes{};
+  std::atomic<std::size_t> m_write_queue_limit{default_write_queue_limit};
+  std::chrono::milliseconds m_idle_timeout{default_idle_timeout};
 };
 
 }
