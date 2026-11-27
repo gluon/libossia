@@ -109,7 +109,25 @@ void beast_ws_connection::on_write(boost::beast::error_code ec, std::size_t)
   m_queued_bytes -= m_write_queue.front().second.size();
   m_write_queue.pop_front();
   if(!m_write_queue.empty())
+  {
     do_write();
+    return;
+  }
+  auto written = std::move(m_when_written);
+  m_when_written.clear();
+  for(auto& f : written)
+    f();
+}
+
+void beast_ws_connection::after_pending_writes(std::function<void()> f)
+{
+  boost::asio::post(
+      m_ws.get_executor(), [self = shared_from_this(), f = std::move(f)]() mutable {
+    if(self->m_write_queue.empty())
+      f();
+    else
+      self->m_when_written.push_back(std::move(f));
+  });
 }
 
 void beast_ws_connection::close()
@@ -589,6 +607,15 @@ void websocket_server_beast::send_binary_message(
 {
   if(auto conn = find_connection(hdl))
     conn->send_binary(message);
+}
+
+void websocket_server_beast::after_pending_writes(
+    ws_connection_handle hdl, std::function<void()> f)
+{
+  if(auto conn = find_connection(hdl))
+    conn->after_pending_writes(std::move(f));
+  else
+    f();
 }
 
 void websocket_server_beast::do_accept()

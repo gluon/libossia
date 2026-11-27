@@ -13,6 +13,7 @@
 #include <atomic>
 #include <chrono>
 #include <deque>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <set>
@@ -59,6 +60,7 @@ public:
   void send_text(const char* data, std::size_t sz);
   void send_binary(std::string_view msg);
   void close();
+  void after_pending_writes(std::function<void()> f);
 
   boost::asio::ip::tcp::socket& tcp_socket();
 
@@ -85,6 +87,8 @@ private:
   // Outbound queue, only touched on the strand. {is_text, payload}.
   std::deque<std::pair<bool, std::string>> m_write_queue;
   std::size_t m_queued_bytes{};
+  // Called once the queue is empty
+  std::vector<std::function<void()>> m_when_written;
   // The answer to a plain HTTP request, while it is written
   boost::beast::http::response<boost::beast::http::string_body> m_http_res;
 };
@@ -132,6 +136,7 @@ public:
   void
   send_message(ws_connection_handle hdl, const rapidjson::StringBuffer& message) override;
   void send_binary_message(ws_connection_handle hdl, std::string_view message) override;
+  void after_pending_writes(ws_connection_handle hdl, std::function<void()> f) override;
 
 private:
   void do_accept();

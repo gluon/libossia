@@ -169,7 +169,7 @@ struct ws_client_socket
 void oscquery_server_protocol_base::write_to(
     oscquery_client& client, std::string_view data, bool critical)
 {
-  if(!critical && client.osc_socket)
+  if(!critical && client.streams())
     client.osc_socket->write(data.data(), data.size());
   else
     m_websocketServer->send_binary_message(client.connection, data);
@@ -217,7 +217,7 @@ bool oscquery_server_protocol_base::push_impl(const T& addr, const ossia::value&
         auto& client = *client_p;
         if(!client.listens_to(address))
           continue;
-        if(client.osc_socket)
+        if(client.streams())
         {
           if(m_logger.outbound_logger)
           {
@@ -385,7 +385,7 @@ bool oscquery_server_protocol_base::echo_incoming_message(
         continue;
       if(not_this_protocol || !is_same(client, id))
       {
-        if(client.osc_socket)
+        if(client.streams())
         {
           if(m_logger.outbound_logger)
           {
@@ -834,7 +834,7 @@ void oscquery_server_protocol_base::answer_crossing(
       return;
     if(m_logger.outbound_logger)
       m_logger.outbound_logger->info("Out: {} {}", address, value);
-    if(client.osc_socket && !param->get_critical())
+    if(client.streams() && !param->get_critical())
     {
       send_visitor vis{*param, ossia::net::osc_address(*param), {*client.osc_socket}};
       value.apply(vis);

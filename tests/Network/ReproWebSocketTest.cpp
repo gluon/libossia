@@ -1228,3 +1228,63 @@ TEST_CASE("WebSocket: a write and a change of the host at once end on the same v
 {
   check_simultaneous_change_converges(false);
 }
+
+// A client that opens its UDP stream while values sent to it still wait on
+// its WebSocket: a value sent after them must not reach it before them. The
+// server goes on over the WebSocket until what waits has left, then over UDP.
+TEST_CASE("WebSocket: UDP starts once what waits on the WebSocket has left", "[stream-order]")
+{
+  const bool use_asio = GENERATE(false, true);
+  server_under_test s{use_asio, [](auto& root) {
+    add_float(root, "/f", 0.f);
+    ossia::try_setup_parameter("string", ossia::net::create_node(root, "/text"));
+  }};
+  udp_sink sink{0};
+  ws_client c{s.ws()};
+  REQUIRE(c.connected());
+  c.command("LISTEN", "/f");
+  c.command("LISTEN", "/text");
+  std::this_thread::sleep_for(300ms);
+  c.take();
+
+  // The client stops reading: 16 MiB wait for it, more than the system keeps
+  c.pause_reading(true);
+  const std::string chunk(1 << 16, 'x');
+  for(int i = 0; i < 256; i++)
+    s.param("/text")->push_value(chunk);
+  c.send_text("{\"COMMAND\":\"START_OSC_STREAMING\",\"DATA\":{\"LOCAL_SERVER_PORT\":"
+              + std::to_string(sink.port()) + ",\"LOCAL_SENDER_PORT\":0}}");
+  std::this_thread::sleep_for(300ms);
+  s.param("/f")->push_value(1.f); // sent after all of them
+  const bool overtook = sink.wait_messages(1, 500);
+
+  c.pause_reading(false);
+  bool arrived = false;
+  std::size_t texts = 0;
+  for(int i = 0; i < 500 && !arrived; i++)
+  {
+    std::this_thread::sleep_for(10ms);
+    for(auto& f : c.take())
+    {
+      if(f.text)
+        continue;
+      if(f.data.size() > 60000)
+        texts++;
+      else if(!ws_client::messages({f}, "/f").empty())
+        arrived = texts == 256; // on the WebSocket, behind all that waited
+    }
+    std::lock_guard lock{sink.mutex};
+    if(!sink.messages.empty())
+      break;
+  }
+  // Once nothing waits, the values go over UDP
+  std::this_thread::sleep_for(200ms);
+  sink.clear();
+  s.param("/f")->push_value(2.f);
+  const bool streams = sink.wait_messages(1, 1000);
+  std::printf("stream-order: %s: the value sent last came over UDP before the %zu that waited: %d; behind them on the WebSocket: %d; UDP once nothing waits: %d\n",
+              s.name(), texts, int(overtook), int(arrived), int(streams));
+  CHECK(!overtook);
+  CHECK(arrived);
+  CHECK(streams);
+}

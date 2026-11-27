@@ -187,6 +187,11 @@ struct json_query_answerer
     {
       // Then we set-up the sender
       (*it)->open_osc_sender(proto, port);
+      // The values it was sent so far wait on its WebSocket: UDP starts once
+      // they have left, so that it gets them in the order they were sent
+      (*it)->osc_ready->store(false);
+      proto.m_websocketServer->after_pending_writes(
+          hdl, [ready = (*it)->osc_ready] { ready->store(true); });
       if(remotePort != 0)
       {
         (*it)->remote_sender_port = remotePort;
