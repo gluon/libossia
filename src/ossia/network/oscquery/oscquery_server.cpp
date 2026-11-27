@@ -753,23 +753,13 @@ catch(...)
 void oscquery_server_protocol::record_sent(
     std::string address, const ossia::value& v, uintptr_t skipped)
 {
-  std::lock_guard lock{m_sentMutex};
-  m_sent.insert_or_assign(
-      std::move(address), sent_value{std::chrono::steady_clock::now(), v, skipped});
+  m_sent.record(std::move(address), v, skipped);
 }
 
 std::optional<ossia::value>
 oscquery_server_protocol::sent_within_window(std::string_view address, uintptr_t origin)
 {
-  const auto window = crossing_window();
-  if(window.count() <= 0)
-    return std::nullopt;
-  std::lock_guard lock{m_sentMutex};
-  auto it = m_sent.find(std::string(address));
-  if(it == m_sent.end() || it->second.skipped == origin
-     || std::chrono::steady_clock::now() - it->second.time > window)
-    return std::nullopt;
-  return it->second.value;
+  return m_sent.within(address, origin, crossing_window());
 }
 
 void oscquery_server_protocol::answer_crossing(

@@ -278,6 +278,54 @@ TEST_CASE(
   check_crossing_converges(false);
 }
 
+// Two writes of a client cross one value of the server, with the echo on.
+// The first is answered; forwarding it to the other clients must not make the
+// server forget what the writer itself was sent, or the second gets no answer
+// and the writer is left on its first value while the server holds the second.
+static void check_crossing_burst_converges(bool use_asio)
+{
+  server_under_test s{use_asio, [](auto& root) { add_float(root, "/f", 0.f); }};
+  s.dev().set_echo(true);
+  ws_client c{s.ws()}, other{s.ws()};
+  REQUIRE(c.connected());
+  REQUIRE(other.connected());
+  c.command("LISTEN", "/f");
+  other.command("LISTEN", "/f");
+  std::this_thread::sleep_for(300ms);
+  c.take();
+  int diverged = 0, answers = 0;
+  for(int i = 0; i < 20; i++)
+  {
+    const float mine = 100.f + i, first = 200.f + i, second = 300.f + i;
+    s.param("/f")->push_value(mine);          // the server sets a value
+    c.send_binary(osc_float("/f", first));    // the client writes twice
+    c.send_binary(osc_float("/f", second));   // before it reads
+    std::this_thread::sleep_for(300ms);
+    float client = second;
+    for(auto& m : ws_client::messages(c.take(), "/f"))
+    {
+      client = m.value; // the client applies what it receives after its writes
+      answers++;
+    }
+    const float server = as_float(s.param("/f")->value());
+    if(client != server)
+      diverged++;
+  }
+  std::printf("crossing-burst: %s: %d of 20 bursts end with different values (%d messages to the writer)\n",
+              s.name(), diverged, answers);
+  CHECK(diverged == 0);
+}
+
+TEST_CASE("WebSocket: a burst of crossing writes ends on the same value, asio server", "[crossing-burst]")
+{
+  check_crossing_burst_converges(true);
+}
+
+TEST_CASE("WebSocket: a burst of crossing writes ends on the same value, C API server", "[crossing-burst]")
+{
+  check_crossing_burst_converges(false);
+}
+
 // ATTRIBUTES_CHANGED is not in the proposal, nor declared in EXTENSIONS. It
 // should not come twice for one new parameter, nor after the node is removed.
 TEST_CASE("WebSocket: ATTRIBUTES_CHANGED once on add, none on removal", "[attributes-changed]")

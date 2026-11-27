@@ -5,6 +5,7 @@
 #include <ossia/network/base/listening.hpp>
 #include <ossia/network/base/protocol.hpp>
 #include <ossia/network/generic/generic_device.hpp>
+#include <ossia/network/oscquery/detail/sent_values.hpp>
 #include <ossia/network/sockets/websocket_reply.hpp>
 #include <ossia/network/zeroconf/zeroconf.hpp>
 
@@ -200,15 +201,8 @@ private:
   // and avoid tree to be modified on another thread
   ossia::spsc_queue<std::function<void()>> m_functionQueue;
 
-  struct sent_value
-  {
-    std::chrono::steady_clock::time_point time;
-    ossia::value value;
-    uintptr_t skipped{};
-  };
-  // By address, the last value the server sent on its own
-  std::mutex m_sentMutex;
-  std::unordered_map<std::string, sent_value> m_sent;
+  // By address, the last value the server sent each client on its own
+  ossia::oscquery::detail::sent_values m_sent;
   std::atomic<int64_t> m_crossingWindow{default_crossing_window.count()};
 
   struct sender_stats
