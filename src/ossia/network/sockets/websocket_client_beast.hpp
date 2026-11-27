@@ -42,8 +42,9 @@ public:
 
   //! A server that goes without closing (its machine off, its cable out) is
   //! seen by its silence: the client pings a connection idle for half this
-  //! time, and one that stays silent for all of it is closed, as an error.
-  //! Set it before connect().
+  //! time, and closes it, as an error, when nothing has come back by the end
+  //! of it. A server at rest that answers the pings is kept, however long
+  //! it sends nothing else. Set it before connect().
   static constexpr std::chrono::milliseconds default_idle_timeout{60000};
   void set_idle_timeout(std::chrono::milliseconds t) noexcept { m_idle_timeout = t; }
 

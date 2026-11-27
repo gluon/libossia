@@ -113,7 +113,11 @@ struct freezable_server
 }
 
 // A server that goes without closing its connection: its client sees it by
-// its silence, within the idle timeout, instead of never.
+// its silence, within the idle timeout, instead of never. Silence alone is
+// not it: a server at rest sends nothing for a long time and is alive. The
+// client pings an idle connection, and closes it only when nothing comes
+// back: a server that answers the pings is kept, however long it says
+// nothing else.
 TEST_CASE("WebSocket client: a server gone silent is seen", "[ws-client-idle]")
 {
   freezable_server s;
@@ -125,6 +129,9 @@ TEST_CASE("WebSocket client: a server gone silent is seen", "[ws-client-idle]")
   for(int i = 0; i < 2000 && !client->connected(); i++)
     std::this_thread::sleep_for(1ms);
   REQUIRE(client->connected());
+  // Alive and silent for more than three idle timeouts: kept
+  std::this_thread::sleep_for(3500ms);
+  const bool kept = client->connected();
   s.freeze();
   const auto t0 = std::chrono::steady_clock::now();
   for(int i = 0; i < 4000 && client->connected(); i++)
@@ -133,9 +140,10 @@ TEST_CASE("WebSocket client: a server gone silent is seen", "[ws-client-idle]")
   const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
                       std::chrono::steady_clock::now() - t0)
                       .count();
-  std::printf("ws-client-idle: idle timeout settable %d; server silent: the client saw it %d, after %lld ms\n",
-              int(settable), int(closed.load()), (long long)ms);
+  std::printf("ws-client-idle: idle timeout settable %d (1 s); server alive and silent for 3.5 s: kept %d; server frozen: the client saw it %d, after %lld ms\n",
+              int(settable), int(kept), int(closed.load()), (long long)ms);
   CHECK(settable);
+  CHECK(kept);
   CHECK(closed);
   CHECK(!client->connected());
   client->stop();
