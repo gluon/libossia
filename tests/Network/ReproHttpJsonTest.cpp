@@ -10,6 +10,8 @@
 #include <ossia/detail/json.hpp>
 #include <ossia/network/dataspace/dataspace_visitors.hpp>
 #include <ossia/network/domain/domain.hpp>
+#include <ossia/network/oscquery/oscquery_mirror.hpp>
+#include <ossia/network/value/value_conversion.hpp>
 
 #include "include_catch.hpp"
 
@@ -137,6 +139,53 @@ TEST_CASE("JSON: a MAP parameter keeps the tree valid JSON", "[json-map]")
   CHECK(strict_json(value.body));
   CHECK(strict_json(node.body));
   CHECK(strict_json(tree.body));
+}
+
+// The tree a server gives for a MAP parameter ("TYPE": "", "VALUE": null) is
+// read by a client: the node is there, without a parameter since its type
+// names no value, and the rest of the tree is read. Both ways a mirror reads
+// a tree: at once, and polled, node by node.
+TEST_CASE("JSON: a mirror reads the tree of a MAP parameter", "[json-map-mirror]")
+{
+  api_server s;
+  ossia::net::create_node(s.root(), "/map").create_parameter(ossia::val_type::MAP);
+  add_float(s.root(), "/map/below", 0.25f);
+  add_float(s.root(), "/zz", 0.5f);
+  const auto node = http_get(s.ws, "/map");
+  show("json-map-mirror", "/map", node);
+  REQUIRE(node.body.find("\"TYPE\":\"\"") != std::string::npos);
+
+  const std::string url = "ws://127.0.0.1:" + std::to_string(s.ws);
+  for(bool polled : {false, true})
+  {
+    INFO((polled ? "polled" : "not polled"));
+    auto proto = std::make_unique<ossia::oscquery::oscquery_mirror_protocol>(
+        url, 0, "127.0.0.1");
+    auto* mirror = proto.get();
+    if(polled)
+      mirror->set_polled(true);
+    ossia::net::generic_device dev{std::move(proto), "mirror"};
+    auto read = mirror->update_async(dev.get_root_node());
+    bool done = false;
+    for(int i = 0; i < 600 && !done; i++)
+    {
+      if(polled)
+        mirror->run_commands();
+      done = read.wait_for(5ms) == std::future_status::ready;
+    }
+    REQUIRE(done);
+    auto* map = ossia::net::find_node(dev.get_root_node(), "/map");
+    REQUIRE(map);
+    CHECK(map->get_parameter() == nullptr);
+    auto* below = ossia::net::find_node(dev.get_root_node(), "/map/below");
+    REQUIRE(below);
+    REQUIRE(below->get_parameter());
+    CHECK(ossia::convert<float>(below->get_parameter()->value()) == 0.25f);
+    auto* zz = ossia::net::find_node(dev.get_root_node(), "/zz");
+    REQUIRE(zz);
+    REQUIRE(zz->get_parameter());
+    CHECK(ossia::convert<float>(zz->get_parameter()->value()) == 0.5f);
+  }
 }
 
 // Proposal, line 132: a boolean VALUE is a JSON boolean.
