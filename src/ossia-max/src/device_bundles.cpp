@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <span>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace ossia
 {
@@ -125,6 +126,23 @@ std::size_t device_bundle_queue::flush()
     return 0;
   std::vector<ossia::bundle_element> elements;
   elements.swap(m_queue);
+  // A value received from the network since a parameter was last pushed is
+  // the one it holds now: sending what was queued alone would leave the
+  // others on the older value while this device holds the newer one. What
+  // was queued leaves, nothing is merged, and the value held follows it.
+  {
+    std::unordered_set<const ossia::net::parameter_base*> seen;
+    const std::size_t queued = elements.size();
+    for(std::size_t i = queued; i-- > 0;)
+    {
+      auto* param = elements[i].parameter;
+      if(!seen.insert(param).second)
+        continue;
+      auto held = param->value();
+      if(held.valid() && held != elements[i].values)
+        elements.push_back({param, std::move(held)});
+    }
+  }
   std::span<ossia::bundle_element> all{elements};
   auto& protocol = m_device.get_protocol();
 

@@ -3787,3 +3787,76 @@ TEST_CASE("zz_added_node_server", "[.]")
   ossia::net::stop_network_context(*ctx);
   net.join();
 }
+
+#include <ossia/network/oscquery/detail/osc_writer.hpp>
+
+// A value comes from the network between the push of an object and the end
+// of the tick, when the queue leaves: the device then holds the value
+// received. The queue leaves as it is, and the value held follows it, so
+// that every peer ends on the value the device holds.
+TEST_CASE("device_bundles_crossing", "device_bundles")
+{
+  sink_server server{1};
+  auto leaf = [&](ossia::net::device_base& d) {
+    return ossia::net::find_node(d.get_root_node(), "/load/p0")->get_parameter();
+  };
+
+  SECTION("ossia.device: a client's value applied before the flush")
+  {
+    server.dev->set_echo(true);
+    udp_sink third_sink{free_port(false)};
+    raw_client third{server.url()}, writer{server.url()};
+    REQUIRE(third.ws.connected());
+    REQUIRE(writer.ws.connected());
+    third.stream_to(third_sink.socket.local_endpoint().port());
+    third.listen_load(1);
+
+    auto* p = leaf(*server.dev);
+    ossia::max_binding::device_bundle_queue q{*server.dev};
+    REQUIRE(ossia::max_binding::device_bundle_queue::push_if_active(*p, 10.f));
+    writer.ws.send_binary_message(ossia::oscquery::osc_writer::to_message(*p, ossia::value(20.f)));
+    for(int i = 0; i < 400 && ossia::convert<float>(p->value()) != 20.f; i++)
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    REQUIRE(ossia::convert<float>(p->value()) == 20.f);
+    q.flush();
+    std::this_thread::sleep_for(std::chrono::milliseconds(400));
+    std::lock_guard lock{third_sink.mutex};
+    std::string got;
+    for(auto& [address, value] : third_sink.messages)
+      got += std::to_string(int(value)) + " ";
+    INFO("the device holds 20; another client received: " << got);
+    REQUIRE(!third_sink.messages.empty());
+    REQUIRE(third_sink.messages.back().second == 20.f);
+    // What the object pushed left too: nothing is merged
+    REQUIRE(got.find("10 ") != std::string::npos);
+  }
+
+  SECTION("ossia.client: the server's value applied before the flush")
+  {
+    auto client = std::make_shared<ossia::net::generic_device>(
+        std::make_unique<ossia::oscquery::oscquery_mirror_protocol>(server.url(), free_port(false)),
+        "crossing");
+    REQUIRE(client->get_protocol().update(client->get_root_node()));
+    auto* cp = leaf(*client);
+    cp->add_callback([](const ossia::value&) {});
+    std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+    server.sink.clear();
+
+    ossia::max_binding::device_bundle_queue q{*client};
+    REQUIRE(ossia::max_binding::device_bundle_queue::push_if_active(*cp, 10.f));
+    leaf(*server.dev)->push_value(20.f);
+    for(int i = 0; i < 400 && ossia::convert<float>(cp->value()) != 20.f; i++)
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    REQUIRE(ossia::convert<float>(cp->value()) == 20.f);
+    q.flush();
+    std::this_thread::sleep_for(std::chrono::milliseconds(400));
+    std::lock_guard lock{server.sink.mutex};
+    std::string got;
+    for(auto& [address, value] : server.sink.messages)
+      got += std::to_string(int(value)) + " ";
+    INFO("the client holds 20; its server received: " << got);
+    REQUIRE(!server.sink.messages.empty());
+    REQUIRE(server.sink.messages.back().second == 20.f);
+    REQUIRE(got.find("10 ") != std::string::npos);
+  }
+}

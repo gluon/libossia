@@ -1582,7 +1582,22 @@ bool oscquery_mirror_protocol::push_bundle_impl(const Parameters& parameters, bo
     else
       continue;
     if constexpr(requires { param.get_node(); })
-      record_sent(param.get_node().osc_address(), val);
+    {
+      const auto& address = param.get_node().osc_address();
+      // A value that is not the one the parameter holds: the application set
+      // it, and a value of the server was applied before it left. The server
+      // sent that one before it gets this one, so the two crossed, though no
+      // write was recorded when the server's came: read again as for any
+      // crossing, unless the server answers it first.
+      const bool crossed = param.value() != val;
+      record_sent(address, val);
+      if(crossed)
+      {
+        std::lock_guard lock{m_crossing->mutex};
+        if(m_crossing->alive && m_device)
+          arm_reread(address, std::chrono::steady_clock::now());
+      }
+    }
     else
       record_sent(param.address, val);
   }
@@ -1982,13 +1997,19 @@ void oscquery_mirror_protocol::check_crossing(std::string_view address)
 
   // The server's value crossed ours: what it holds now is read again once
   // the values that cross have arrived
-  auto& timer = m_crossing->rereads[std::string(address)];
+  arm_reread(std::string(address), now);
+}
+
+// With the mutex of m_crossing held
+void oscquery_mirror_protocol::arm_reread(
+    const std::string& address, std::chrono::steady_clock::time_point now)
+{
+  auto& timer = m_crossing->rereads[address];
   if(!timer)
     timer = std::make_unique<boost::asio::steady_timer>(m_http->context);
   timer->expires_after(crossing_state::settle_delay);
   timer->async_wait([this, weak = std::weak_ptr<crossing_state>{m_crossing},
-                     path = std::string(address),
-                     asked = now](const boost::system::error_code& ec) {
+                     path = address, asked = now](const boost::system::error_code& ec) {
     if(ec)
       return;
     auto st = weak.lock();

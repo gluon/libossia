@@ -359,6 +359,7 @@ private:
   std::shared_ptr<crossing_state> m_crossing;
   void record_sent(const std::string& address, const ossia::value& v);
   void check_crossing(std::string_view address);
+  void arm_reread(const std::string& address, std::chrono::steady_clock::time_point now);
   // A value of address comes from the server, before it is applied; and
   // whether one came since t
   void note_received(std::string_view address);

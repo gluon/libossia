@@ -12,6 +12,7 @@
 #include <ossia/network/domain/domain.hpp>
 #include <ossia/network/oscquery/detail/json_writer.hpp>
 #include <ossia/network/oscquery/oscquery_mirror.hpp>
+#include <ossia/network/value/value_conversion.hpp>
 
 #include "include_catch.hpp"
 
@@ -368,4 +369,45 @@ TEST_CASE("Server: a large bundle of parameters is split under an Ethernet MTU",
   s.sink.clear();
   s.server().push_raw_bundle(raw);
   sent("push_raw_bundle");
+}
+
+// A server that does not arbitrate (its crossing window is off). The
+// application sets a value and sends it in a bundle at the end of its tick;
+// in between a value of the server is applied. The two crossed, though the
+// client had written nothing when the server's value came: the client reads
+// the value again, and both end on the same one.
+TEST_CASE("Mirror: a value sent in a bundle after the server's crossed it", "[bundle-crossing]")
+{
+  asio_server s{"bundle_crossing"};
+  auto* sp = add_float(s.root(), "/f", 0.f);
+  s.start();
+  s.server->set_crossing_window(0ms);
+  auto client = std::make_shared<ossia::net::generic_device>(
+      std::make_unique<ossia::oscquery::oscquery_mirror_protocol>(
+          "ws://127.0.0.1:" + std::to_string(s.ws), 0, "127.0.0.1"),
+      "bundle_crossing");
+  REQUIRE(client->get_protocol().update(client->get_root_node()));
+  wait_host_info(*client);
+  auto* cp = ossia::net::find_node(client->get_root_node(), "/f")->get_parameter();
+  cp->add_callback([](const ossia::value&) {});
+  std::this_thread::sleep_for(1500ms); // the reads that follow the LISTEN are over
+
+  int diverged = 0;
+  for(int i = 0; i < 5; i++)
+  {
+    const float mine = 100.f + i, theirs = 200.f + i;
+    cp->set_value_quiet(mine);  // the application sets its value
+    sp->push_value(theirs);     // the server's arrives before the tick ends
+    for(int t = 0; t < 400 && ossia::convert<float>(cp->value()) != theirs; t++)
+      std::this_thread::sleep_for(5ms);
+    std::vector<ossia::bundle_element> elements{{cp, mine}};
+    client->get_protocol().push_bundle(std::span<ossia::bundle_element>(elements));
+    std::this_thread::sleep_for(700ms);
+    const float c = ossia::convert<float>(cp->value()), v = ossia::convert<float>(sp->value());
+    std::printf("bundle-crossing: client set %g, server sent %g, bundle left: client holds %g, server %g\n",
+                mine, theirs, c, v);
+    if(c != v)
+      diverged++;
+  }
+  CHECK(diverged == 0);
 }
