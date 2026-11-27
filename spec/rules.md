@@ -1,0 +1,145 @@
+<!--
+SPDX-FileCopyrightText: 2026 CNRS
+SPDX-FileContributor: Julien Bayle, PRISM <https://www.prism.cnrs.fr/>
+SPDX-License-Identifier: MIT
+-->
+
+# Rules
+
+What an OSCQuery server and an OSCQuery client do at PRISM, beyond the text of the [OSCQuery proposal](https://github.com/Vidvox/OSCQueryProposal) (Vidvox, commit `e3d8e3b`, "the proposal" below). Each rule was found by a test on a real setup: two tools that both follow the proposal can still disagree on a value, lose one, or loop.
+
+The key words: a rule that says **must** is decided; **convention** marks a behaviour our tools share without a decision; **observation** marks a behaviour that is measured and not decided, written here so that a difference is known and not discovered.
+
+Each rule names its frames: the neutral test cases of [frames/](frames/README.md), which any implementation can replay. `server/` frames test a server, `client/` frames test a client. A frame marked *case* checks one precise situation in which an implementation was found to differ; where its expected result does not follow from a decided rule, the frame says so in its `note`.
+
+Vocabulary. The **server** publishes the tree and holds the values. A **client** reads the tree, listens to values and writes values. The **host** is the application around either of them: the patch, the scene, the plugin. A **writer** is the client a value came from. A **tick** is the host's unit of time, a frame or a scheduler slice, when it has one.
+
+## R1. No echo
+
+A value that a server received and applied must not be sent back to its writer. The server relays it to the other clients that listen to the address.
+
+- The writer is the WebSocket connection the value came from, or, for a value received over UDP, the WebSocket client that declared this UDP source: `START_OSC_STREAMING` carries `LOCAL_SERVER_PORT`, where the client receives, and `LOCAL_SENDER_PORT`, where its values leave from. The server matches the IP address and the sender port.
+- A client must declare the port its values really leave from.
+- A client must not need an echo: it holds the value it wrote. A client that drops a received value because it equals the one it just wrote (a loop guard) must still follow a server that comes back to that value after another one.
+
+Frames: `server/r01-json-write-no-echo` (case), `server/r01-no-echo-udp`, `server/r01-no-echo-websocket`, `client/r01-value-coming-back-is-followed` (case).
+
+## R2. Crossed writes: the server is the authority
+
+Two writers on one address at the same moment can end disagreeing, each on the other's value.
+
+- When a value a server receives crosses a value it has just sent to that writer on the same address, the server must send its final value back to that writer, and only in that case (R1 otherwise).
+- This must hold for every write of a burst: after the last write, the writer and the server hold the same value.
+- A client facing a server that does not arbitrate must read the value again (`?VALUE`) shortly after a crossing, that is when a value arrives on an address it has just written. It must still do so when it was stalled right after its write.
+- A client must not drop the value an arbitrating server sends back because it equals the value the client wrote.
+- A write back to the last value received is still a write: a client must not skip sending a local change because it equals the last value it received, since the server may have moved on. A client may filter only the repeat of its own last write.
+
+The time during which a received value is taken as crossing a sent one is not decided: it is 100 ms in the servers of this repository, and ten ticks in prism-oscquery. The frames write within a few milliseconds of the value they cross, or more than a second after it. No frame stalls a client: that takes a hook inside the client, which a frame does not have.
+
+Frames: `server/r02-crossing-answered`, `server/r02-crossing-burst` (case), `server/r02-crossing-deferred-host` (case; needs `host.deferred_writes`), `server/r02-no-crossing-no-answer`, `client/r02-arbitration-value-kept`, `client/r02-late-answer-does-not-undo-a-newer-value-bare-value` (case), `client/r02-late-answer-does-not-undo-a-newer-value` (case), `client/r02-reread-after-crossing-bare-value` (case), `client/r02-reread-after-crossing`, `client/r02-write-back-to-last-received`, `client/r02-write-back-to-tree-value` (case).
+
+## R3. A control in hand ignores what comes back (convention)
+
+While a user moves a control, a value received for it is not applied to the control: Max `@hold <ms>`, 0.5 s after the last change by hand in the TouchDesigner component and in prism-oscquery. Not decided as a rule; the frame documents what a server whose host declares a control "in hand" does on the wire.
+
+Frames: `server/r03-in-hand` (needs `host.touch`).
+
+## R4. 400, 204, 404 and `{}`
+
+For `GET <path>?<ATTRIBUTE>`:
+
+- **404**: no node at `<path>`.
+- **400**: the attribute is neither in the proposal nor declared in the server's `EXTENSIONS`. One such attribute makes the whole request a 400, whatever else the query holds.
+- **204**, with no body: the attribute is in the proposal and this server does not serve it.
+- **200** and `{}`: the server serves the attribute and this node does not have it.
+- **200** and `{"<ATTRIBUTE>": ...}` otherwise.
+
+Frames: `server/r04-attribute-absent-from-node`, `server/r04-attribute-not-served-204`, `server/r04-host-info-with-unknown-attribute` (case), `server/r04-lower-case-attribute` (case), `server/r04-missing-path-404`, `server/r04-one-unknown-attribute-400`, `server/r04-unknown-attribute-400`.
+
+## R5. `ACCESS` is enforced by the server
+
+- A parameter whose `ACCESS` is 1 (read only) must not be written by any OSC sender, over the WebSocket or over UDP: the server keeps its value.
+- The value of a parameter whose `ACCESS` is 2 (write only) must not be read: not by `?VALUE`, not in the tree, not by `LISTEN`.
+
+Frames: `server/r05-read-only-not-written`, `server/r05-write-only-not-in-tree` (case), `server/r05-write-only-not-streamed` (case), `server/r05-write-only-value-query`.
+
+## R6. `LISTEN` is strict, `IGNORE` stops
+
+A client receives the values of the addresses it listens to and no other. `LISTEN` is per address (the proposal: listening to `/foo` does not give `/foo/bar`). `IGNORE` stops the stream of that address. A renamed node keeps its listeners under its new address (the proposal, `PATH_RENAMED`), and a rename must not touch the listeners of another node whose name only starts the same.
+
+Frames: `server/r06-listen-is-per-address`, `server/r06-listen-then-ignore`, `server/r06-nothing-without-listen`, `server/r06-removed-node-loses-listeners` (case; needs `host.remove`, `host.add`), `server/r06-rename-keeps-listeners` (case; needs `host.rename`), `server/r06-rename-spares-other-nodes` (case; needs `host.rename`).
+
+## R7. A client reads the value again after `LISTEN`
+
+Between the moment a client reads the tree and the moment the server applies its `LISTEN`, a value can change without the client being told. After a `LISTEN`, a client must read the value of the address again: on the WebSocket when the server answers queries there, over HTTP (`GET <path>?VALUE`) otherwise.
+
+Frames: `server/r07-value-query-on-websocket` (observation), `client/r07-read-after-listen-bare-value` (case), `client/r07-read-after-listen-websocket-bare-value` (case), `client/r07-read-after-listen-websocket`, `client/r07-read-after-listen`.
+
+## R8. `PEERS` and `CLIENT_NAME`
+
+The extension of [extensions/peers.md](extensions/peers.md). A server that serves it must declare `PEERS` and `CLIENT_NAME` in `EXTENSIONS`. `?PEERS` is asked at the root. A client must send `CLIENT_NAME` only to a server that declares it. A field the server cannot fill is omitted, never `null`.
+
+Frames: `server/r08-client-name-in-peers`, `server/r08-declared-in-extensions`, `server/r08-former-names` (case), `server/r08-unnamed-client-has-no-name`, `client/r08-client-name-to-a-server-that-declares-it`, `client/r08-no-client-name-otherwise`.
+
+## R9. A client opens two HTTP connections at most
+
+A client must not open more than two HTTP connections to a server at a time: one queue for the tree, one for values, `HOST_INFO` and the commands.
+
+Frames: `client/r09-two-http-connections`.
+
+## R10. mDNS
+
+- **R10a, announce and withdraw.** A server announces itself as `_oscjson._tcp` under its name. When it stops it must withdraw the announcement (goodbye packets), and leave no thread nor listener behind. A tool must never announce what it discovered.
+- **R10b, announce again.** After a change of network address, a server announces itself again. Decided for prism-oscquery (within 2 s); the servers of this repository leave it to the system's responder.
+- **R10c, TTL (observation).** No value is decided: 60 s in prism-oscquery, the system's value (4500 s measured on macOS) for the servers of this repository.
+- **R10d, port 5353 (observation).** An implementation that does not go through the system's responder shares UDP port 5353 with it.
+
+Frames: `server/r10a-announced-then-withdrawn` (manual), `server/r10b-announced-again` (manual), `server/r10c-ttl` (manual), `server/r10d-port-5353-shared` (manual).
+
+## R11. Bundles
+
+The values of one tick leave as one OSC bundle, in both directions, and only those that changed. Merging several values of one leaf within a tick is right for a state and wrong for an event: an impulse must never be merged. The values of a tick that do not fit one datagram must all arrive all the same: they leave in several (prism-oscquery cuts at 1400 bytes); how they are cut is not decided.
+
+Frames: `server/r11-bundle-received-is-applied`, `server/r11-impulses-are-not-merged`, `server/r11-large-tick-over-udp` (case; needs `host.set_many`), `server/r11-only-what-changed` (needs `host.set_many`, `host.tick`), `server/r11-values-of-a-tick-in-one-bundle` (needs `host.set_many`).
+
+## R12. A received value is applied, a local change leaves
+
+A value received for a parameter is applied to it; a change made by the host leaves to every client that listens. A local change must not be lost to a value received in the same tick: afterwards the server and every listener hold the same value. One value a client cannot use (a wrong type) must not make it lose the others of the same packet.
+
+Frames: `server/r12-local-change-and-received-value`, `server/r12-local-change-leaves`, `server/r12-received-is-applied`, `client/r12-mistyped-value-does-not-lose-the-others` (case).
+
+## R13. A tolerant client
+
+A client must:
+
+- ask `?HOST_INFO`, not `?HOST_INFO=1`;
+- read a `HOST_INFO` that has no `NAME`, and take UDP as the transport when it has no `OSC_TRANSPORT` (the proposal);
+- read chunked HTTP replies, and not wait for the server to close a reply;
+- follow the server's `OSC_PORT` on every connection;
+- read a path named by `PATH_ADDED`, which carries an address and no description.
+
+Frames: `client/r13-chunked-reply`, `client/r13-host-info-plain`, `client/r13-host-info-without-name` (case), `client/r13-host-info-without-transport` (case; needs `client.udp`), `client/r13-osc-port-followed` (needs `client.udp`), `client/r13-path-added` (case), `client/r13-reply-not-closed`.
+
+## R14. Values served
+
+A boolean is served as `true` or `false`. A tree is always valid JSON: a value that is not a finite number never reaches it. `EXTENDED_TYPE` is written once for a parameter that has a unit, and a type and a unit that do not go together are refused; no frame covers `EXTENDED_TYPE` yet.
+
+Frames: `server/r14-boolean`, `server/r14-not-finite-keeps-json-valid` (case).
+
+## R15. Two differences kept
+
+Two answers differ between the servers of this repository and prism-oscquery and are kept as they are; a client must read both.
+
+- `?VALUE` of an impulse: `{"VALUE": null}` here, `{}` in prism-oscquery.
+- A parameter that has no OSC type (a map): `"TYPE": ""` and `"VALUE": null` here.
+
+Frames: `server/r15-impulse-value`, `client/r15-empty-type-is-read` (case).
+
+## Found by the frames, not decided
+
+Differences the frames brought out, on which no rule is decided, or decided for one implementation only. Each frame says in its `note` what is proposed and what is decided.
+
+- **A `VALUE` as an array or bare.** The proposal gives `VALUE` as an array, `{"VALUE": [0.5]}`, and prism-oscquery serves it so. The servers of this repository give the bare value of a parameter of one value, `{"VALUE": 0.5}`. A client meets both, in the tree and in the answer to a value query. Frames: the `client/r02-*` and `client/r07-*` frames, each with a twin `-bare-value`.
+- **A node added where another was removed.** Whether a client that listened to the removed node receives the values of the new one. Frame: `server/r06-removed-node-loses-listeners`.
+- **An attribute in lower case.** Whether `?value` is `?VALUE`, or an unknown attribute. Frame: `server/r04-lower-case-attribute`.
+- **The former names** `?PRISM_CONNECTIONS` and `PRISM_NAME`: removed from the servers of this repository, still answered and declared by prism-oscquery. Frame: `server/r08-former-names`.

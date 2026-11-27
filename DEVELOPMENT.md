@@ -24,3 +24,7 @@ A Release is not concerned: it is built from its tag in a clean clone, configure
 ## How the products and the releases build it
 
 The products that hold this repository as a submodule build libossia with `tools/prism/Libossia.cmake` and fetch its submodules with `tools/prism/submodules.sh`. The two packages of a release are built and checked by `tools/prism/release.sh`, which reads the paths of the machine from a local file. `tools/prism/README.md` says how.
+
+## The rules our OSCQuery tools share, and their frames
+
+`spec/` holds what an OSCQuery server and an OSCQuery client do at PRISM beyond the OSCQuery proposal: the rules as text, the `PEERS` and `CLIENT_NAME` extension, and the frames, one test case per rule as a JSON file that any implementation can replay. `tests/Network/SpecFramesTest.cpp` replays them against the two servers and the client of this repository; `tests/Network/SpecFramesKnown.json` lists the frames each is known to fail. A change of the servers or of the client that changes a result changes that list in the same commit. `spec/README.md` says how.
