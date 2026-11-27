@@ -441,6 +441,8 @@ struct changing_server
   bool no_tree{};
   // Called before a value read (/name?VALUE) is answered, with its path
   std::function<void(const std::string&)> before_value;
+  // A value read is answered with an array, as the proposal writes VALUE
+  bool value_as_array{};
   // Every text received: the requests and the commands of the clients
   std::vector<std::string> received;
   std::thread thread;
@@ -518,7 +520,8 @@ struct changing_server
     }
     reply.data = query == std::string::npos
                      ? node_json(it->first, it->second)
-                     : "{\"VALUE\":" + std::to_string(it->second) + "}";
+                     : value_as_array ? "{\"VALUE\":[" + std::to_string(it->second) + "]}"
+                                      : "{\"VALUE\":" + std::to_string(it->second) + "}";
     return reply;
   }
   void set(const std::string& name, float v)
@@ -1164,4 +1167,64 @@ TEST_CASE("Mirror: a late answer does not undo a newer value", "[late-answer]")
               reads.load(), m.value("/f"));
   CHECK(reads >= 1);
   CHECK(m.value("/f") == 3.f);
+}
+
+// Proposal, line 127: VALUE is an array, one element per OSC argument. A
+// client applies the answer to a value read in that form as in the bare one
+// this library writes.
+TEST_CASE("Mirror: a value read answered with an array is applied", "[value-array]")
+{
+  const bool as_array = GENERATE(false, true);
+  changing_server s;
+  s.value_as_array = as_array;
+  mirror_under_test m{s.url()};
+  REQUIRE(m.updated);
+  REQUIRE(m.wait([&] { return m.alive("/f"); }));
+  s.set("f", 0.25f);
+  const bool pulled = m.mirror->pull(*m.node("/f")->get_parameter());
+  std::printf("value-array: VALUE as %s: pull %d, the client holds %g\n",
+              as_array ? "an array" : "a bare value", int(pulled), m.value("/f"));
+  CHECK(pulled);
+  CHECK(m.value("/f") == 0.25f);
+}
+
+// A client writes a value while the host changes the same parameter, each
+// before it has seen the other's. Whichever the server applies last, the
+// writer ends on the value the server holds.
+static void check_simultaneous_change_converges(bool use_asio)
+{
+  server_under_test s{use_asio, [](auto& root) { add_float(root, "/f", 0.f); }};
+  ws_client c{s.ws()};
+  REQUIRE(c.connected());
+  c.command("LISTEN", "/f");
+  std::this_thread::sleep_for(300ms);
+  c.take();
+  int diverged = 0;
+  const int rounds = 150;
+  for(int i = 0; i < rounds; i++)
+  {
+    const float mine = 1000.f + i, theirs = 2000.f + i;
+    c.send_binary(osc_float("/f", theirs));
+    std::this_thread::sleep_for(std::chrono::microseconds(20 * (i % 25)));
+    s.param("/f")->push_value(mine);
+    std::this_thread::sleep_for(60ms);
+    float client = theirs;
+    for(auto& m : ws_client::messages(c.take(), "/f"))
+      client = m.value;
+    if(client != as_float(s.param("/f")->value()))
+      diverged++;
+  }
+  std::printf("simultaneous: %s: %d of %d simultaneous changes end with different values\n",
+              s.name(), diverged, rounds);
+  CHECK(diverged == 0);
+}
+
+TEST_CASE("WebSocket: a write and a change of the host at once end on the same value, asio server", "[simultaneous]")
+{
+  check_simultaneous_change_converges(true);
+}
+
+TEST_CASE("WebSocket: a write and a change of the host at once end on the same value, C API server", "[simultaneous]")
+{
+  check_simultaneous_change_converges(false);
 }

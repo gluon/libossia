@@ -775,6 +775,10 @@ try
   ossia::net::on_input_message<true>(
       m.AddressPattern(), ossia::net::osc_client_message_applier{{id, m}}, m_listening, *m_device,
       m_logger);
+  // A change of the host that fell between that read and the write: it was
+  // sent to the client meanwhile, and crossed its write all the same
+  if(!sent && origin)
+    sent = sent_within_window(m.AddressPattern(), origin);
   if(sent)
     answer_crossing(m.AddressPattern(), origin, *sent);
 }

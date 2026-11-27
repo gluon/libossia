@@ -115,6 +115,8 @@ struct json_query_answerer
       ossia::net::on_input_message<true>(
           address, json_client_value_applier{id, address, it->value}, proto.m_listening,
           proto.get_device(), proto.m_logger);
+      if(!sent && origin)
+        sent = proto.sent_within_window(address, origin);
       if(sent)
         proto.answer_crossing(address, origin, *sent);
     }
