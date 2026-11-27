@@ -10,12 +10,16 @@
 #include <boost/beast/http.hpp>
 #include <boost/beast/websocket.hpp>
 
+#include <atomic>
+#include <chrono>
 #include <deque>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <set>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace ossia::net
 {
@@ -34,6 +38,8 @@ struct beast_server_life
 {
   std::recursive_mutex mutex;
   websocket_server_beast* server{};
+  // The bytes that may wait to be written to one connection
+  std::atomic<std::size_t> write_queue_limit{std::size_t(1) << 30};
 };
 }
 
@@ -54,12 +60,14 @@ public:
   void send_text(const char* data, std::size_t sz);
   void send_binary(std::string_view msg);
   void close();
+  void after_pending_writes(std::function<void()> f);
 
   boost::asio::ip::tcp::socket& tcp_socket();
 
 private:
   void do_read_http();
   void on_read_http(boost::beast::error_code ec, std::size_t bytes);
+  void write_http();
   void do_accept_ws();
   void on_accept_ws(boost::beast::error_code ec);
   void do_read_ws();
@@ -78,6 +86,11 @@ private:
 
   // Outbound queue, only touched on the strand. {is_text, payload}.
   std::deque<std::pair<bool, std::string>> m_write_queue;
+  std::size_t m_queued_bytes{};
+  // Called once the queue is empty
+  std::vector<std::function<void()>> m_when_written;
+  // The answer to a plain HTTP request, while it is written
+  boost::beast::http::response<boost::beast::http::string_body> m_http_res;
 };
 
 /// Beast-based WebSocket + HTTP server implementing websocket_server_interface.
@@ -96,6 +109,15 @@ public:
   //! side of OSCQuery is IPv4, so its values would go to an address it cannot
   //! receive on. Set it before listen().
   void set_dual_stack(bool dual_stack) noexcept { m_dual_stack = dual_stack; }
+  //! The messages waiting to be written to a connection may hold this many
+  //! bytes, 1 GiB by default: past it the client is not reading, and its
+  //! connection is closed.
+  void set_write_queue_limit(std::size_t bytes) noexcept
+  {
+    m_life->write_queue_limit = bytes;
+  }
+  //! How long a client has to read the answer to a plain HTTP request
+  static constexpr std::chrono::seconds http_timeout{30};
   bool dual_stack() const noexcept { return m_dual_stack; }
   void run() override;
   void stop() override;
@@ -114,6 +136,7 @@ public:
   void
   send_message(ws_connection_handle hdl, const rapidjson::StringBuffer& message) override;
   void send_binary_message(ws_connection_handle hdl, std::string_view message) override;
+  void after_pending_writes(ws_connection_handle hdl, std::function<void()> f) override;
 
 private:
   void do_accept();

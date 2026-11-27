@@ -10,6 +10,13 @@ namespace ossia::oscquery
 //! Functions to parse replies to OSCQuery json requests
 struct OSSIA_EXPORT json_parser
 {
+  //! The levels of arrays and objects a text may nest to be parsed: the
+  //! tree of a device nests twice per level of its addresses
+  static constexpr int max_nesting = 256;
+  //! Whether text nests arrays and objects within limit levels
+  static bool nesting_within(std::string_view text, int limit) noexcept;
+  //! A text nested deeper than max_nesting is not parsed: the document then
+  //! holds a parse error, as for a text that is not JSON
   static std::shared_ptr<rapidjson::Document> parse(const std::string& message);
   static std::shared_ptr<rapidjson::Document> parse(const char* data, std::size_t N);
 
@@ -22,6 +29,11 @@ struct OSSIA_EXPORT json_parser
   static void parse_value(ossia::net::parameter_base& addr, const rapidjson::Value& obj);
   static bool
   value_differs(const ossia::net::parameter_base& addr, const rapidjson::Value& obj);
+  //! What obj gives for the type of addr; its current value where obj does
+  //! not have that type
+  static ossia::value
+  value_for(const ossia::net::parameter_base& addr, const rapidjson::Value& obj);
+  static ossia::value read_any_value(const rapidjson::Value& obj);
   static void parse_parameter_value(
       ossia::net::node_base& root, const rapidjson::Value& obj,
       ossia::net::device_base& dev);

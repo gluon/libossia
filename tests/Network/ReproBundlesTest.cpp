@@ -12,6 +12,7 @@
 #include <ossia/network/domain/domain.hpp>
 #include <ossia/network/oscquery/detail/json_writer.hpp>
 #include <ossia/network/oscquery/oscquery_mirror.hpp>
+#include <ossia/network/value/value_conversion.hpp>
 
 #include "include_catch.hpp"
 
@@ -224,4 +225,189 @@ TEST_CASE("Server: values of one parameter in one bundle", "[server-values-bundl
   CHECK(order == "1 2 3 ");
   CHECK(listening.datagrams.size() == 1);
   CHECK(quiet.messages.empty());
+}
+
+namespace
+{
+// Either server with `leaves` float parameters /load/p<i>, and a client that
+// streams to `sink` and listens to them all.
+struct bundle_server
+{
+  std::unique_ptr<api_server> api;
+  std::unique_ptr<asio_server> asio;
+  udp_sink sink{0};
+  std::unique_ptr<ws_client> client;
+
+  bundle_server(bool use_asio, int leaves)
+  {
+    auto build = [&](ossia::net::node_base& root) {
+      for(int i = 0; i < leaves; i++)
+        add_float(root, "/load/p" + std::to_string(i), 0.f);
+    };
+    if(use_asio)
+    {
+      asio = std::make_unique<asio_server>("bundles");
+      build(asio->root());
+      asio->start();
+    }
+    else
+    {
+      api = std::make_unique<api_server>("bundles");
+      build(api->root());
+    }
+    client = std::make_unique<ws_client>(ws());
+    auto stream = ossia::oscquery::json_writer::start_osc_streaming(sink.port(), 0);
+    client->send_text(std::string(stream.GetString(), stream.GetSize()));
+    for(int i = 0; i < leaves; i++)
+      client->command("LISTEN", "/load/p" + std::to_string(i));
+    std::this_thread::sleep_for(500ms);
+    sink.clear();
+  }
+  uint16_t ws() const { return api ? api->ws : asio->ws; }
+  ossia::net::generic_device& dev() { return api ? *api->dev : *asio->dev; }
+  // The OSCQuery server itself, not the multiplex that holds the asio one
+  ossia::net::protocol_base& server()
+  {
+    if(api)
+      return api->dev->get_protocol();
+    return *asio->server;
+  }
+  ossia::net::parameter_base* param(int i)
+  {
+    return ossia::net::find_node(dev().get_root_node(), "/load/p" + std::to_string(i))
+        ->get_parameter();
+  }
+  const char* name() const { return api ? "C API server" : "asio server"; }
+};
+}
+
+// The four ways a server is given a bundle send it, on both servers: the
+// server of the C API returned true for two of them and sent nothing, and
+// sent the two others one value per datagram.
+TEST_CASE("Server: every push of a bundle sends one bundle, on both servers", "[server-bundles]")
+{
+  const bool use_asio = GENERATE(false, true);
+  const int n = 40;
+  bundle_server s{use_asio, n};
+  REQUIRE(s.client->connected());
+
+  std::vector<const ossia::net::parameter_base*> params;
+  std::vector<ossia::net::full_parameter_data> raw;
+  for(int i = 0; i < n; i++)
+  {
+    s.param(i)->set_value(ossia::value(float(i)));
+    params.push_back(s.param(i));
+    ossia::net::full_parameter_data d{"/load/p" + std::to_string(i)};
+    d.set_value(float(i));
+    raw.push_back(d);
+  }
+  auto sent = [&](const char* what, int expected) {
+    const bool all = s.sink.wait_messages(expected, 2000);
+    std::this_thread::sleep_for(100ms);
+    std::lock_guard lock{s.sink.mutex};
+    const auto messages = s.sink.messages.size(), datagrams = s.sink.datagrams.size();
+    std::printf("server-bundles: %s: %s: %zu message(s) in %zu datagram(s)\n", s.name(), what,
+                messages, datagrams);
+    CHECK(all);
+    CHECK(messages == std::size_t(expected));
+    CHECK(datagrams == 1);
+  };
+
+  CHECK(s.server().push_bundle(params));
+  sent("push_bundle of parameters", n);
+  s.sink.clear();
+
+  CHECK(s.server().push_raw_bundle(raw));
+  sent("push_raw_bundle", n);
+  s.sink.clear();
+
+  std::vector<ossia::bundle_element> elements{
+      {s.param(0), 1.f}, {s.param(0), 2.f}, {s.param(0), 3.f}};
+  CHECK(s.server().push_bundle(std::span<ossia::bundle_element>(elements)));
+  sent("push_bundle of values", 3);
+  s.sink.clear();
+
+  CHECK(s.server().push_bundle_bounded(std::span<ossia::bundle_element>(elements)));
+  sent("push_bundle_bounded", 3);
+}
+
+// A bundle of many parameters leaves in datagrams of at most 1400 bytes,
+// whichever way the server is given it: one datagram of all of them is cut
+// by the network, or refused by the system past 65507 bytes.
+TEST_CASE("Server: a large bundle of parameters is split under an Ethernet MTU", "[server-bundle-split]")
+{
+  const bool use_asio = GENERATE(false, true);
+  const int n = 400;
+  bundle_server s{use_asio, n};
+  REQUIRE(s.client->connected());
+  std::vector<const ossia::net::parameter_base*> params;
+  std::vector<ossia::net::full_parameter_data> raw;
+  for(int i = 0; i < n; i++)
+  {
+    s.param(i)->set_value(ossia::value(float(i)));
+    params.push_back(s.param(i));
+    ossia::net::full_parameter_data d{"/load/p" + std::to_string(i)};
+    d.set_value(float(i));
+    raw.push_back(d);
+  }
+  auto sent = [&](const char* what) {
+    const bool all = s.sink.wait_messages(n, 3000);
+    std::this_thread::sleep_for(100ms);
+    std::lock_guard lock{s.sink.mutex};
+    std::size_t largest = 0;
+    for(auto d : s.sink.datagrams)
+      largest = std::max(largest, d);
+    std::printf("server-bundle-split: %s: %s: %zu message(s) in %zu datagram(s), the largest of %zu bytes\n",
+                s.name(), what, s.sink.messages.size(), s.sink.datagrams.size(), largest);
+    CHECK(all);
+    CHECK(s.sink.messages.size() == std::size_t(n));
+    CHECK(largest <= 1400);
+    CHECK(largest > 1000); // and not one value per datagram
+  };
+  s.server().push_bundle(params);
+  sent("push_bundle of parameters");
+  s.sink.clear();
+  s.server().push_raw_bundle(raw);
+  sent("push_raw_bundle");
+}
+
+// A server that does not arbitrate (its crossing window is off). The
+// application sets a value and sends it in a bundle at the end of its tick;
+// in between a value of the server is applied. The two crossed, though the
+// client had written nothing when the server's value came: the client reads
+// the value again, and both end on the same one.
+TEST_CASE("Mirror: a value sent in a bundle after the server's crossed it", "[bundle-crossing]")
+{
+  asio_server s{"bundle_crossing"};
+  auto* sp = add_float(s.root(), "/f", 0.f);
+  s.start();
+  s.server->set_crossing_window(0ms);
+  auto client = std::make_shared<ossia::net::generic_device>(
+      std::make_unique<ossia::oscquery::oscquery_mirror_protocol>(
+          "ws://127.0.0.1:" + std::to_string(s.ws), 0, "127.0.0.1"),
+      "bundle_crossing");
+  REQUIRE(client->get_protocol().update(client->get_root_node()));
+  wait_host_info(*client);
+  auto* cp = ossia::net::find_node(client->get_root_node(), "/f")->get_parameter();
+  cp->add_callback([](const ossia::value&) {});
+  std::this_thread::sleep_for(1500ms); // the reads that follow the LISTEN are over
+
+  int diverged = 0;
+  for(int i = 0; i < 5; i++)
+  {
+    const float mine = 100.f + i, theirs = 200.f + i;
+    cp->set_value_quiet(mine);  // the application sets its value
+    sp->push_value(theirs);     // the server's arrives before the tick ends
+    for(int t = 0; t < 400 && ossia::convert<float>(cp->value()) != theirs; t++)
+      std::this_thread::sleep_for(5ms);
+    std::vector<ossia::bundle_element> elements{{cp, mine}};
+    client->get_protocol().push_bundle(std::span<ossia::bundle_element>(elements));
+    std::this_thread::sleep_for(700ms);
+    const float c = ossia::convert<float>(cp->value()), v = ossia::convert<float>(sp->value());
+    std::printf("bundle-crossing: client set %g, server sent %g, bundle left: client holds %g, server %g\n",
+                mine, theirs, c, v);
+    if(c != v)
+      diverged++;
+  }
+  CHECK(diverged == 0);
 }

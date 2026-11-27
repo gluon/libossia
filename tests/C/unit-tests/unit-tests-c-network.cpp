@@ -3036,3 +3036,29 @@ TEST_CASE("bench: reading a mirrored parameter nothing follows, every frame", "[
         d.value_requests - before, (d.value_requests - before) / 2.0, total / frames, worst);
   }
 }
+
+// Devices of the C API made and freed from several threads at once, as a
+// host that connects its clients on threads of their own does: the table
+// that holds them by name is shared. Under ThreadSanitizer.
+TEST_CASE("C API: devices made and freed from several threads", "[network_c][c-devices-threads]")
+{
+  std::atomic<int> made{0};
+  std::vector<std::thread> threads;
+  for(int t = 0; t < 4; t++)
+    threads.emplace_back([&, t] {
+      for(int i = 0; i < 200; i++)
+      {
+        const std::string name = "c_thread_" + std::to_string(t) + "_" + std::to_string(i);
+        auto dev = ossia_device_create(ossia_protocol_multiplex_create(), name.c_str());
+        if(dev)
+        {
+          made++;
+          ossia_device_get_root_node(dev);
+          ossia_device_free(dev);
+        }
+      }
+    });
+  for(auto& t : threads)
+    t.join();
+  CHECK(made == 800);
+}

@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <span>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace ossia
 {
@@ -35,7 +36,15 @@ namespace
 // The queue of each device that has one: the objects push from Max's main
 // thread or its scheduler, while devices come and go on the main thread.
 std::mutex g_registry_mutex;
-std::unordered_map<const ossia::net::device_base*, device_bundle_queue*> g_registry;
+// Several objects may hold a queue for one device (two ossia.client on the
+// same server): the first one made serves, and when it goes the next one does.
+std::unordered_map<const ossia::net::device_base*, std::vector<device_bundle_queue*>> g_registry;
+
+device_bundle_queue* registered(const ossia::net::device_base* device)
+{
+  auto it = g_registry.find(device);
+  return it == g_registry.end() || it->second.empty() ? nullptr : it->second.front();
+}
 }
 
 device_bundle_queue::device_bundle_queue(
@@ -45,15 +54,19 @@ device_bundle_queue::device_bundle_queue(
 {
   m_device.on_parameter_removing.connect<&device_bundle_queue::on_parameter_removing>(this);
   std::lock_guard lock{g_registry_mutex};
-  g_registry[&m_device] = this;
+  g_registry[&m_device].push_back(this);
 }
 
 device_bundle_queue::~device_bundle_queue()
 {
   {
     std::lock_guard lock{g_registry_mutex};
-    if(auto it = g_registry.find(&m_device); it != g_registry.end() && it->second == this)
-      g_registry.erase(it);
+    if(auto it = g_registry.find(&m_device); it != g_registry.end())
+    {
+      std::erase(it->second, this);
+      if(it->second.empty())
+        g_registry.erase(it);
+    }
   }
   m_device.on_parameter_removing.disconnect<&device_bundle_queue::on_parameter_removing>(this);
 }
@@ -70,8 +83,8 @@ bool device_bundle_queue::push_if_active(
   const auto* device = &param.get_node().get_device();
   {
     std::lock_guard lock{g_registry_mutex};
-    auto it = g_registry.find(device);
-    if(it == g_registry.end() || !it->second->active())
+    auto* queue = registered(device);
+    if(!queue || !queue->active())
       return false;
   }
   // Out of the lock: the local callbacks may push again.
@@ -80,9 +93,9 @@ bool device_bundle_queue::push_if_active(
     return true;
   {
     std::lock_guard lock{g_registry_mutex};
-    if(auto it = g_registry.find(device); it != g_registry.end())
+    if(auto* queue = registered(device))
     {
-      it->second->push(param, std::move(res));
+      queue->push(param, std::move(res));
       return true;
     }
   }
@@ -125,6 +138,23 @@ std::size_t device_bundle_queue::flush()
     return 0;
   std::vector<ossia::bundle_element> elements;
   elements.swap(m_queue);
+  // A value received from the network since a parameter was last pushed is
+  // the one it holds now: sending what was queued alone would leave the
+  // others on the older value while this device holds the newer one. What
+  // was queued leaves, nothing is merged, and the value held follows it.
+  {
+    std::unordered_set<const ossia::net::parameter_base*> seen;
+    const std::size_t queued = elements.size();
+    for(std::size_t i = queued; i-- > 0;)
+    {
+      auto* param = elements[i].parameter;
+      if(!seen.insert(param).second)
+        continue;
+      auto held = param->value();
+      if(held.valid() && held != elements[i].values)
+        elements.push_back({param, std::move(held)});
+    }
+  }
   std::span<ossia::bundle_element> all{elements};
   auto& protocol = m_device.get_protocol();
 

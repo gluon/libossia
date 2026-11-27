@@ -45,6 +45,19 @@ struct http_answer
   }
 };
 
+// The answer to /?HOST_INFO
+struct http_host_info_answer
+{
+  static constexpr auto reserve_expect = 4096;
+  oscquery_mirror_protocol& self;
+
+  template <typename T, typename S>
+  void operator()(T& req, const S& str)
+  {
+    self.on_host_info_answer(str);
+  }
+};
+
 // The answer to the reading of an address that changed
 struct http_path_answer
 {
@@ -82,6 +95,12 @@ struct http_namespace_error
   void operator()(T& req)
   {
     req.close();
+    self.on_namespace_failed(req.status());
+  }
+  // 204 for the tree: there is none to wait for
+  template <typename T>
+  void no_content(T& req)
+  {
     self.on_namespace_failed(req.status());
   }
 };
@@ -149,6 +168,9 @@ struct oscquery_mirror_protocol::crossing_state
   std::unordered_map<std::string, sent_value> sent;
   // By address, the reading to come
   std::unordered_map<std::string, std::unique_ptr<boost::asio::steady_timer>> rereads;
+  // By address read again once, when its last value came from the server: an
+  // answer asked for before is older
+  std::unordered_map<std::string, std::chrono::steady_clock::time_point> received;
 };
 // The reads that follow a LISTEN. Every member under the mutex, but `tracked`.
 struct oscquery_mirror_protocol::listen_reads
@@ -312,6 +334,7 @@ struct oscquery_mirror_protocol::http_queues
   {
     std::string target;
     std::shared_ptr<value_read> read;
+    bool host_info{};
   };
   std::deque<queued> values;
   std::size_t reads_sent{}, reads_failed{}, reads_cancelled{};
@@ -331,6 +354,9 @@ struct oscquery_mirror_protocol::http_queues
 
   // Paths removed, and when: a value read sent before is not an error
   std::deque<std::pair<std::string, std::chrono::steady_clock::time_point>> removed;
+  // Paths added, and when: read once the server has had time to describe them
+  std::deque<std::pair<std::string, std::chrono::steady_clock::time_point>> added;
+  std::unique_ptr<boost::asio::steady_timer> added_timer;
   // Readings of the tree answered, by path, and when
   std::unordered_map<std::string, std::chrono::steady_clock::time_point> tree_reads;
 
@@ -486,6 +512,8 @@ void oscquery_mirror_protocol::cleanup_connections()
   {
     std::lock_guard lock{m_queues->mutex};
     m_queues->error_timer.reset();
+    m_queues->added_timer.reset();
+    m_queues->added.clear();
   }
   {
     std::lock_guard lock{m_listenReads->mutex};
@@ -510,7 +538,19 @@ void oscquery_mirror_protocol::queue_value_request(std::string target)
     std::lock_guard lock{m_queues->mutex};
     if(!m_queues->alive)
       return;
-    m_queues->values.push_back({std::move(target), nullptr});
+    m_queues->values.push_back({std::move(target), nullptr, false});
+  }
+  pump_value_queue();
+}
+
+void oscquery_mirror_protocol::queue_host_info_request()
+{
+  {
+    std::lock_guard lock{m_queues->mutex};
+    if(!m_queues->alive)
+      return;
+    // The proposal: HOST_INFO has no value
+    m_queues->values.push_back({"/?HOST_INFO", nullptr, true});
   }
   pump_value_queue();
 }
@@ -546,7 +586,7 @@ void oscquery_mirror_protocol::queue_value_read(
     if(!m_queues->alive)
       return;
     m_queues->reading[r->address]++;
-    m_queues->values.push_back({std::move(target), std::move(r)});
+    m_queues->values.push_back({std::move(target), std::move(r), false});
   }
   pump_value_queue();
 }
@@ -594,6 +634,15 @@ void oscquery_mirror_protocol::pump_value_queue()
     auto hrq = std::make_shared<request>(
         http_value_answer{*this, next.read}, http_value_error{*this, next.read},
         m_http->context, m_httpHost, next.target);
+    hrq->on_finished(std::move(finished));
+    hrq->resolve(m_httpHost, m_queryPort);
+  }
+  else if(next.host_info)
+  {
+    using request = ossia::net::http_get_request<http_host_info_answer, http_error>;
+    auto hrq = std::make_shared<request>(
+        http_host_info_answer{*this}, http_error{}, m_http->context, m_httpHost,
+        next.target);
     hrq->on_finished(std::move(finished));
     hrq->resolve(m_httpHost, m_queryPort);
   }
@@ -681,8 +730,10 @@ bool oscquery_mirror_protocol::apply_value(const value_read& r, const rapidjson:
   {
     // An answer older than a write of this client would bring back the value
     // the write replaced
+    // nor one older than a value the server sent since it was asked
     const bool stale = (r.asked != std::chrono::steady_clock::time_point{}
-                        && written_since(r.address, r.asked))
+                        && (written_since(r.address, r.asked)
+                            || received_since(r.address, r.asked)))
                        || (r.unless_changed_from && addr->value() != *r.unless_changed_from);
     if(!stale && (!r.only_if_changed || json_parser::value_differs(*addr, *obj_value)))
     {
@@ -832,6 +883,97 @@ bool oscquery_mirror_protocol::fresh_from_tree(const std::string& address)
 void oscquery_mirror_protocol::read_path(const std::string& path)
 {
   queue_tree_reading(path, false);
+}
+
+// A node comes back where one was removed, and the client kept what it
+// followed there (the node stayed, as a zombie): the server forgot who
+// listened when the node went. The client asks again.
+void oscquery_mirror_protocol::listen_again(const std::string& path)
+{
+  if(!m_hasWS)
+    return;
+  for(const auto& address : m_listening.keys_at_or_under(path))
+  {
+    ws_send_message(json_writer::listen(address));
+    auto node = ossia::net::find_node(m_device->get_root_node(), address);
+    auto param = node ? node->get_parameter() : nullptr;
+    if(param && param->get_access() != ossia::access_mode::SET)
+      read_after_listen(address, param->value());
+  }
+}
+
+void oscquery_mirror_protocol::note_path_added(std::string path)
+{
+  {
+    std::lock_guard lock{m_queues->mutex};
+    if(!m_queues->alive)
+      return;
+    m_queues->added.emplace_back(std::move(path), std::chrono::steady_clock::now());
+  }
+  arm_added_timer();
+}
+
+void oscquery_mirror_protocol::arm_added_timer()
+{
+  std::lock_guard lock{m_queues->mutex};
+  auto& q = *m_queues;
+  if(!q.alive || q.added.empty() || q.added_timer)
+    return;
+  q.added_timer = std::make_unique<boost::asio::steady_timer>(m_http->context);
+  q.added_timer->expires_at(q.added.front().second + added_settle_delay);
+  q.added_timer->async_wait(
+      [this, weak = std::weak_ptr<http_queues>{m_queues}](
+          const boost::system::error_code& ec) {
+    if(ec)
+      return;
+    if(auto q = weak.lock())
+      check_added_paths();
+  });
+}
+
+void oscquery_mirror_protocol::check_added_paths()
+{
+  // On the HTTP thread, from the timer
+  std::vector<std::string> due;
+  {
+    std::lock_guard lock{m_queues->mutex};
+    auto& q = *m_queues;
+    if(!q.alive)
+      return;
+    q.added_timer.reset();
+    const auto now = std::chrono::steady_clock::now();
+    while(!q.added.empty() && now - q.added.front().second >= added_settle_delay)
+    {
+      due.push_back(std::move(q.added.front().first));
+      q.added.pop_front();
+    }
+  }
+  arm_added_timer();
+  if(due.empty())
+    return;
+  // The tree belongs to the thread that runs the commands; in commands of a
+  // few paths each, so that a polled mirror stops between two when a large
+  // tree is being added
+  constexpr std::size_t per_command = 256;
+  for(std::size_t begin = 0; begin < due.size(); begin += per_command)
+  {
+    const auto end = std::min(due.size(), begin + per_command);
+    m_functionQueue.enqueue(
+        [this, paths = std::vector<std::string>(
+                   std::make_move_iterator(due.begin() + begin),
+                   std::make_move_iterator(due.begin() + end))] {
+      for(const auto& path : paths)
+      {
+        auto node = ossia::net::find_node(m_device->get_root_node(), path);
+        // Described since, by its server or by a reading of an ancestor
+        if(!node || node->get_parameter() || !node->children().empty())
+          continue;
+        read_path(path);
+      }
+    });
+  }
+  if(m_commandCallback)
+    m_commandCallback();
 }
 
 void oscquery_mirror_protocol::queue_tree_reading(std::string path, bool name_space)
@@ -1457,7 +1599,22 @@ bool oscquery_mirror_protocol::push_bundle_impl(const Parameters& parameters, bo
     else
       continue;
     if constexpr(requires { param.get_node(); })
-      record_sent(param.get_node().osc_address(), val);
+    {
+      const auto& address = param.get_node().osc_address();
+      // A value that is not the one the parameter holds: the application set
+      // it, and a value of the server was applied before it left. The server
+      // sent that one before it gets this one, so the two crossed, though no
+      // write was recorded when the server's came: read again as for any
+      // crossing, unless the server answers it first.
+      const bool crossed = param.value() != val;
+      record_sent(address, val);
+      if(crossed)
+      {
+        std::lock_guard lock{m_crossing->mutex};
+        if(m_crossing->alive && m_device)
+          arm_reread(address, std::chrono::steady_clock::now());
+      }
+    }
     else
       record_sent(param.address, val);
   }
@@ -1693,6 +1850,11 @@ void oscquery_mirror_protocol::init()
     m_queues = std::make_shared<http_queues>();
   if(!m_listenReads->alive)
     m_listenReads = std::make_shared<listen_reads>();
+  // Connected again after stop(): the crossings are followed anew, and the
+  // context of the HTTP requests, stopped, runs again
+  if(!m_crossing->alive)
+    m_crossing = std::make_shared<crossing_state>();
+  m_http->context.restart();
   // One socket for OSC: bound here, it receives the values of the server and
   // sends those of the client
   m_oscTarget = 0;
@@ -1768,7 +1930,7 @@ void oscquery_mirror_protocol::init()
     }
   }
 
-  http_send_message("/?HOST_INFO=1");
+  queue_host_info_request();
   m_oscServer->run();
 }
 
@@ -1821,6 +1983,26 @@ bool oscquery_mirror_protocol::written_recently(const std::string& address)
                 <= crossing_state::crossing_window;
 }
 
+void oscquery_mirror_protocol::note_received(std::string_view address)
+{
+  std::lock_guard lock{m_crossing->mutex};
+  // Only where a crossing was read again: the other addresses have no
+  // answer on its way that a value could overtake
+  if(m_crossing->rereads.empty())
+    return;
+  std::string a{address};
+  if(m_crossing->rereads.contains(a))
+    m_crossing->received[std::move(a)] = std::chrono::steady_clock::now();
+}
+
+bool oscquery_mirror_protocol::received_since(
+    const std::string& address, std::chrono::steady_clock::time_point t)
+{
+  std::lock_guard lock{m_crossing->mutex};
+  auto it = m_crossing->received.find(address);
+  return it != m_crossing->received.end() && it->second > t;
+}
+
 void oscquery_mirror_protocol::check_crossing(std::string_view address)
 {
   const auto now = std::chrono::steady_clock::now();
@@ -1837,13 +2019,19 @@ void oscquery_mirror_protocol::check_crossing(std::string_view address)
 
   // The server's value crossed ours: what it holds now is read again once
   // the values that cross have arrived
-  auto& timer = m_crossing->rereads[std::string(address)];
+  arm_reread(std::string(address), now);
+}
+
+// With the mutex of m_crossing held
+void oscquery_mirror_protocol::arm_reread(
+    const std::string& address, std::chrono::steady_clock::time_point now)
+{
+  auto& timer = m_crossing->rereads[address];
   if(!timer)
     timer = std::make_unique<boost::asio::steady_timer>(m_http->context);
   timer->expires_after(crossing_state::settle_delay);
   timer->async_wait([this, weak = std::weak_ptr<crossing_state>{m_crossing},
-                     path = std::string(address),
-                     asked = now](const boost::system::error_code& ec) {
+                     path = address, asked = now](const boost::system::error_code& ec) {
     if(ec)
       return;
     auto st = weak.lock();
@@ -1873,6 +2061,7 @@ void oscquery_mirror_protocol::on_OSCMessage(
 
   // Before it is applied: a read answered meanwhile is older
   listen_value_arrived(m.AddressPattern());
+  note_received(m.AddressPattern());
   ossia::net::on_input_message<true>(
       m.AddressPattern(), ossia::net::osc_message_applier{m_id, m}, m_listening,
       *m_device, m_logger);
@@ -1909,6 +2098,81 @@ std::string to_ip(std::string uri)
   return uri;
 }
 
+void oscquery_mirror_protocol::on_host_info_answer(const std::string& message)
+{
+  try
+  {
+    const auto data = json_parser::parse(message);
+    // Every member of HOST_INFO is optional: an object is enough
+    if(data->IsObject())
+      on_host_info(*data);
+    if(m_logger.inbound_logger)
+      m_logger.inbound_logger->info("HOST_INFO: {}", message);
+  }
+  catch(std::exception& e)
+  {
+    if(m_logger.inbound_logger)
+      m_logger.inbound_logger->warn("Error while parsing: {} ==> {}", e.what(), message);
+  }
+}
+
+void oscquery_mirror_protocol::on_host_info(const rapidjson::Value& data)
+{
+  // TODO oscquery_mirror should actually take a host_info
+  // as argument - or we should provide a factory function.
+  auto info = json_parser::parse_host_info(data);
+  // The ip of the OSC server on the server
+  if(!info.osc_ip)
+    info.osc_ip = m_queryHost;
+  if(!info.osc_port)
+    info.osc_port = std::stoi(m_queryPort);
+  {
+    std::lock_guard lock{m_host_info_mutex};
+    m_host_info = info;
+  }
+  // From here on, the copy: get_host_info() reads m_host_info on other threads
+  const auto declares = [&info](std::string_view extension) {
+    auto it = info.extensions.find(extension);
+    return it != info.extensions.end() && it->second;
+  };
+  // Its name, to a server that takes it
+  if(declares("CLIENT_NAME") && m_device)
+  {
+    rapidjson::StringBuffer buf;
+    rapidjson::Writer<rapidjson::StringBuffer> wr{buf};
+    wr.StartObject();
+    wr.Key("COMMAND");
+    wr.String("CLIENT_NAME");
+    wr.Key("DATA");
+    wr.String(
+        m_clientName.empty() ? m_device->get_name().c_str() : m_clientName.c_str());
+    wr.EndObject();
+    ws_send_message(std::string(buf.GetString(), buf.GetSize()));
+  }
+  // The UDP sockets of OSC are IPv4 only: with a server at an IPv6
+  // address, the values go over the WebSocket, both ways (without
+  // START_OSC_STREAMING, the server sends them there). A server that names
+  // no OSC_TRANSPORT takes OSC over UDP, the default of the proposal.
+  const auto osc_ip = to_ip(*info.osc_ip);
+  if(info.osc_transport.value_or(host_info::UDP) == host_info::UDP
+     && osc_ip.find(':') == std::string::npos)
+  {
+    // The values of the client leave from the socket that receives
+    // those of the server: one port, declared for both directions
+    const oscpack::IpEndpointName target{osc_ip.c_str(), *info.osc_port};
+    if(target.address != 0 && target.port > 0 && target.port < 65536)
+    {
+      if(declares("OSC_STREAMING"))
+      {
+        ws_send_message(
+            json_writer::start_osc_streaming(m_oscServer->port(), m_oscServer->port()));
+      }
+      m_oscTarget = (uint64_t(1) << 48) | (uint64_t(target.address & 0xFFFFFFFFul) << 16)
+                    | uint64_t(target.port);
+    }
+  }
+}
+
 bool oscquery_mirror_protocol::on_WSMessage(
     oscquery_mirror_protocol::connection_handler, const std::string& message)
 {
@@ -1924,9 +2188,9 @@ bool oscquery_mirror_protocol::on_WSMessage(
         m_logger.inbound_logger->warn("Invalid WS message received: {}", message);
       return false;
     }
-    if(data->IsArray())
+    if(!data->IsObject())
     {
-      // TODO
+      // An array, a bare value: nothing a server sends a client
     }
     else if(on_listen_read_answer(data))
     {
@@ -1938,61 +2202,7 @@ bool oscquery_mirror_protocol::on_WSMessage(
       switch(json_parser::message_type(*data))
       {
         case message_type::HostInfo: {
-          // TODO oscquery_mirror should actually take a host_info
-          // as argument - or we should provide a factory function.
-          // The ip of the OSC server on the server
-          auto info = json_parser::parse_host_info(*data);
-          {
-            std::lock_guard lock{m_host_info_mutex};
-            m_host_info = std::move(info);
-            if(!m_host_info.osc_ip)
-              m_host_info.osc_ip = m_queryHost;
-            if(!m_host_info.osc_port)
-              m_host_info.osc_port = std::stoi(m_queryPort);
-          }
-          // Its name, to a server that takes it
-          if(m_host_info.extensions["CLIENT_NAME"] && m_device)
-          {
-            rapidjson::StringBuffer buf;
-            rapidjson::Writer<rapidjson::StringBuffer> wr{buf};
-            wr.StartObject();
-            wr.Key("COMMAND");
-            wr.String("CLIENT_NAME");
-            wr.Key("DATA");
-            wr.String(
-                m_clientName.empty() ? m_device->get_name().c_str()
-                                     : m_clientName.c_str());
-            wr.EndObject();
-            ws_send_message(std::string(buf.GetString(), buf.GetSize()));
-          }
-          // The UDP sockets of OSC are IPv4 only: with a server at an IPv6
-          // address, the values go over the WebSocket, both ways (without
-          // START_OSC_STREAMING, the server sends them there)
-          const auto osc_ip = to_ip(*m_host_info.osc_ip);
-          if(m_host_info.osc_transport == host_info::UDP
-             && osc_ip.find(':') == std::string::npos)
-          {
-            // The values of the client leave from the socket that receives
-            // those of the server: one port, declared for both directions
-            const oscpack::IpEndpointName target{
-                osc_ip.c_str(), *m_host_info.osc_port};
-            if(target.address != 0 && target.port > 0 && target.port < 65536)
-            {
-              if(m_host_info.extensions["OSC_STREAMING"])
-              {
-                ws_send_message(json_writer::start_osc_streaming(
-                    m_oscServer->port(), m_oscServer->port()));
-              }
-              m_oscTarget = (uint64_t(1) << 48)
-                            | (uint64_t(target.address & 0xFFFFFFFFul) << 16)
-                            | uint64_t(target.port);
-            }
-          }
-          else
-          {
-            // TODO
-          }
-
+          on_host_info(*data);
           break;
         }
         case message_type::Namespace: {
@@ -2045,6 +2255,7 @@ bool oscquery_mirror_protocol::on_WSMessage(
               if(path.empty() || path[0] != '/')
                 continue;
               listen_value_arrived(path);
+              note_received(path);
               auto node = ossia::net::find_node(m_device->get_root_node(), path);
               if(node)
               {
@@ -2077,6 +2288,8 @@ bool oscquery_mirror_protocol::on_WSMessage(
               m_functionQueue.enqueue(
                   [this, f = std::move(full_path), doc = std::move(data)] {
                 json_parser::parse_path_added(m_device->get_root_node(), f, *doc);
+                note_path_added(f);
+                listen_again(f);
               });
             }
           }

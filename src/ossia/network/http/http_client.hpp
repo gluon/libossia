@@ -212,9 +212,12 @@ private:
 
     auto& res = m_parser.get();
     auto status = res.result_int();
-    // No content: the server has nothing to say about what was asked
+    // No content: the server has nothing to say about what was asked. Who
+    // waits for an answer is told there will be none.
     if(status == 204)
     {
+      if constexpr(requires { m_err.no_content(*this); })
+        m_err.no_content(*this);
       close();
       return;
     }

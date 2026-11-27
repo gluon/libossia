@@ -561,6 +561,9 @@ void client::attempt_check_impl(client* x)
     x->m_oscq_protocol = polled_oscquery_mirror(*x->m_device);
     // Polls the mirror from now on, and reconnects when the server goes away.
     x->m_link->watch(*x->m_device, x->m_wsurl, static_cast<int>(x->m_rate));
+    // The device is a new one after each connection: @feedback is the
+    // object's, and holds across them
+    x->set_feedback(x->m_feedback != 0);
     // The tree was read by the attempt.
     finish_connect(x, static_cast<int>(status.size()), status.data(), false);
   }

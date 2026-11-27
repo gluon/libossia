@@ -10,6 +10,9 @@
 #include <ossia/detail/json.hpp>
 #include <ossia/network/dataspace/dataspace_visitors.hpp>
 #include <ossia/network/domain/domain.hpp>
+#include <ossia/network/oscquery/detail/json_writer.hpp>
+#include <ossia/network/oscquery/oscquery_mirror.hpp>
+#include <ossia/network/value/value_conversion.hpp>
 
 #include "include_catch.hpp"
 
@@ -137,6 +140,53 @@ TEST_CASE("JSON: a MAP parameter keeps the tree valid JSON", "[json-map]")
   CHECK(strict_json(value.body));
   CHECK(strict_json(node.body));
   CHECK(strict_json(tree.body));
+}
+
+// The tree a server gives for a MAP parameter ("TYPE": "", "VALUE": null) is
+// read by a client: the node is there, without a parameter since its type
+// names no value, and the rest of the tree is read. Both ways a mirror reads
+// a tree: at once, and polled, node by node.
+TEST_CASE("JSON: a mirror reads the tree of a MAP parameter", "[json-map-mirror]")
+{
+  api_server s;
+  ossia::net::create_node(s.root(), "/map").create_parameter(ossia::val_type::MAP);
+  add_float(s.root(), "/map/below", 0.25f);
+  add_float(s.root(), "/zz", 0.5f);
+  const auto node = http_get(s.ws, "/map");
+  show("json-map-mirror", "/map", node);
+  REQUIRE(node.body.find("\"TYPE\":\"\"") != std::string::npos);
+
+  const std::string url = "ws://127.0.0.1:" + std::to_string(s.ws);
+  for(bool polled : {false, true})
+  {
+    INFO((polled ? "polled" : "not polled"));
+    auto proto = std::make_unique<ossia::oscquery::oscquery_mirror_protocol>(
+        url, 0, "127.0.0.1");
+    auto* mirror = proto.get();
+    if(polled)
+      mirror->set_polled(true);
+    ossia::net::generic_device dev{std::move(proto), "mirror"};
+    auto read = mirror->update_async(dev.get_root_node());
+    bool done = false;
+    for(int i = 0; i < 600 && !done; i++)
+    {
+      if(polled)
+        mirror->run_commands();
+      done = read.wait_for(5ms) == std::future_status::ready;
+    }
+    REQUIRE(done);
+    auto* map = ossia::net::find_node(dev.get_root_node(), "/map");
+    REQUIRE(map);
+    CHECK(map->get_parameter() == nullptr);
+    auto* below = ossia::net::find_node(dev.get_root_node(), "/map/below");
+    REQUIRE(below);
+    REQUIRE(below->get_parameter());
+    CHECK(ossia::convert<float>(below->get_parameter()->value()) == 0.25f);
+    auto* zz = ossia::net::find_node(dev.get_root_node(), "/zz");
+    REQUIRE(zz);
+    REQUIRE(zz->get_parameter());
+    CHECK(ossia::convert<float>(zz->get_parameter()->value()) == 0.5f);
+  }
 }
 
 // Proposal, line 132: a boolean VALUE is a JSON boolean.
@@ -334,6 +384,48 @@ TEST_CASE("JSON: one EXTENDED_TYPE key for a parameter with a unit", "[extended-
     worst = std::max(worst, keys);
   }
   CHECK(worst == 1);
+}
+
+// An attribute of a container is answered from the container alone: it does
+// not cost the writing of everything the container holds. Measured against
+// the writing of the tree, on the same tree, each the best of five.
+TEST_CASE("HTTP: an attribute of a container does not write what it holds", "[attribute-container]")
+{
+  ossia::net::generic_device dev{"big"};
+  auto& root = dev.get_root_node();
+  ossia::net::set_description(root, "the root");
+  for(int i = 0; i < 20000; i++)
+    add_float(root, "/group" + std::to_string(i / 200) + "/leaf" + std::to_string(i), float(i));
+  using clock = std::chrono::steady_clock;
+  auto best = [](auto&& f) {
+    auto t = clock::duration::max();
+    for(int i = 0; i < 5; i++)
+    {
+      const auto t0 = clock::now();
+      f();
+      t = std::min(t, clock::now() - t0);
+    }
+    return std::chrono::duration<double, std::milli>(t).count();
+  };
+  std::string attribute, with_contents;
+  std::size_t tree_size = 0;
+  const std::vector<std::string> description{"DESCRIPTION"}, contents{"CONTENTS"};
+  const double t_tree = best([&] {
+    tree_size = ossia::oscquery::json_writer::query_namespace(root).GetSize();
+  });
+  const double t_attribute = best([&] {
+    auto buf = ossia::oscquery::json_writer::query_attributes(root, description);
+    attribute.assign(buf.GetString(), buf.GetSize());
+  });
+  best([&] {
+    auto buf = ossia::oscquery::json_writer::query_attributes(root, contents);
+    with_contents.assign(buf.GetString(), buf.GetSize());
+  });
+  std::printf("attribute-container: tree of %zu bytes written in %.3f ms; ?DESCRIPTION of the root in %.3f ms: %s\n",
+              tree_size, t_tree, t_attribute, attribute.c_str());
+  CHECK(attribute == R"({"DESCRIPTION":"the root"})");
+  CHECK(with_contents.size() > tree_size / 2); // ?CONTENTS still gives what it holds
+  CHECK(t_attribute * 20 < t_tree);
 }
 
 // Proposal, lines 102 and 338-346: /path?ATTRIBUTE answers what the tree says

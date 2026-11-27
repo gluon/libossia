@@ -101,7 +101,7 @@ void ZeroconfOscqueryListener::report_announced_names()
         still.insert(*it);
         return;
       }
-      if(auto name = s_directory->announced_name(server->get_ws_port()))
+      if(auto name = s_directory->announced_name(server->get_ws_port(), asked))
       {
         still.emplace(server, *name);
         reports.push_back({dev, asked, *name});

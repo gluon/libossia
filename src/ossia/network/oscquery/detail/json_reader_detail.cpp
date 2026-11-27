@@ -272,7 +272,11 @@ bool json_parser_impl::ReadValue(
   }
   else if(val.IsArray())
   {
-    auto t = node.get_parameter()->get_value_type();
+    // A range needs the type of the parameter it bounds
+    auto param = node.get_parameter();
+    if(!param)
+      return false;
+    auto t = param->get_value_type();
     switch(t)
     {
       case ossia::val_type::VEC2F:
@@ -331,6 +335,9 @@ bool json_parser_impl::ReadValue(
       }
 
       default: {
+        // An empty array bounds nothing
+        if(val.Empty())
+          return false;
         const rapidjson::Value& elt = *val.GetArray().Begin();
         if(elt.IsObject())
         {
@@ -762,8 +769,11 @@ void json_parser_impl::readParameter(net::node_base& node, const rapidjson::Valu
           underlying_type(*ext_type, obj, typetag, value_it, default_value_it));
       ossia::net::set_extended_type(node, ext_type);
     }
-    // We have a type. Now we read the value according to it.
-    if(value_it != obj.MemberEnd())
+    // We have a type. Now we read the value according to it. A type that
+    // names no value ("TYPE": "", what a server gives for a map) makes no
+    // parameter: there is nothing to read a value into.
+    const bool has_parameter = node.get_parameter() != nullptr;
+    if(has_parameter && value_it != obj.MemberEnd())
     {
       bool ok = false;
       auto res = parse_oscquery_value(node, value_it->value, typetag, ok);
@@ -772,7 +782,7 @@ void json_parser_impl::readParameter(net::node_base& node, const rapidjson::Valu
     }
 
     // Same for default value
-    if(default_value_it != obj.MemberEnd())
+    if(has_parameter && default_value_it != obj.MemberEnd())
     {
       bool ok = false;
       auto res = parse_oscquery_value(node, default_value_it->value, typetag, ok);
@@ -883,10 +893,42 @@ void json_parser_impl::reloadObject(net::node_base& node, const rapidjson::Value
 }
 }
 
+bool json_parser::nesting_within(std::string_view text, int limit) noexcept
+{
+  int depth = 0;
+  bool in_string = false;
+  for(std::size_t i = 0; i < text.size(); i++)
+  {
+    const char c = text[i];
+    if(in_string)
+    {
+      if(c == '\\')
+        i++;
+      else if(c == '"')
+        in_string = false;
+    }
+    else if(c == '"')
+      in_string = true;
+    else if(c == '[' || c == '{')
+    {
+      if(++depth > limit)
+        return false;
+    }
+    else if(c == ']' || c == '}')
+      depth--;
+  }
+  return true;
+}
+
 std::shared_ptr<rapidjson::Document> json_parser::parse(const std::string& message)
 {
   auto document = std::make_shared<rapidjson::Document>();
-  document->Parse(message);
+  // The parser and the readers recurse once per level: a text nested deeper
+  // than any tree is not parsed, and reads as a parse error
+  if(nesting_within(message, max_nesting))
+    document->Parse(message);
+  else
+    document->Parse("");
   return document;
 }
 
@@ -911,10 +953,14 @@ ossia::oscquery::message_type json_parser::message_type(const rapidjson::Value& 
       {detail::ignore(), ossia::oscquery::message_type::Ignore}};
   using namespace detail;
 
+  // Only an object says what it is
+  if(!obj.IsObject())
+    return ossia::oscquery::message_type::Value;
+
   auto it = obj.FindMember(detail::command());
-  if(it != obj.MemberEnd())
+  if(it != obj.MemberEnd() && it->value.IsString())
   {
-    auto mt_it = map.find(get_string(it->value)); // TODO string_view
+    auto mt_it = map.find(get_string_view(it->value));
     if(mt_it != map.end())
       return mt_it->second;
   }
@@ -1044,9 +1090,25 @@ bool json_parser::value_differs(
   return !(val == addr.value());
 }
 
+ossia::value
+json_parser::value_for(const net::parameter_base& addr, const rapidjson::Value& obj)
+{
+  auto val = addr.value();
+  val.apply(detail::json_to_value_unchecked{obj});
+  return val;
+}
+
+ossia::value json_parser::read_any_value(const rapidjson::Value& obj)
+{
+  return detail::ReadValue(obj);
+}
+
 void json_parser::parse_parameter_value(
     net::node_base& root, const rapidjson::Value& obj, ossia::net::device_base& dev)
 {
+  // Values come by address in an object: anything else holds none
+  if(!obj.IsObject())
+    return;
   for(auto it = obj.MemberBegin(), end = obj.MemberEnd(); it != end; ++it)
   {
     auto path = get_string_view(it->name);
@@ -1097,6 +1159,9 @@ void json_parser::parse_path_added(
   // TODO potential race condition there,
   // if the node is created in-between the if / else
   auto opt_str = splitParentChild(full_path);
+  // Not an address
+  if(!opt_str)
+    return;
   auto& s = *opt_str;
 
   if(auto parent = ossia::net::find_node(root, s.first))
@@ -1130,7 +1195,7 @@ void json_parser::parse_path_removed(
     net::node_base& root, const rapidjson::Value& obj, bool zombie_on_remove)
 {
   auto dat_it = obj.FindMember(detail::data());
-  if(dat_it != obj.MemberEnd())
+  if(dat_it != obj.MemberEnd() && dat_it->value.IsString())
   {
     auto path = get_string_view(dat_it->value);
     if(auto node = ossia::net::find_node(root, path))
@@ -1202,8 +1267,10 @@ void json_parser::parse_attributes_changed(
   if(dat_it != obj.MemberEnd())
   {
     const rapidjson::Value& dat = dat_it->value;
+    if(!dat.IsObject())
+      return;
     auto path_it = dat.FindMember(detail::attribute_full_path());
-    if(path_it != dat.MemberEnd())
+    if(path_it != dat.MemberEnd() && path_it->value.IsString())
     {
       auto path = get_string_view(path_it->value);
       auto node = ossia::net::find_node(root, path);

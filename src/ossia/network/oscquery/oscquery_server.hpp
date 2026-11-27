@@ -5,6 +5,7 @@
 #include <ossia/network/base/listening.hpp>
 #include <ossia/network/base/protocol.hpp>
 #include <ossia/network/generic/generic_device.hpp>
+#include <ossia/network/oscquery/detail/sent_values.hpp>
 #include <ossia/network/sockets/websocket_reply.hpp>
 #include <ossia/network/zeroconf/zeroconf.hpp>
 
@@ -59,6 +60,8 @@ public:
   bool push_raw(const ossia::net::full_parameter_data& parameter_base) override;
   bool push_bundle(const std::vector<const ossia::net::parameter_base*>&) override;
   bool push_raw_bundle(const std::vector<ossia::net::full_parameter_data>&) override;
+  bool push_bundle(std::span<ossia::bundle_element>) override;
+  bool push_bundle_bounded(std::span<ossia::bundle_element>) override;
   bool echo_incoming_message(
       const ossia::net::message_origin_identifier&, const ossia::net::parameter_base&,
       const ossia::value& v) override;
@@ -125,6 +128,12 @@ private:
   // After the write: its answer, when it left the address with another value
   // than sent. The answer opens no window.
   void answer_crossing(std::string_view address, uintptr_t origin, const ossia::value& sent);
+
+  // A bundle to a client: over UDP when it streams and nothing in it is
+  // critical, over its WebSocket otherwise
+  void write_to(oscquery_client& client, std::string_view data, bool critical);
+  template <typename Elements, typename AddressOf, typename Send>
+  bool write_to_listeners(Elements& elements, AddressOf address_of, Send send);
 
   // List of connected clients
   oscquery_client* find_client(const connection_handler& hdl);
@@ -200,15 +209,8 @@ private:
   // and avoid tree to be modified on another thread
   ossia::spsc_queue<std::function<void()>> m_functionQueue;
 
-  struct sent_value
-  {
-    std::chrono::steady_clock::time_point time;
-    ossia::value value;
-    uintptr_t skipped{};
-  };
-  // By address, the last value the server sent on its own
-  std::mutex m_sentMutex;
-  std::unordered_map<std::string, sent_value> m_sent;
+  // By address, the last value the server sent each client on its own
+  ossia::oscquery::detail::sent_values m_sent;
   std::atomic<int64_t> m_crossingWindow{default_crossing_window.count()};
 
   struct sender_stats

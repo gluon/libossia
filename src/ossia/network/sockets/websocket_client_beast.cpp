@@ -63,9 +63,15 @@ void websocket_client_beast::connect(const std::string& uri)
       boost::beast::websocket::stream<boost::beast::tcp_stream>>(
       boost::asio::make_strand(m_context));
 
-  m_ws->set_option(
-      boost::beast::websocket::stream_base::timeout::suggested(
-          boost::beast::role_type::client));
+  // The suggested timeouts of a client have no idle timeout and no ping: a
+  // server gone without closing would never be seen
+  {
+    boost::beast::websocket::stream_base::timeout timeout{};
+    timeout.handshake_timeout = std::chrono::seconds(30);
+    timeout.idle_timeout = m_idle_timeout;
+    timeout.keep_alive_pings = true;
+    m_ws->set_option(timeout);
+  }
 
   m_ws->set_option(
       boost::beast::websocket::stream_base::decorator(
@@ -149,7 +155,20 @@ void websocket_client_beast::enqueue_write(bool text, std::string data)
       [this, text, data = std::move(data)]() mutable {
     if(!m_ws)
       return;
+    // A server that does not read: no more is kept for it
+    if(m_queued_bytes + data.size() > m_write_queue_limit.load())
+    {
+      ossia::logger().error(
+          "WS send error: {} bytes wait to be written, the connection is closed",
+          m_queued_bytes);
+      boost::beast::error_code ec;
+      boost::beast::get_lowest_layer(*m_ws).socket().shutdown(
+          boost::asio::ip::tcp::socket::shutdown_both, ec);
+      boost::beast::get_lowest_layer(*m_ws).socket().close(ec);
+      return;
+    }
     const bool idle = m_write_queue.empty();
+    m_queued_bytes += data.size();
     m_write_queue.emplace_back(text, std::move(data));
     if(idle)
       do_write();
@@ -172,9 +191,11 @@ void websocket_client_beast::on_write(boost::beast::error_code ec, std::size_t)
   {
     ossia::logger().error("WS send error: {}", ec.message());
     m_write_queue.clear();
+    m_queued_bytes = 0;
     return;
   }
 
+  m_queued_bytes -= m_write_queue.front().second.size();
   m_write_queue.pop_front();
   if(!m_write_queue.empty())
     do_write();
@@ -258,6 +279,7 @@ void websocket_client_beast::on_handshake(boost::beast::error_code ec)
   {
     m_connected = false;
     on_fail();
+    finish();
     return;
   }
 
@@ -266,6 +288,20 @@ void websocket_client_beast::on_handshake(boost::beast::error_code ec)
 
   // Start reading
   do_read();
+}
+
+// The connection is over. The stream keeps the timer of its idle timeout
+// until it is closed: left there, it would keep a context of its own running,
+// and whoever waits for connect_and_run() to return waiting.
+void websocket_client_beast::finish()
+{
+  if(m_ws)
+  {
+    boost::beast::error_code ec;
+    boost::beast::get_lowest_layer(*m_ws).socket().close(ec);
+  }
+  if(m_owned_context)
+    m_owned_context->stop();
 }
 
 void websocket_client_beast::do_read()
@@ -284,6 +320,7 @@ void websocket_client_beast::on_read(boost::beast::error_code ec, std::size_t)
   {
     m_open = false;
     on_close();
+    finish();
     return;
   }
 

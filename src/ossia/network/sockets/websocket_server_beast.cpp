@@ -62,10 +62,28 @@ void beast_ws_connection::enqueue_write(bool text, std::string data)
   // with the in-flight async_read. Marshal every send onto the connection
   // strand and serialize them through a queue so that only one async_write
   // is ever in flight, and the payload (copied here) outlives the operation.
-  boost::asio::dispatch(
+  // Posted, never run in place: a send made from a handler of this strand
+  // would otherwise be queued before one another thread asked for earlier
+  // and that waits for the handler to end, and the client would get the two
+  // in the wrong order.
+  boost::asio::post(
       m_ws.get_executor(),
       [self = shared_from_this(), text, data = std::move(data)]() mutable {
+    // A client that does not read: no more is kept for it. Closing its
+    // socket ends the read under way, which removes the connection.
+    if(self->m_queued_bytes + data.size() > self->m_life->write_queue_limit.load())
+    {
+      ossia::logger().error(
+          "WS send error: {} bytes wait to be written, the connection is closed",
+          self->m_queued_bytes);
+      boost::beast::error_code ec;
+      auto& tcp = boost::beast::get_lowest_layer(self->m_ws);
+      tcp.socket().shutdown(boost::asio::ip::tcp::socket::shutdown_both, ec);
+      tcp.socket().close(ec);
+      return;
+    }
     const bool idle = self->m_write_queue.empty();
+    self->m_queued_bytes += data.size();
     self->m_write_queue.emplace_back(text, std::move(data));
     if(idle)
       self->do_write();
@@ -92,9 +110,28 @@ void beast_ws_connection::on_write(boost::beast::error_code ec, std::size_t)
     return;
   }
 
+  m_queued_bytes -= m_write_queue.front().second.size();
   m_write_queue.pop_front();
   if(!m_write_queue.empty())
+  {
     do_write();
+    return;
+  }
+  auto written = std::move(m_when_written);
+  m_when_written.clear();
+  for(auto& f : written)
+    f();
+}
+
+void beast_ws_connection::after_pending_writes(std::function<void()> f)
+{
+  boost::asio::post(
+      m_ws.get_executor(), [self = shared_from_this(), f = std::move(f)]() mutable {
+    if(self->m_write_queue.empty())
+      f();
+    else
+      self->m_when_written.push_back(std::move(f));
+  });
 }
 
 void beast_ws_connection::close()
@@ -143,87 +180,100 @@ void beast_ws_connection::on_read_http(boost::beast::error_code ec, std::size_t)
 
   // Plain HTTP request — handle it like websocketpp did:
   // treat as a TEXT message with the URI as payload, send back the reply.
-  std::unique_lock lock{m_life->mutex};
-  auto* server = m_life->server;
-  if(server && server->m_on_message)
+  // The answer is made under the lock of the server and written after it,
+  // without holding the thread of the context: a client slow to read a large
+  // tree keeps neither the other clients nor stop() waiting.
+  namespace http = boost::beast::http;
+  bool answered = false;
   {
-    namespace http = boost::beast::http;
-    // An error keeps its own status: an address that does not exist is not a
-    // failure of the server
-    auto write_status = [this](http::status status) {
-      http::response<http::string_body> res{status, m_http_req.version()};
-      res.set(http::field::server, "ossia");
-      res.set(http::field::access_control_allow_origin, "*");
-      res.set(http::field::connection, "close");
-      res.prepare_payload();
-
-      boost::beast::error_code write_ec;
-      http::write(boost::beast::get_lowest_layer(m_ws), res, write_ec);
-    };
-    try
+    std::unique_lock lock{m_life->mutex};
+    auto* server = m_life->server;
+    if(server && server->m_on_message)
     {
-      auto resource = std::string(m_http_req.target());
-      auto reply = server->m_on_message(
-          shared_from_this(), ws_opcode::text, resource);
-
-      if(reply.type == server_reply::data_type::no_content)
+      answered = true;
+      // An error keeps its own status: an address that does not exist is not a
+      // failure of the server
+      auto status = [this](http::status code) {
+        m_http_res = http::response<http::string_body>{code, m_http_req.version()};
+        m_http_res.set(http::field::server, "ossia");
+        m_http_res.set(http::field::access_control_allow_origin, "*");
+        m_http_res.set(http::field::connection, "close");
+      };
+      try
       {
-        // Nothing to say, as for an attribute the server does not know
-        write_status(http::status::no_content);
-      }
-      else
-      {
-        http::response<http::string_body> res{http::status::ok, m_http_req.version()};
-        res.set(http::field::server, "ossia");
-        res.set(http::field::access_control_allow_origin, "*");
-        res.set(http::field::connection, "close");
+        auto resource = std::string(m_http_req.target());
+        auto reply = server->m_on_message(shared_from_this(), ws_opcode::text, resource);
 
-        switch(reply.type)
+        if(reply.type == server_reply::data_type::no_content)
         {
-          case server_reply::data_type::json:
-            res.set(http::field::content_type, "application/json; charset=utf-8");
-            break;
-          case server_reply::data_type::html:
-            res.set(http::field::content_type, "text/html; charset=utf-8");
-            break;
-          default:
-            break;
+          // Nothing to say, as for an attribute the server does not know
+          status(http::status::no_content);
         }
-
-        res.body() = std::move(reply.data);
-        res.prepare_payload();
-
-        boost::beast::error_code write_ec;
-        http::write(boost::beast::get_lowest_layer(m_ws), res, write_ec);
+        else
+        {
+          status(http::status::ok);
+          switch(reply.type)
+          {
+            case server_reply::data_type::json:
+              m_http_res.set(http::field::content_type, "application/json; charset=utf-8");
+              break;
+            case server_reply::data_type::html:
+              m_http_res.set(http::field::content_type, "text/html; charset=utf-8");
+              break;
+            default:
+              break;
+          }
+          m_http_res.body() = std::move(reply.data);
+        }
       }
-    }
-    catch(const ossia::node_not_found_error&)
-    {
-      write_status(http::status::not_found);
-    }
-    catch(const ossia::bad_request_error& e)
-    {
-      ossia::logger().error(
-          "Error in request: {} ==> {}", std::string(m_http_req.target()), e.what());
-      write_status(http::status::bad_request);
-    }
-    catch(const std::exception& e)
-    {
-      ossia::logger().error("Error in request: {}", e.what());
-      write_status(http::status::internal_server_error);
-    }
-    catch(...)
-    {
-      ossia::logger().error("Error in request");
-      write_status(http::status::internal_server_error);
+      catch(const ossia::node_not_found_error&)
+      {
+        status(http::status::not_found);
+      }
+      catch(const ossia::bad_request_error& e)
+      {
+        ossia::logger().error(
+            "Error in request: {} ==> {}", std::string(m_http_req.target()), e.what());
+        status(http::status::bad_request);
+      }
+      catch(const std::exception& e)
+      {
+        ossia::logger().error("Error in request: {}", e.what());
+        status(http::status::internal_server_error);
+      }
+      catch(...)
+      {
+        ossia::logger().error("Error in request");
+        status(http::status::internal_server_error);
+      }
     }
   }
-  lock.unlock();
+
+  if(answered)
+  {
+    write_http();
+    return;
+  }
 
   // HTTP connection: close after response (no keep-alive for OSCQuery)
   boost::beast::error_code close_ec;
   boost::beast::get_lowest_layer(m_ws).socket().shutdown(
       boost::asio::ip::tcp::socket::shutdown_send, close_ec);
+}
+
+void beast_ws_connection::write_http()
+{
+  m_http_res.prepare_payload();
+  // A client that stops reading does not keep the answer for ever
+  boost::beast::get_lowest_layer(m_ws).expires_after(websocket_server_beast::http_timeout);
+  boost::beast::http::async_write(
+      boost::beast::get_lowest_layer(m_ws), m_http_res,
+      [self = shared_from_this()](boost::beast::error_code, std::size_t) {
+    // HTTP connection: close after response (no keep-alive for OSCQuery)
+    boost::beast::error_code close_ec;
+    boost::beast::get_lowest_layer(self->m_ws).socket().shutdown(
+        boost::asio::ip::tcp::socket::shutdown_send, close_ec);
+  });
 }
 
 void beast_ws_connection::do_accept_ws()
@@ -339,6 +389,19 @@ websocket_server_beast::~websocket_server_beast()
 void websocket_server_beast::listen(uint16_t port)
 {
   boost::beast::error_code ec;
+  // A port that cannot be opened, bound or listened on throws, as for
+  // listen(address, port), rather than leave a server that listens nowhere
+  // and says nothing: its device would be announced at the port of whoever
+  // holds it.
+  const auto check = [&](const char* what) {
+    if(!ec)
+      return;
+    const auto error = ec;
+    boost::beast::error_code ignored;
+    m_acceptor.close(ignored);
+    throw boost::system::system_error{
+        error, std::string("WebSocket server: ") + what + " port " + std::to_string(port)};
+  };
 
   // IPv4 only, unless dual stack was asked for: the OSC side of OSCQuery is
   // IPv4 (oscpack), and a server sends a client its values at the address it
@@ -350,17 +413,13 @@ void websocket_server_beast::listen(uint16_t port)
   {
     const boost::asio::ip::tcp::endpoint v4{boost::asio::ip::tcp::v4(), port};
     m_acceptor.open(v4.protocol(), ec);
-    if(ec)
-      return;
+    check("open");
     m_acceptor.set_option(boost::asio::socket_base::reuse_address(true), ec);
-    if(ec)
-      return;
+    check("set up");
     m_acceptor.bind(v4, ec);
-    if(ec)
-      return;
+    check("bind");
     m_acceptor.listen(boost::asio::socket_base::max_listen_connections, ec);
-    if(ec)
-      return;
+    check("listen on");
     do_accept();
     return;
   }
@@ -369,12 +428,10 @@ void websocket_server_beast::listen(uint16_t port)
   boost::asio::ip::tcp::endpoint endpoint{boost::asio::ip::tcp::v6(), port};
 
   m_acceptor.open(endpoint.protocol(), ec);
-  if(ec)
-    return;
+  check("open");
 
   m_acceptor.set_option(boost::asio::socket_base::reuse_address(true), ec);
-  if(ec)
-    return;
+  check("set up");
 
   // Allow both IPv4 and IPv6 connections on this socket
   m_acceptor.set_option(boost::asio::ip::v6_only(false), ec);
@@ -387,17 +444,14 @@ void websocket_server_beast::listen(uint16_t port)
     m_acceptor.close(ec);
     endpoint = boost::asio::ip::tcp::endpoint{boost::asio::ip::tcp::v4(), port};
     m_acceptor.open(endpoint.protocol(), ec);
-    if(ec)
-      return;
+    check("open");
     m_acceptor.set_option(boost::asio::socket_base::reuse_address(true), ec);
     m_acceptor.bind(endpoint, ec);
-    if(ec)
-      return;
+    check("bind");
   }
 
   m_acceptor.listen(boost::asio::socket_base::max_listen_connections, ec);
-  if(ec)
-    return;
+  check("listen on");
 
   do_accept();
 }
@@ -559,6 +613,15 @@ void websocket_server_beast::send_binary_message(
     conn->send_binary(message);
 }
 
+void websocket_server_beast::after_pending_writes(
+    ws_connection_handle hdl, std::function<void()> f)
+{
+  if(auto conn = find_connection(hdl))
+    conn->after_pending_writes(std::move(f));
+  else
+    f();
+}
+
 void websocket_server_beast::do_accept()
 {
   m_acceptor.async_accept(
@@ -645,12 +708,14 @@ void websocket_server_beast::remove_connection(std::shared_ptr<beast_ws_connecti
 {
   ws_connection_handle hdl = conn;
 
+  // Once: a connection that fails is reported by its read and by its write
+  bool removed = false;
   {
     std::lock_guard lock{m_connections_mutex};
-    m_connections.erase(conn);
+    removed = m_connections.erase(conn) > 0;
   }
 
-  if(m_on_close)
+  if(removed && m_on_close)
     m_on_close(hdl);
 }
 

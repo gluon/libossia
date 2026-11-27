@@ -235,6 +235,7 @@ public:
 
 private:
   friend struct http_answer;
+  friend struct http_host_info_answer;
   friend struct http_path_answer;
   friend struct http_path_error;
   friend struct http_namespace_error;
@@ -267,6 +268,11 @@ private:
   std::shared_ptr<http_queues> m_queues;
   void queue_value_request(std::string target);
   void pump_value_queue();
+  // HOST_INFO has its own answer: nothing in it is required, so nothing in it
+  // tells it from another message
+  void queue_host_info_request();
+  void on_host_info_answer(const std::string& message);
+  void on_host_info(const rapidjson::Value& data);
 
   // A read of the value at an address, in the queue of the values: its answer
   // (the value alone) goes to that address, whatever came before it; who waits
@@ -321,6 +327,15 @@ private:
   // if one is under way, asked before this, that one is asked once more.
   void queue_tree_reading(std::string path, bool name_space);
   void pump_tree_queue();
+  // PATH_ADDED gives an address and nothing else. A server of this library
+  // then describes the node (ATTRIBUTES_CHANGED) and what is under it
+  // (PATH_ADDED); another one says no more, as the proposal has it. A node
+  // still empty added_settle_delay after it was added is asked for.
+  static constexpr std::chrono::milliseconds added_settle_delay{200};
+  void note_path_added(std::string path);
+  void listen_again(const std::string& path);
+  void arm_added_timer();
+  void check_added_paths();
 
   void ws_send_message(const std::string& str);
   void ws_send_binary_message(const std::string& str);
@@ -345,6 +360,11 @@ private:
   std::shared_ptr<crossing_state> m_crossing;
   void record_sent(const std::string& address, const ossia::value& v);
   void check_crossing(std::string_view address);
+  void arm_reread(const std::string& address, std::chrono::steady_clock::time_point now);
+  // A value of address comes from the server, before it is applied; and
+  // whether one came since t
+  void note_received(std::string_view address);
+  bool received_since(const std::string& address, std::chrono::steady_clock::time_point t);
 
   // The one UDP socket of OSC: it receives, and sends to m_oscTarget
   std::unique_ptr<osc::receiver> m_oscServer;

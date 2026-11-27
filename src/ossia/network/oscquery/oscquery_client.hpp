@@ -1,5 +1,6 @@
 #pragma once
 #include <atomic>
+#include <memory>
 #include <string_view>
 
 #include <ossia/detail/mutex.hpp>
@@ -53,6 +54,12 @@ public:
       : connection{std::move(h)}
   {
   }
+
+  // Set once the values sent to it before its stream opened have left on the
+  // WebSocket: a value sent over UDP at once would arrive before them
+  std::shared_ptr<std::atomic_bool> osc_ready = std::make_shared<std::atomic_bool>(false);
+  //! Whether its values go over UDP
+  bool streams() const { return sender && osc_ready->load(); }
 
   //! A client gets only the addresses it sent LISTEN for
   bool listens_to(std::string_view path)

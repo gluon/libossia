@@ -29,10 +29,17 @@ namespace detail
 // once): the closing holds this, and does nothing once the socket is gone.
 // The mutex keeps the destruction and a closing running on another thread
 // apart; recursive, since a slot of on_close may destroy the socket.
+//
+// A datagram is handed to its callback under the same mutex, and only while
+// the socket is alive and receiving: the destruction of the socket, and
+// stop_receiving(), wait for a datagram being handled on another thread, and
+// none is handled after them. The callback of a datagram belongs to the owner
+// of the socket, which goes with it.
 struct udp_socket_life
 {
   std::recursive_mutex mutex;
   bool alive{true};
+  bool receiving{true};
 };
 
 inline void end_udp_socket_life(const std::shared_ptr<udp_socket_life>& life)
@@ -67,8 +74,22 @@ public:
   ~udp_receive_socket() { detail::end_udp_socket_life(m_life); }
 
   void assign(int sock) { m_socket.assign(m_endpoint.protocol(), sock); }
+
+  //! No datagram is handed to a callback from now on; waits for one being
+  //! handled on another thread. Not to be called with a lock that callback
+  //! takes. open() receives again.
+  void stop_receiving()
+  {
+    std::lock_guard lock{m_life->mutex};
+    m_life->receiving = false;
+  }
+
   void open()
   {
+    {
+      std::lock_guard lock{m_life->mutex};
+      m_life->receiving = true;
+    }
     m_socket.open(m_endpoint.protocol());
     if(m_endpoint.address().is_v6())
     {
@@ -118,8 +139,12 @@ public:
   {
     m_socket.async_receive_from(
         boost::asio::mutable_buffer(&m_data[0], std::size(m_data)), m_endpoint,
-        [this, f](auto ec, std::size_t sz) {
+        [this, f, life = m_life](auto ec, std::size_t sz) {
       if(ec == boost::asio::error::operation_aborted)
+        return;
+      // Nothing of a socket that is gone or stopped is touched
+      std::lock_guard lock{life->mutex};
+      if(!life->alive || !life->receiving)
         return;
 
       if(!ec && sz > 0)
@@ -149,8 +174,12 @@ public:
   {
     m_socket.async_receive_from(
         boost::asio::mutable_buffer(&m_data[0], std::size(m_data)), m_sender,
-        [this, f](auto ec, std::size_t sz) {
+        [this, f, life = m_life](auto ec, std::size_t sz) {
       if(ec == boost::asio::error::operation_aborted)
+        return;
+      // Nothing of a socket that is gone or stopped is touched
+      std::lock_guard lock{life->mutex};
+      if(!life->alive || !life->receiving)
         return;
 
       if(!ec && sz > 0)

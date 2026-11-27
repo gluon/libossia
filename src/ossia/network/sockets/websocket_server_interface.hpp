@@ -73,6 +73,11 @@ public:
   send_message(ws_connection_handle hdl, const rapidjson::StringBuffer& message) = 0;
   virtual void
   send_binary_message(ws_connection_handle hdl, std::string_view message) = 0;
+
+  /// Calls f once every message given so far for that connection has been
+  /// written to it; at once when none waits. f takes no lock and may be
+  /// called from the thread of the server.
+  virtual void after_pending_writes(ws_connection_handle hdl, std::function<void()> f);
 };
 
 }

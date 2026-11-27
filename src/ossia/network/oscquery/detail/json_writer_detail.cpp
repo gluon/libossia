@@ -4,6 +4,7 @@
 
 #include "json_writer.hpp"
 
+#include <ossia/detail/algorithms.hpp>
 #include <ossia/detail/for_each.hpp>
 #include <ossia/detail/string_view.hpp>
 #include <ossia/network/base/device.hpp>
@@ -271,6 +272,9 @@ struct node_attribute_writer
 
   void operator()(const type_tag<ossia::net::value_attribute>&)
   {
+    // The value of a parameter that can only be written is not read
+    if(p.get_access() == ossia::access_mode::SET)
+      return;
     if(auto res = p.value(); res.valid())
     {
       writer.writeKey(metadata<ossia::net::value_attribute>::key());
@@ -657,11 +661,23 @@ bool json_writer::known_attribute(std::string_view method)
 json_writer::string_t json_writer::query_attributes_impl(
     const net::node_base& node, const std::vector<std::string_view>& methods)
 {
+  // The node alone, unless what is under it is asked for: an attribute of a
+  // container does not cost the writing of everything it holds
+  const bool contents = ossia::contains(methods, detail::contents());
   string_t tree;
   {
     writer_t wr(tree);
     detail::json_writer_impl p{wr};
-    p.writeNode(node);
+    if(contents)
+    {
+      p.writeNode(node);
+    }
+    else
+    {
+      wr.StartObject();
+      p.writeNodeAttributes(node);
+      wr.EndObject();
+    }
   }
 
   rapidjson::Document doc;

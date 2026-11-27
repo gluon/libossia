@@ -1,4 +1,6 @@
 #pragma once
+#include <ossia/network/base/message_origin_identifier.hpp>
+#include <ossia/network/osc/detail/osc_receive.hpp>
 #include <ossia/network/oscquery/detail/json_parser.hpp>
 #include <ossia/network/oscquery/detail/json_writer.hpp>
 #include <ossia/network/oscquery/detail/outbound_visitor.hpp>
@@ -9,6 +11,42 @@
 #include <mutex>
 namespace ossia::oscquery
 {
+
+//! A value a client writes as JSON, {"/address": value}: applied as its OSC
+//! messages are, with the client it comes from. A read-only parameter is not
+//! written.
+struct json_client_value_applier
+{
+  ossia::net::message_origin_identifier id;
+  std::string_view address;
+  const rapidjson::Value& value;
+
+  void on_listened_value(
+      ossia::net::parameter_base& param, ossia::net::device_base& dev,
+      ossia::net::network_logger&)
+  {
+    on_value(param, dev);
+  }
+
+  void on_value(ossia::net::parameter_base& param, ossia::net::device_base& dev)
+  {
+    if(param.get_access() != ossia::access_mode::GET)
+      dev.apply_incoming_message(id, param, json_parser::value_for(param, value));
+  }
+
+  void on_value_quiet(ossia::net::parameter_base& param, ossia::net::device_base& dev)
+  {
+    if(param.get_access() != ossia::access_mode::GET)
+      dev.apply_incoming_message_quiet(id, param, json_parser::value_for(param, value));
+  }
+
+  void on_unhandled(ossia::net::device_base& dev)
+  {
+    dev.on_unhandled_message(std::string(address), json_parser::read_any_value(value));
+  }
+
+  void log(ossia::net::network_logger&) { }
+};
 
 /**
  * @brief OSCQuery JSON query-answering logic.
@@ -22,19 +60,16 @@ struct json_query_answerer
       Protocol& proto, const typename Protocol::connection_handler& hdl,
       const rapidjson::Document& doc)
   {
-    auto& dev = proto.get_device();
-    auto& root = proto.get_device().get_root_node();
-
     // [ { "/addr/val" : 123 } ] or { "/addr/val": 123 }
     if(doc.IsArray())
     {
       const auto& arr = doc.GetArray();
       for(const auto& e : arr)
       {
-        json_parser::parse_parameter_value(root, e, dev);
+        write_values(proto, hdl, e);
       }
     }
-    else
+    else if(doc.IsObject())
     {
       switch(json_parser::message_type(doc))
       {
@@ -48,11 +83,43 @@ struct json_query_answerer
           handle_ignore(proto, hdl, doc);
           break;
         default:
-          json_parser::parse_parameter_value(root, doc, dev);
+          write_values(proto, hdl, doc);
           break;
       }
     }
     return rapidjson::StringBuffer{};
+  }
+
+  // The values of an object, by address: each goes the way of an OSC message
+  // of that client. It is not sent back to it, it reaches the other clients
+  // when the device echoes, and a value of the server it crossed is answered.
+  template <typename Protocol>
+  static void write_values(
+      Protocol& proto, const typename Protocol::connection_handler& hdl,
+      const rapidjson::Value& obj)
+  {
+    if(!obj.IsObject())
+      return;
+    const auto origin = (uintptr_t)hdl.lock().get();
+    const ossia::net::message_origin_identifier id{proto, origin};
+    for(auto it = obj.MemberBegin(), end = obj.MemberEnd(); it != end; ++it)
+    {
+      const auto address = get_string_view(it->name);
+      if(address.empty() || address[0] != '/')
+      {
+        proto.get_device().on_unhandled_message(
+            std::string(address), json_parser::read_any_value(it->value));
+        continue;
+      }
+      auto sent = origin ? proto.sent_within_window(address, origin) : std::nullopt;
+      ossia::net::on_input_message<true>(
+          address, json_client_value_applier{id, address, it->value}, proto.m_listening,
+          proto.get_device(), proto.m_logger);
+      if(!sent && origin)
+        sent = proto.sent_within_window(address, origin);
+      if(sent)
+        proto.answer_crossing(address, origin, *sent);
+    }
   }
 
   template <typename Protocol>
@@ -76,12 +143,17 @@ struct json_query_answerer
 
     int remote_server = remote_server_port_it->value.GetInt();
     int remote_sender = 0;
+    // Not a UDP port: 66770 is not 1234
+    if(remote_server < 1 || remote_server > 65535)
+      return {};
 
     if(remote_sender_port_it != obj.MemberEnd())
     {
       if(remote_sender_port_it->value.IsInt())
       {
         remote_sender = remote_sender_port_it->value.GetInt();
+        if(remote_sender < 1 || remote_sender > 65535)
+          remote_sender = 0;
       }
     }
 
@@ -115,6 +187,11 @@ struct json_query_answerer
     {
       // Then we set-up the sender
       (*it)->open_osc_sender(proto, port);
+      // The values it was sent so far wait on its WebSocket: UDP starts once
+      // they have left, so that it gets them in the order they were sent
+      (*it)->osc_ready->store(false);
+      proto.m_websocketServer->after_pending_writes(
+          hdl, [ready = (*it)->osc_ready] { ready->store(true); });
       if(remotePort != 0)
       {
         (*it)->remote_sender_port = remotePort;

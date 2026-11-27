@@ -14,6 +14,7 @@
 #include <ossia/network/generic/generic_node.hpp>
 #include <ossia/network/generic/generic_parameter.hpp>
 #include <ossia/network/osc/detail/osc.hpp>
+#include <ossia/network/osc/detail/osc_1_1_extended_policy.hpp>
 #include <ossia/network/osc/detail/osc_receive.hpp>
 #include <ossia/network/osc/detail/receiver.hpp>
 #include <ossia/network/osc/detail/sender.hpp>
@@ -23,6 +24,7 @@
 #include <ossia/network/oscquery/detail/osc_writer.hpp>
 #include <ossia/network/oscquery/detail/outbound_visitor.hpp>
 #include <ossia/network/oscquery/detail/query_parser.hpp>
+#include <ossia/network/oscquery/detail/server_bundles.hpp>
 #include <ossia/network/sockets/websocket_server_beast.hpp>
 
 #include <boost/asio/ip/address.hpp>
@@ -143,6 +145,10 @@ bool oscquery_server_protocol::push_impl(const T& addr, const ossia::value& v)
   auto val = bound_value(addr, v);
   if(val.valid())
   {
+    // The value of a parameter that can only be written is read by no
+    // client: it is not in the tree, and it is not sent to those that listen
+    if(addr.get_access() == ossia::access_mode::SET)
+      return false;
     const std::string_view address = ossia::net::osc_address(addr);
     record_sent(std::string{address}, val);
     // Push to the clients that listen to it
@@ -155,7 +161,7 @@ bool oscquery_server_protocol::push_impl(const T& addr, const ossia::value& v)
         auto& client = *client_p;
         if(!client.listens_to(address))
           continue;
-        if(client.sender)
+        if(client.streams())
         {
           if(m_logger.outbound_logger)
           {
@@ -202,7 +208,18 @@ bool oscquery_server_protocol::push_impl(const T& addr, const ossia::value& v)
 bool oscquery_server_protocol::push(
     const net::parameter_base& addr, const ossia::value& v)
 {
-  return push_impl(addr, v);
+  const bool sent = push_impl(addr, v);
+  // The host sets its value, then sends it here. A write of a client applied
+  // between the two is the value the parameter holds, and it found nothing
+  // sent to cross: the clients would keep the host's value, the device the
+  // client's. The value held follows the one that was pushed.
+  if(sent)
+  {
+    const auto held = bound_value(addr, addr.value());
+    if(held.valid() && held != bound_value(addr, v))
+      push_impl(addr, held);
+  }
+  return sent;
 }
 
 bool oscquery_server_protocol::push_raw(const net::full_parameter_data& addr)
@@ -210,67 +227,105 @@ bool oscquery_server_protocol::push_raw(const net::full_parameter_data& addr)
   return push_impl(addr, addr.value());
 }
 
+void oscquery_server_protocol::write_to(
+    oscquery_client& client, std::string_view data, bool critical)
+{
+  if(!critical && client.streams())
+    client.sender->socket().Send(data.data(), data.size());
+  else
+    m_websocketServer->send_binary_message(client.connection, data);
+}
+
+// A bundle holds several addresses, and each client gets those it listens to
+template <typename Elements, typename AddressOf, typename Send>
+bool oscquery_server_protocol::write_to_listeners(
+    Elements& elements, AddressOf address_of, Send send)
+{
+  lock_t lock(m_clientsMutex);
+  return detail::write_to_listeners(
+      m_clients, elements, address_of, send,
+      [this](oscquery_client& client, std::string_view data, bool critical) {
+    write_to(client, data, critical);
+      });
+}
+
 bool oscquery_server_protocol::push_bundle(
     const std::vector<const ossia::net::parameter_base*>& addresses)
 {
-  // TODO
-  /*
-  json_bundle_builder b;
-  for(auto a : addresses)
-  {
-    const ossia::net::parameter_base& addr = *a;
-    ossia::value val = net::filter_value(addr);
-    if (val.valid())
-    {
-      b.add_message(addr, val);
-    }
-  }
+  using OscVersion = ossia::net::osc_extended_policy;
+  using element = const ossia::net::parameter_base* const;
 
-  const auto str = b.finish();
-
-  {
-    lock_t lock(m_clientsMutex);
-    for (auto& client : m_clients)
-    {
-      m_websocketServer->send_message(client.connection, str);
-    }
-  }
-  */
-  return true;
+  for(auto* p : addresses)
+    if(!detail::write_only(p))
+      record_sent(ossia::net::osc_address(*p), p->value());
+  return write_to_listeners(
+      addresses, [](auto* p) -> std::string_view { return ossia::net::osc_address(*p); },
+      [](const auto& list, auto write) {
+    return detail::write_parameters_bundles(
+        std::span<element>(list), ossia::net::bundle_client_policy<OscVersion>{}, write);
+      });
 }
 
 bool oscquery_server_protocol::push_raw_bundle(
     const std::vector<ossia::net::full_parameter_data>& addresses)
 {
-  // TODO
-  /*
-  json_bundle_builder b;
-  for(const auto& addr : addresses)
-  {
-    ossia::value val = net::filter_value(addr);
-    if (val.valid())
-    {
-      b.add_message(addr, val);
-    }
-  }
+  using OscVersion = ossia::net::osc_extended_policy;
+  using element = const ossia::net::full_parameter_data;
 
-  const auto str = b.finish();
+  for(auto& p : addresses)
+    if(!detail::write_only(p))
+      record_sent(ossia::net::osc_address(p), p.value());
+  return write_to_listeners(
+      addresses, [](auto& p) -> std::string_view { return ossia::net::osc_address(p); },
+      [](const auto& list, auto write) {
+    return detail::write_parameters_bundles(
+        std::span<element>(list), ossia::net::bundle_client_policy<OscVersion>{}, write);
+      });
+}
 
-  {
-    lock_t lock(m_clientsMutex);
-    for (auto& client : m_clients)
-    {
-      m_websocketServer->send_message(client.connection, str);
-    }
-  }
-  */
-  return true;
+// A bundle of values, each element with its own value (a parameter may come
+// several times). Sent to the clients in OSC bundles of at most 1400 bytes:
+// over UDP they stay under a usual Ethernet MTU.
+bool oscquery_server_protocol::push_bundle(std::span<ossia::bundle_element> elements)
+{
+  using OscVersion = ossia::net::osc_extended_policy;
+  for(auto& [param, value] : elements)
+    if(!detail::write_only(param))
+      record_sent(ossia::net::osc_address(*param), value);
+  return write_to_listeners(
+      elements,
+      [](auto& e) -> std::string_view { return ossia::net::osc_address(*e.parameter); },
+      [](auto& list, auto write) {
+    return detail::write_values_bundles(
+        std::span<ossia::bundle_element>(list),
+        ossia::net::bundle_server_policy<OscVersion>{}, write);
+      });
+}
+
+bool oscquery_server_protocol::push_bundle_bounded(std::span<ossia::bundle_element> elements)
+{
+  using OscVersion = ossia::net::osc_extended_policy;
+  for(auto& [param, value] : elements)
+    if(!detail::write_only(param))
+      record_sent(ossia::net::osc_address(*param), value);
+  return write_to_listeners(
+      elements,
+      [](auto& e) -> std::string_view { return ossia::net::osc_address(*e.parameter); },
+      [](auto& list, auto write) {
+    return detail::write_values_bundles(
+        std::span<ossia::bundle_element>(list),
+        ossia::net::bundle_bounded_server_policy<OscVersion>{}, write);
+      });
 }
 
 bool oscquery_server_protocol::echo_incoming_message(
     const net::message_origin_identifier& id, const net::parameter_base& addr,
     const ossia::value& val)
 {
+  // A value written to a parameter that can only be written: applied, and
+  // read by no client
+  if(addr.get_access() == ossia::access_mode::SET)
+    return true;
   bool not_this_protocol = &id.protocol != this;
   const std::string_view address = ossia::net::osc_address(addr);
   record_sent(std::string{address}, val, not_this_protocol ? 0 : id.identifier);
@@ -288,7 +343,7 @@ bool oscquery_server_protocol::echo_incoming_message(
         continue;
       if(not_this_protocol || !is_same(client, id))
       {
-        if(client.sender)
+        if(client.streams())
         {
           if(m_logger.outbound_logger)
           {
@@ -379,9 +434,9 @@ void oscquery_server_protocol::set_device(net::device_base& dev)
     auto& old = *m_device;
     old.on_node_created.disconnect<&oscquery_server_protocol::on_nodeCreated>(this);
     old.on_node_removing.disconnect<&oscquery_server_protocol::on_nodeRemoved>(this);
-    dev.on_parameter_created.disconnect<&oscquery_server_protocol::on_parameterChanged>(
+    old.on_parameter_created.disconnect<&oscquery_server_protocol::on_parameterChanged>(
         this);
-    dev.on_parameter_removing.disconnect<&oscquery_server_protocol::on_parameterChanged>(
+    old.on_parameter_removing.disconnect<&oscquery_server_protocol::on_parameterChanged>(
         this);
     old.on_attribute_modified.disconnect<&oscquery_server_protocol::on_attributeChanged>(
         this);
@@ -405,15 +460,16 @@ void oscquery_server_protocol::set_device(net::device_base& dev)
       this);
   dev.on_node_renamed.connect<&oscquery_server_protocol::on_nodeRenamed>(this);
 
-  update_zeroconf();
-
   ossia::net::visit_parameters(
       dev.get_root_node(), [&](ossia::net::node_base& n, ossia::net::parameter_base& p) {
         if(p.callback_count() > 0)
           observe(p, true);
       });
 
+  // Throws when the port cannot be listened on
   m_websocketServer->listen(m_wsPort);
+  // Announced once it listens: never at a port another program holds
+  update_zeroconf();
   m_serverThread = std::thread{[&] {
     ossia::set_thread_name("ossia oscq srv");
     try
@@ -434,6 +490,11 @@ void oscquery_server_protocol::set_device(net::device_base& dev)
 
 void oscquery_server_protocol::stop()
 {
+  // Withdraw the announcements first, as the asio server does: a server
+  // stopped but not destroyed is no longer announced
+  m_zeroconfServerWS = {};
+  m_zeroconfServerOSC = {};
+
   try
   {
     m_oscServer->stop();
@@ -730,6 +791,10 @@ try
   ossia::net::on_input_message<true>(
       m.AddressPattern(), ossia::net::osc_client_message_applier{{id, m}}, m_listening, *m_device,
       m_logger);
+  // A change of the host that fell between that read and the write: it was
+  // sent to the client meanwhile, and crossed its write all the same
+  if(!sent && origin)
+    sent = sent_within_window(m.AddressPattern(), origin);
   if(sent)
     answer_crossing(m.AddressPattern(), origin, *sent);
 }
@@ -745,23 +810,13 @@ catch(...)
 void oscquery_server_protocol::record_sent(
     std::string address, const ossia::value& v, uintptr_t skipped)
 {
-  std::lock_guard lock{m_sentMutex};
-  m_sent.insert_or_assign(
-      std::move(address), sent_value{std::chrono::steady_clock::now(), v, skipped});
+  m_sent.record(std::move(address), v, skipped);
 }
 
 std::optional<ossia::value>
 oscquery_server_protocol::sent_within_window(std::string_view address, uintptr_t origin)
 {
-  const auto window = crossing_window();
-  if(window.count() <= 0)
-    return std::nullopt;
-  std::lock_guard lock{m_sentMutex};
-  auto it = m_sent.find(std::string(address));
-  if(it == m_sent.end() || it->second.skipped == origin
-     || std::chrono::steady_clock::now() - it->second.time > window)
-    return std::nullopt;
-  return it->second.value;
+  return m_sent.within(address, origin, crossing_window());
 }
 
 void oscquery_server_protocol::answer_crossing(
@@ -788,7 +843,7 @@ void oscquery_server_protocol::answer_crossing(
       return;
     if(m_logger.outbound_logger)
       m_logger.outbound_logger->info("Out: {} {}", address, value);
-    if(client.sender && !param->get_critical())
+    if(client.streams() && !param->get_critical())
       ossia::oscquery::osc_writer::send_message(*param, value, client.sender->socket());
     else
       m_websocketServer->send_binary_message(
@@ -869,6 +924,13 @@ try
   lock_t lock(m_clientsMutex);
   for(auto& client : m_clients)
   {
+    // Who listened to the node, or under it, listens to nothing there any
+    // more: a node added later at the same address is another one, and a
+    // client that wants it asks again
+    {
+      std::lock_guard lck{client->listeningMutex};
+      ossia::erase_addresses(client->listening, n.osc_address());
+    }
     m_websocketServer->send_message(client->connection, mess);
   }
 }
@@ -915,6 +977,13 @@ void oscquery_server_protocol::on_nodeRenamed(
     const net::node_base& n, std::string oldname)
 try
 {
+  // The device itself: its address is still "/", no path was renamed. Its
+  // name is what it is announced under: announced again, under the new one.
+  if(!n.get_parent())
+  {
+    update_zeroconf();
+    return;
+  }
   auto old_addr = n.osc_address();
   auto it = old_addr.find_last_of('/');
   old_addr.resize(it + 1);
@@ -930,14 +999,10 @@ try
     for(auto& client_p : m_clients)
     {
       auto& client = *client_p;
+      // The node and what is under it: a client that listens to a
+      // parameter of a renamed container still listens to it
       std::lock_guard lck{client.listeningMutex};
-      auto it = client.listening.find(old_addr);
-      if(it != client.listening.end())
-      {
-        auto v = it->second;
-        client.listening.erase(it);
-        client.listening.insert({n.osc_address(), v});
-      }
+      ossia::rename_addresses(client.listening, old_addr, n.osc_address());
     }
   }
   const auto mess = json_writer::path_renamed(old_addr, n.osc_address());
@@ -1021,8 +1086,9 @@ ossia::net::server_reply oscquery_server_protocol::on_WSrequest(
   }
   else
   {
-    rapidjson::Document doc;
-    doc.Parse(message); // TODO ParseInsitu
+    // Not parsed when it nests deeper than any message a client sends
+    const auto parsed = ossia::oscquery::json_parser::parse(message);
+    const rapidjson::Document& doc = *parsed;
 
     if(!doc.HasParseError())
     {
