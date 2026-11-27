@@ -10,6 +10,7 @@
 
 #include <ossia/network/base/node_attributes.hpp>
 #include <ossia/network/exceptions.hpp>
+#include <ossia/network/oscquery/detail/json_parser.hpp>
 #include <ossia/network/oscquery/oscquery_mirror.hpp>
 #include <ossia/network/sockets/websocket_server_beast.hpp>
 #include <ossia/network/value/value_conversion.hpp>
@@ -300,6 +301,11 @@ struct changing_server
   std::mutex mutex;
   std::vector<ossia::net::ws_connection_handle> clients;
   std::map<std::string, float> nodes{{"f", 0.5f}};
+  // What a test changes: the answer to HOST_INFO when not empty, attributes
+  // added to every node (each starts with a comma)
+  std::string host_info, node_extra;
+  // Every text received: the requests and the commands of the clients
+  std::vector<std::string> received;
   std::thread thread;
 
   changing_server()
@@ -324,27 +330,30 @@ struct changing_server
   }
   std::string url() const { return "ws://127.0.0.1:" + std::to_string(port); }
 
-  static std::string node_json(const std::string& name, float v)
+  std::string node_json(const std::string& name, float v) const
   {
     return "{\"FULL_PATH\":\"/" + name + "\",\"TYPE\":\"f\",\"ACCESS\":3,\"VALUE\":"
-           + std::to_string(v) + "}";
+           + std::to_string(v) + node_extra + "}";
   }
   ossia::net::server_reply answer(const std::string& text)
   {
     ossia::net::server_reply reply;
     reply.type = ossia::net::server_reply::data_type::json;
+    std::lock_guard lock{mutex};
+    received.push_back(text);
     if(text.empty() || text[0] != '/')
       return reply; // a command: LISTEN, START_OSC_STREAMING
     if(text.find("HOST_INFO") != std::string::npos)
     {
-      reply.data = "{\"NAME\":\"changing\",\"OSC_PORT\":" + std::to_string(osc)
-                   + ",\"OSC_TRANSPORT\":\"UDP\",\"EXTENSIONS\":{\"LISTEN\":true,"
-                     "\"PATH_CHANGED\":true,\"VALUE\":true}}";
+      reply.data = !host_info.empty()
+                       ? host_info
+                       : "{\"NAME\":\"changing\",\"OSC_PORT\":" + std::to_string(osc)
+                             + ",\"OSC_TRANSPORT\":\"UDP\",\"EXTENSIONS\":{\"LISTEN\":true,"
+                               "\"PATH_CHANGED\":true,\"VALUE\":true}}";
       return reply;
     }
     const auto query = text.find('?');
     const std::string path = text.substr(0, query);
-    std::lock_guard lock{mutex};
     if(path == "/")
     {
       std::string contents;
@@ -371,7 +380,7 @@ struct changing_server
     std::lock_guard lock{mutex};
     nodes.erase(name);
   }
-  void path_changed(const std::string& path)
+  void send_text(const std::string& text)
   {
     std::vector<ossia::net::ws_connection_handle> to;
     {
@@ -379,7 +388,21 @@ struct changing_server
       to = clients;
     }
     for(auto& c : to)
-      ws.send_message(c, "{\"COMMAND\":\"PATH_CHANGED\",\"DATA\":\"" + path + "\"}");
+      ws.send_message(c, text);
+  }
+  void path_changed(const std::string& path)
+  {
+    send_text("{\"COMMAND\":\"PATH_CHANGED\",\"DATA\":\"" + path + "\"}");
+  }
+  // How many of the texts received hold that one
+  int count_received(const std::string& needle)
+  {
+    std::lock_guard lock{mutex};
+    int n = 0;
+    for(auto& t : received)
+      if(t.find(needle) != std::string::npos)
+        n++;
+    return n;
   }
 };
 
@@ -624,4 +647,103 @@ TEST_CASE("Mirror: a URL with an IPv6 address between brackets", "[mirror-ipv6-u
   CHECK(read);
   CHECK(got == 0.75f);
   CHECK(written == 0.5f);
+}
+
+// JSON that is no message of OSCQuery: a server reads it as text frames of a
+// client, a client as text frames and answers of a server. None of it may be
+// read without a look at its type, and what nests deeper than any tree is not
+// parsed at all: the parser and the readers recurse once per level.
+namespace
+{
+const std::string hostile_frames[] = {
+    "42",
+    "\"text\"",
+    "[1]",
+    "[[1]]",
+    R"({"COMMAND":1})",
+    R"({"COMMAND":"LISTEN","DATA":1})",
+    R"({"COMMAND":"PATH_ADDED","DATA":"no-slash"})",
+    R"({"COMMAND":"PATH_REMOVED","DATA":1})",
+    R"({"COMMAND":"PATH_RENAMED","DATA":1})",
+    R"({"COMMAND":"ATTRIBUTES_CHANGED","DATA":7})",
+    R"({"COMMAND":"ATTRIBUTES_CHANGED","DATA":{"FULL_PATH":1}})",
+    R"({"/v":[1,"a",2]})",
+    std::string(1000000, '['),
+    std::string(1000000, '[') + std::string(1000000, ']'),
+    "{\"/f\":" + std::string(100000, '[') + std::string(100000, ']') + "}",
+};
+
+void check_server_ignores(bool use_asio, const std::string& frame)
+{
+  server_under_test s{use_asio, [](auto& root) {
+    add_float(root, "/f", 0.5f);
+    ossia::net::create_node(root, "/v")
+        .create_parameter(ossia::val_type::VEC3F)
+        ->set_value(ossia::vec3f{1.f, 2.f, 3.f});
+  }};
+  ws_client c{s.ws()};
+  REQUIRE(c.connected());
+  c.send_text(frame);
+  std::this_thread::sleep_for(300ms);
+  const auto info = http_get(s.ws(), "/?HOST_INFO");
+  std::printf("hostile-json: %s: after %.40s (%zu bytes): HOST_INFO -> %d\n", s.name(),
+              frame.c_str(), frame.size(), info.status);
+  CHECK(info.status == 200);
+  CHECK(as_float(s.param("/f")->value()) == 0.5f);
+  CHECK(s.param("/v")->value() == ossia::value{ossia::vec3f{1.f, 2.f, 3.f}});
+}
+}
+
+TEST_CASE("WebSocket: a server ignores JSON that is no message", "[hostile-json]")
+{
+  const bool use_asio = GENERATE(false, true);
+  const int frame = GENERATE(range(0, int(std::size(hostile_frames))));
+  check_server_ignores(use_asio, hostile_frames[frame]);
+}
+
+TEST_CASE("Mirror: a client ignores JSON that is no message", "[hostile-json]")
+{
+  const int frame = GENERATE(range(0, int(std::size(hostile_frames))));
+  changing_server s;
+  mirror_under_test m{s.url()};
+  REQUIRE(m.updated);
+  REQUIRE(m.wait([&] { return m.alive("/f"); }));
+  std::this_thread::sleep_for(300ms); // the WebSocket is up
+
+  s.send_text(hostile_frames[frame]);
+  std::this_thread::sleep_for(100ms);
+  // The client still follows its server
+  s.set("after", 1.5f);
+  s.path_changed("/after");
+  const bool follows = m.wait([&] { return m.alive("/after"); });
+  std::printf("hostile-json: mirror: after %.40s (%zu bytes): follows %d\n",
+              hostile_frames[frame].c_str(), hostile_frames[frame].size(), int(follows));
+  CHECK(follows);
+  CHECK(m.value("/f") == 0.5f);
+}
+
+TEST_CASE("Mirror: a RANGE that bounds nothing is read", "[hostile-json]")
+{
+  changing_server s;
+  s.node_extra = ",\"RANGE\":[]";
+  mirror_under_test m{s.url()};
+  CHECK(m.updated);
+  CHECK(m.wait([&] { return m.alive("/f"); }));
+  CHECK(m.value("/f") == 0.5f);
+}
+
+TEST_CASE("JSON: a text is parsed up to a depth, counted outside its strings", "[hostile-json]")
+{
+  using ossia::oscquery::json_parser;
+  const int limit = 256;
+  CHECK(json_parser::parse(std::string(limit, '[') + std::string(limit, ']'))->IsArray());
+  CHECK(json_parser::parse(std::string(limit + 1, '[') + std::string(limit + 1, ']'))
+            ->HasParseError());
+  // Brackets in a string, and after an escaped quote or backslash, nest nothing
+  CHECK(json_parser::parse("{\"a\":\"" + std::string(1000, '[') + "\"}")->IsObject());
+  CHECK(json_parser::parse("[\"\\\"" + std::string(1000, '[') + "\"]")->IsArray());
+  CHECK(json_parser::parse("[\"\\\\\"," + std::string(limit - 1, '[') + std::string(limit - 1, ']') + "]")
+            ->IsArray());
+  CHECK(json_parser::parse("[\"\\\\\"," + std::string(limit, '[') + std::string(limit, ']') + "]")
+            ->HasParseError());
 }

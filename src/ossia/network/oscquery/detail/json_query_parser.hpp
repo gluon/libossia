@@ -34,7 +34,7 @@ struct json_query_answerer
         json_parser::parse_parameter_value(root, e, dev);
       }
     }
-    else
+    else if(doc.IsObject())
     {
       switch(json_parser::message_type(doc))
       {

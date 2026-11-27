@@ -575,6 +575,10 @@ struct json_to_value_unchecked
       auto arr = val.GetArray();
       if(arr.Size() == N)
       {
+        // All numbers, or the value is left as it was
+        for(int i = 0; i < (int)N; i++)
+          if(!arr[i].IsNumber())
+            return;
         for(int i = 0; i < (int)N; i++)
         {
           res[i] = arr[i].GetDouble();

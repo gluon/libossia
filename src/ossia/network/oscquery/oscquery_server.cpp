@@ -1021,8 +1021,9 @@ ossia::net::server_reply oscquery_server_protocol::on_WSrequest(
   }
   else
   {
-    rapidjson::Document doc;
-    doc.Parse(message); // TODO ParseInsitu
+    // Not parsed when it nests deeper than any message a client sends
+    const auto parsed = ossia::oscquery::json_parser::parse(message);
+    const rapidjson::Document& doc = *parsed;
 
     if(!doc.HasParseError())
     {

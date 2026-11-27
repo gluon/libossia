@@ -1924,9 +1924,9 @@ bool oscquery_mirror_protocol::on_WSMessage(
         m_logger.inbound_logger->warn("Invalid WS message received: {}", message);
       return false;
     }
-    if(data->IsArray())
+    if(!data->IsObject())
     {
-      // TODO
+      // An array, a bare value: nothing a server sends a client
     }
     else if(on_listen_read_answer(data))
     {
