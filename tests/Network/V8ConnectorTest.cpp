@@ -3789,6 +3789,7 @@ TEST_CASE("zz_added_node_server", "[.]")
 }
 
 #include <ossia/network/oscquery/detail/osc_writer.hpp>
+#include <ossia/network/value/value_conversion.hpp>
 
 // A value comes from the network between the push of an object and the end
 // of the tick, when the queue leaves: the device then holds the value

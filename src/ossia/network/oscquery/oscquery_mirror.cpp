@@ -1833,6 +1833,11 @@ void oscquery_mirror_protocol::init()
     m_queues = std::make_shared<http_queues>();
   if(!m_listenReads->alive)
     m_listenReads = std::make_shared<listen_reads>();
+  // Connected again after stop(): the crossings are followed anew, and the
+  // context of the HTTP requests, stopped, runs again
+  if(!m_crossing->alive)
+    m_crossing = std::make_shared<crossing_state>();
+  m_http->context.restart();
   // One socket for OSC: bound here, it receives the values of the server and
   // sends those of the client
   m_oscTarget = 0;

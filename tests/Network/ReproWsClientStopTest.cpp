@@ -9,7 +9,9 @@
 // write the client's thread was doing.
 #include "ReproCommon.hpp"
 
+#include <ossia/network/oscquery/oscquery_mirror.hpp>
 #include <ossia/network/sockets/websocket_client_beast.hpp>
+#include <ossia/network/value/value_conversion.hpp>
 
 #include "include_catch.hpp"
 
@@ -202,4 +204,52 @@ TEST_CASE("WebSocket server: what waits for a client that does not read is bound
               int(settable), int(s.closed.load()));
   CHECK(settable);
   CHECK(s.closed == 1);
+}
+
+// A mirror stopped and connected again on the same object reads its server
+// as the first time: its HTTP requests run, and a crossing is read again.
+TEST_CASE("Mirror: connect() after stop() reads the server again", "[mirror-reconnect]")
+{
+  asio_server s{"reconnect"};
+  auto* sp = add_float(s.root(), "/a", 0.5f);
+  s.start();
+  s.server->set_crossing_window(0ms); // it does not arbitrate: the client reads again
+  auto proto = std::make_unique<ossia::oscquery::oscquery_mirror_protocol>(
+      "ws://127.0.0.1:" + std::to_string(s.ws), 0, "127.0.0.1");
+  auto* mirror = proto.get();
+  ossia::net::generic_device dev{std::move(proto), "reconnect"};
+  REQUIRE(mirror->update(dev.get_root_node()));
+
+  mirror->stop();
+  mirror->connect();
+  sp->set_value(0.75f);
+  const bool updated = mirror->update(dev.get_root_node());
+  auto* node = ossia::net::find_node(dev.get_root_node(), "/a");
+  const float read = node && node->get_parameter()
+                         ? ossia::convert<float>(node->get_parameter()->value())
+                         : -1.f;
+  std::printf("mirror-reconnect: update() after stop() and connect(): %d, /a read %g\n",
+              int(updated), read);
+  REQUIRE(updated);
+  CHECK(read == 0.75f);
+
+  // A crossing, read again by the client
+  auto* cp = ossia::net::find_node(dev.get_root_node(), "/a")->get_parameter();
+  cp->add_callback([](const ossia::value&) {});
+  for(int i = 0; i < 300 && !mirror->get_host_info().osc_port; i++)
+    std::this_thread::sleep_for(10ms);
+  std::this_thread::sleep_for(1500ms);
+  cp->push_value(1.f);
+  sp->push_value(2.f);
+  std::this_thread::sleep_for(100ms);
+  sp->set_value_quiet(3.f); // what a read gives, and nothing else does
+  bool converged = false;
+  for(int i = 0; i < 200 && !converged; i++)
+  {
+    std::this_thread::sleep_for(10ms);
+    converged = ossia::convert<float>(cp->value()) == 3.f;
+  }
+  std::printf("mirror-reconnect: after a crossing the client holds %g, the server 3\n",
+              ossia::convert<float>(cp->value()));
+  CHECK(converged);
 }
