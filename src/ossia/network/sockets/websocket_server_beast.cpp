@@ -136,8 +136,6 @@ void beast_ws_connection::do_read_http()
   m_buffer.clear();
   m_http_req = {};
 
-  // A connection that sends nothing does not stay for ever
-  boost::beast::get_lowest_layer(m_ws).expires_after(websocket_server_beast::http_timeout);
   boost::beast::http::async_read(
       boost::beast::get_lowest_layer(m_ws), m_buffer, m_http_req,
       [self = shared_from_this()](boost::beast::error_code ec, std::size_t bytes) {
@@ -153,8 +151,6 @@ void beast_ws_connection::on_read_http(boost::beast::error_code ec, std::size_t)
   // Check if this is a WebSocket upgrade request
   if(boost::beast::websocket::is_upgrade(m_http_req))
   {
-    // The WebSocket has its own timeouts
-    boost::beast::get_lowest_layer(m_ws).expires_never();
     m_is_websocket = true;
     do_accept_ws();
     return;
@@ -477,12 +473,6 @@ void websocket_server_beast::stop()
   for(auto& conn : m_connections)
     conn->close();
   m_connections.clear();
-  // Those that are no WebSocket: a request being read or answered, a
-  // connection that sent nothing
-  for(auto& accepted : m_accepted)
-    if(auto conn = accepted.lock())
-      conn->close();
-  m_accepted.clear();
 }
 
 void websocket_server_beast::close(ws_connection_handle hdl)
@@ -665,11 +655,6 @@ void websocket_server_beast::on_accept(
 
   // Create connection and start reading
   auto conn = std::make_shared<beast_ws_connection>(std::move(socket), m_life);
-  {
-    std::lock_guard lock{m_connections_mutex};
-    std::erase_if(m_accepted, [](const auto& c) { return c.expired(); });
-    m_accepted.push_back(conn);
-  }
   conn->run();
 
   // Accept next connection

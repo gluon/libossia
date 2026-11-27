@@ -502,7 +502,8 @@ TEST_CASE("Server: a client that does not read its tree holds nobody", "[slow-ht
 }
 
 // A connection that sends nothing, as a port scan or `nc` leaves one: the
-// server stops when asked all the same.
+// server stops when asked all the same. It did before as well: kept so that
+// it stays so.
 TEST_CASE("Server: a connection that sends nothing does not keep the server from stopping", "[mute-connection]")
 {
   const bool use_asio = GENERATE(false, true);

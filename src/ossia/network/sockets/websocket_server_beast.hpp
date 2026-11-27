@@ -112,8 +112,7 @@ public:
   {
     m_life->write_queue_limit = bytes;
   }
-  //! How long a client has to send its request, and to read the answer to a
-  //! plain HTTP request
+  //! How long a client has to read the answer to a plain HTTP request
   static constexpr std::chrono::seconds http_timeout{30};
   bool dual_stack() const noexcept { return m_dual_stack; }
   void run() override;
@@ -156,9 +155,6 @@ private:
   int m_accept_failures_in_a_row{};
   bool m_dual_stack{};
   std::set<std::shared_ptr<beast_ws_connection>> m_connections;
-  // Every connection accepted, WebSocket or not yet: stop() closes them all,
-  // or one that sends nothing would keep the context running
-  std::vector<std::weak_ptr<beast_ws_connection>> m_accepted;
   std::mutex m_connections_mutex;
 
   ws_open_handler m_on_open;
