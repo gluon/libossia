@@ -370,3 +370,52 @@ TEST_CASE("Server stop: while a client sends LISTEN", "[stop-listen]")
   std::printf("stop-listen: %d clients connected over %d rounds\n", connected, rounds);
   CHECK(connected > rounds);
 }
+
+// OSC datagrams arrive without pause while the server is removed from
+// another thread, as a host that runs the network context on a thread of its
+// own does. A datagram being handled must not outlive the server it is handed
+// to. Under AddressSanitizer.
+TEST_CASE("Server stop: while datagrams arrive", "[stop-udp]")
+{
+  const bool echo = GENERATE(false, true);
+  std::atomic_bool flood{true};
+  std::atomic<int> target{0};
+  std::thread sender([&] {
+    int fd = ::socket(AF_INET, SOCK_DGRAM, 0);
+    const std::string m = osc_float("/p", 0.5f);
+    while(flood)
+    {
+      sockaddr_in a{};
+      a.sin_family = AF_INET;
+      a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+      a.sin_port = htons(uint16_t(target.load()));
+      if(a.sin_port)
+        ::sendto(fd, m.data(), m.size(), 0, (sockaddr*)&a, sizeof(a));
+    }
+    ::close(fd);
+  });
+  const int rounds = 150;
+  for(int round = 0; round < rounds; round++)
+  {
+    auto ctx = ossia::net::create_network_context();
+    ossia::net::generic_device dev{std::make_unique<ossia::net::multiplex_protocol>(), "stop_udp"};
+    dev.set_echo(echo);
+    add_float(dev.get_root_node(), "/p", 0.f);
+    auto& multiplex = static_cast<ossia::net::multiplex_protocol&>(dev.get_protocol());
+    const uint16_t osc = free_port(false);
+    auto server = std::make_unique<ossia::oscquery_asio::oscquery_server_protocol>(
+        ctx, osc, free_port(true), false, "127.0.0.1");
+    auto* exposed = server.get();
+    multiplex.expose_to(std::move(server));
+    std::thread net([&] { ctx->run(); });
+    target = osc;
+    std::this_thread::sleep_for(std::chrono::microseconds(1500 + 53 * (round % 40)));
+    multiplex.stop_expose_to(*exposed);
+    target = 0;
+    ossia::net::stop_network_context(*ctx);
+    net.join();
+  }
+  flood = false;
+  sender.join();
+  SUCCEED();
+}
