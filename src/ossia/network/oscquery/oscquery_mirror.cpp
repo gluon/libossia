@@ -885,6 +885,23 @@ void oscquery_mirror_protocol::read_path(const std::string& path)
   queue_tree_reading(path, false);
 }
 
+// A node comes back where one was removed, and the client kept what it
+// followed there (the node stayed, as a zombie): the server forgot who
+// listened when the node went. The client asks again.
+void oscquery_mirror_protocol::listen_again(const std::string& path)
+{
+  if(!m_hasWS)
+    return;
+  for(const auto& address : m_listening.keys_at_or_under(path))
+  {
+    ws_send_message(json_writer::listen(address));
+    auto node = ossia::net::find_node(m_device->get_root_node(), address);
+    auto param = node ? node->get_parameter() : nullptr;
+    if(param && param->get_access() != ossia::access_mode::SET)
+      read_after_listen(address, param->value());
+  }
+}
+
 void oscquery_mirror_protocol::note_path_added(std::string path)
 {
   {
@@ -2272,6 +2289,7 @@ bool oscquery_mirror_protocol::on_WSMessage(
                   [this, f = std::move(full_path), doc = std::move(data)] {
                 json_parser::parse_path_added(m_device->get_root_node(), f, *doc);
                 note_path_added(f);
+                listen_again(f);
               });
             }
           }

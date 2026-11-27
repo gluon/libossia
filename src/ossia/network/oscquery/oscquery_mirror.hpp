@@ -333,6 +333,7 @@ private:
   // still empty added_settle_delay after it was added is asked for.
   static constexpr std::chrono::milliseconds added_settle_delay{200};
   void note_path_added(std::string path);
+  void listen_again(const std::string& path);
   void arm_added_timer();
   void check_added_paths();
 

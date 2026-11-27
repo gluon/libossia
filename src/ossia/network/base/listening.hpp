@@ -5,6 +5,9 @@
 #include <ossia/detail/string_algorithms.hpp>
 #include <ossia/detail/string_map.hpp>
 
+#include <string_view>
+#include <vector>
+
 namespace ossia
 {
 //! Whether address is the address prefix or one under it: /foo holds /foo
@@ -37,6 +40,19 @@ void rename_addresses(
     map.erase(e.first);
     e.first.replace(0, oldk.length(), newk);
     map.insert({std::move(e.first), std::move(e.second)});
+  }
+}
+
+//! A node is removed: what map holds by address at prefix or under it goes
+template <typename Map>
+void erase_addresses(Map& map, std::string_view prefix)
+{
+  for(auto it = map.begin(); it != map.end();)
+  {
+    if(address_at_or_under(it->first, prefix))
+      it = map.erase(it);
+    else
+      ++it;
   }
 }
 
@@ -86,6 +102,17 @@ public:
   {
     lock_t lock(m_mutex);
     rename_addresses(m_map, oldk, newk);
+  }
+
+  //! The keys that are prefix or an address under it
+  std::vector<key_type> keys_at_or_under(std::string_view prefix) const
+  {
+    lock_t lock(m_mutex);
+    std::vector<key_type> keys;
+    for(auto& [k, v] : m_map)
+      if(address_at_or_under(k, prefix))
+        keys.push_back(k);
+    return keys;
   }
 
   void insert(const value_type& m)

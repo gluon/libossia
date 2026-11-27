@@ -1295,3 +1295,84 @@ TEST_CASE("WebSocket: UDP starts once what waits on the WebSocket has left", "[s
   CHECK(arrived);
   CHECK(streams);
 }
+
+// A node is removed and another one added at the same address. Who listened
+// to the first does not listen to the second: the server forgets the listen
+// with the node, and a client that follows the address asks again when
+// PATH_ADDED says it is back.
+TEST_CASE("WebSocket: a removed node loses who listened to it", "[removed-listen]")
+{
+  const bool use_asio = GENERATE(false, true);
+  server_under_test s{use_asio, [](auto& root) {
+    add_float(root, "/group/f", 0.5f);
+    add_float(root, "/keep", 0.5f);
+  }};
+  ws_client c{s.ws()};
+  REQUIRE(c.connected());
+  c.command("LISTEN", "/group/f");
+  c.command("LISTEN", "/keep");
+  std::this_thread::sleep_for(300ms);
+  auto& root = s.dev().get_root_node();
+  root.remove_child("group");
+  std::this_thread::sleep_for(300ms);
+  add_float(root, "/group/f", 0.5f);
+  std::this_thread::sleep_for(300ms);
+  c.take();
+  s.param("/group/f")->push_value(0.75f);
+  s.param("/keep")->push_value(0.75f);
+  std::this_thread::sleep_for(400ms);
+  auto frames = c.take();
+  const auto inherited = ws_client::messages(frames, "/group/f").size();
+  const auto kept = ws_client::messages(frames, "/keep").size();
+  c.command("LISTEN", "/group/f");
+  std::this_thread::sleep_for(300ms);
+  s.param("/group/f")->push_value(0.25f);
+  std::this_thread::sleep_for(400ms);
+  const auto asked = ws_client::messages(c.take(), "/group/f").size();
+  std::printf("removed-listen: %s: after /group was removed and added again: %zu value(s) of /group/f without a new LISTEN, %zu of /keep; after a new LISTEN: %zu\n",
+              s.name(), inherited, kept, asked);
+  CHECK(inherited == 0);
+  CHECK(kept == 1);
+  CHECK(asked == 1);
+}
+
+TEST_CASE("Mirror: a client asks again for what it follows when the node comes back", "[listen-again]")
+{
+  SECTION("against a server written by hand: LISTEN is sent again after PATH_ADDED")
+  {
+    changing_server s;
+    mirror_under_test m{s.url()};
+    REQUIRE(m.updated);
+    REQUIRE(m.wait([&] { return m.alive("/f"); }));
+    m.node("/f")->get_parameter()->add_callback([](const ossia::value&) {});
+    REQUIRE(m.wait([&] { return s.count_received("\"LISTEN\"") == 1; }));
+    s.send_text(R"({"COMMAND":"PATH_REMOVED","DATA":"/f"})");
+    m.wait([] { return false; }, 300);
+    s.send_text(R"({"COMMAND":"PATH_ADDED","DATA":"/f"})");
+    const bool again = m.wait([&] { return s.count_received("\"LISTEN\"") == 2; }, 2000);
+    std::printf("listen-again: LISTEN sent %d time(s) for /f\n", s.count_received("\"LISTEN\""));
+    CHECK(again);
+  }
+  SECTION("against a server of this library: the values of the node that came back arrive")
+  {
+    const bool use_asio = GENERATE(false, true);
+    server_under_test s{use_asio, [](auto& root) { add_float(root, "/group/f", 0.5f); }};
+    mirror_under_test m{"ws://127.0.0.1:" + std::to_string(s.ws())};
+    REQUIRE(m.updated);
+    REQUIRE(m.wait([&] { return m.alive("/group/f"); }));
+    std::atomic<int> called{0};
+    m.node("/group/f")->get_parameter()->add_callback([&](const ossia::value&) { called++; });
+    m.wait([] { return false; }, 1500);
+    auto& root = s.dev().get_root_node();
+    root.remove_child("group");
+    m.wait([&] { return !m.alive("/group/f"); }, 2000);
+    add_float(root, "/group/f", 0.5f);
+    REQUIRE(m.wait([&] { return m.alive("/group/f"); }, 3000));
+    m.wait([] { return false; }, 1500);
+    s.param("/group/f")->push_value(0.75f);
+    const bool arrived = m.wait([&] { return m.value("/group/f") == 0.75f; }, 2000);
+    std::printf("listen-again: %s: the value of the node that came back arrived %d\n", s.name(),
+                int(arrived));
+    CHECK(arrived);
+  }
+}

@@ -959,6 +959,13 @@ try
   lock_t lock(m_clientsMutex);
   for(auto& client : m_clients)
   {
+    // Who listened to the node, or under it, listens to nothing there any
+    // more: a node added later at the same address is another one, and a
+    // client that wants it asks again
+    {
+      std::lock_guard lck{client->listeningMutex};
+      ossia::erase_addresses(client->listening, n.osc_address());
+    }
     m_websocketServer->send_message(client->connection, mess);
   }
 }
