@@ -150,6 +150,43 @@ TEST_CASE(
   check_echo_spares_sender(false);
 }
 
+// A value written as JSON in a text frame, {"/f": 1}, goes the way of an OSC
+// message: applied, not sent back to its writer, and sent to the other
+// clients only when the device echoes.
+TEST_CASE("WebSocket: a value written as JSON is not sent back to its writer", "[json-write]")
+{
+  const bool use_asio = GENERATE(false, true);
+  const bool echo = GENERATE(true, false);
+  server_under_test s{use_asio, [](auto& root) {
+    add_float(root, "/f", 0.f);
+    add_float(root, "/getonly", 2.5f)->set_access(ossia::access_mode::GET);
+  }};
+  s.dev().set_echo(echo);
+  ws_client writer{s.ws()}, other{s.ws()};
+  REQUIRE(writer.connected());
+  REQUIRE(other.connected());
+  writer.command("LISTEN", "/f");
+  other.command("LISTEN", "/f");
+  std::this_thread::sleep_for(300ms);
+  writer.take(), other.take();
+  for(int i = 1; i <= 20; i++)
+  {
+    writer.send_text("{\"/f\":" + std::to_string(i) + "}");
+    std::this_thread::sleep_for(20ms);
+  }
+  writer.send_text(R"({"/getonly":99})");
+  std::this_thread::sleep_for(500ms);
+  const auto back = ws_client::messages(writer.take(), "/f").size();
+  const auto forwarded = ws_client::messages(other.take(), "/f").size();
+  const float applied = as_float(s.param("/f")->value());
+  std::printf("json-write: %s, echo %d: 20 writes; applied %g, %zu came back to the writer, %zu reached the other client\n",
+              s.name(), int(echo), applied, back, forwarded);
+  CHECK(applied == 20.f);
+  CHECK(back == 0);
+  CHECK(forwarded == (echo ? 20 : 0));
+  CHECK(as_float(s.param("/getonly")->value()) == 2.5f);
+}
+
 // The server sets a value while a client writes another one to the same
 // parameter. Without arbitration each gets the other's value, and they keep
 // different values. The proposal says nothing about this case: the server

@@ -1090,6 +1090,19 @@ bool json_parser::value_differs(
   return !(val == addr.value());
 }
 
+ossia::value
+json_parser::value_for(const net::parameter_base& addr, const rapidjson::Value& obj)
+{
+  auto val = addr.value();
+  val.apply(detail::json_to_value_unchecked{obj});
+  return val;
+}
+
+ossia::value json_parser::read_any_value(const rapidjson::Value& obj)
+{
+  return detail::ReadValue(obj);
+}
+
 void json_parser::parse_parameter_value(
     net::node_base& root, const rapidjson::Value& obj, ossia::net::device_base& dev)
 {

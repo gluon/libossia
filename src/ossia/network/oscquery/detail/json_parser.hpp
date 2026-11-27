@@ -29,6 +29,11 @@ struct OSSIA_EXPORT json_parser
   static void parse_value(ossia::net::parameter_base& addr, const rapidjson::Value& obj);
   static bool
   value_differs(const ossia::net::parameter_base& addr, const rapidjson::Value& obj);
+  //! What obj gives for the type of addr; its current value where obj does
+  //! not have that type
+  static ossia::value
+  value_for(const ossia::net::parameter_base& addr, const rapidjson::Value& obj);
+  static ossia::value read_any_value(const rapidjson::Value& obj);
   static void parse_parameter_value(
       ossia::net::node_base& root, const rapidjson::Value& obj,
       ossia::net::device_base& dev);
