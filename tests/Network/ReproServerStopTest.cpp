@@ -12,6 +12,8 @@
 
 #include "include_catch.hpp"
 
+#include <csignal>
+#include <cstdlib>
 #include <future>
 #include <optional>
 
@@ -324,8 +326,12 @@ TEST_CASE("Server: a server given another device leaves the first one", "[set-de
 // before the LISTEN is applied. Under AddressSanitizer.
 TEST_CASE("Server stop: while a client sends LISTEN", "[stop-listen]")
 {
+  // The clients write to a server that closes on them
+  ::signal(SIGPIPE, SIG_IGN);
   int connected = 0;
-  const int rounds = 150;
+  // OSSIA_TEST_ROUNDS: more rounds, to look for a race that is seldom lost
+  const char* asked = std::getenv("OSSIA_TEST_ROUNDS");
+  const int rounds = asked ? std::atoi(asked) : 150;
   for(int round = 0; round < rounds; round++)
   {
     auto ctx = ossia::net::create_network_context();
