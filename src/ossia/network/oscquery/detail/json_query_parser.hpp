@@ -141,12 +141,17 @@ struct json_query_answerer
 
     int remote_server = remote_server_port_it->value.GetInt();
     int remote_sender = 0;
+    // Not a UDP port: 66770 is not 1234
+    if(remote_server < 1 || remote_server > 65535)
+      return {};
 
     if(remote_sender_port_it != obj.MemberEnd())
     {
       if(remote_sender_port_it->value.IsInt())
       {
         remote_sender = remote_sender_port_it->value.GetInt();
+        if(remote_sender < 1 || remote_sender > 65535)
+          remote_sender = 0;
       }
     }
 

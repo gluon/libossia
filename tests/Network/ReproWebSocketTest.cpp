@@ -389,6 +389,8 @@ struct changing_server
   // What a test changes: the answer to HOST_INFO when not empty, attributes
   // added to every node (each starts with a comma)
   std::string host_info, node_extra;
+  // Answers 204 to the reading of the tree
+  bool no_tree{};
   // Every text received: the requests and the commands of the clients
   std::vector<std::string> received;
   std::thread thread;
@@ -439,6 +441,11 @@ struct changing_server
     }
     const auto query = text.find('?');
     const std::string path = text.substr(0, query);
+    if(path == "/" && no_tree)
+    {
+      reply.type = ossia::net::server_reply::data_type::no_content;
+      return reply;
+    }
     if(path == "/")
     {
       std::string contents;
@@ -758,6 +765,14 @@ const std::string hostile_frames[] = {
     "{\"/f\":" + std::string(100000, '[') + std::string(100000, ']') + "}",
 };
 
+// OSSIA_TEST_HOSTILE_FRAME=<n> runs one frame alone: a frame that ends the
+// process hides those after it
+int only_frame()
+{
+  const char* e = std::getenv("OSSIA_TEST_HOSTILE_FRAME");
+  return e ? std::atoi(e) : -1;
+}
+
 void check_server_ignores(bool use_asio, const std::string& frame)
 {
   server_under_test s{use_asio, [](auto& root) {
@@ -783,12 +798,16 @@ TEST_CASE("WebSocket: a server ignores JSON that is no message", "[hostile-json]
 {
   const bool use_asio = GENERATE(false, true);
   const int frame = GENERATE(range(0, int(std::size(hostile_frames))));
+  if(only_frame() >= 0 && frame != only_frame())
+    return;
   check_server_ignores(use_asio, hostile_frames[frame]);
 }
 
 TEST_CASE("Mirror: a client ignores JSON that is no message", "[hostile-json]")
 {
   const int frame = GENERATE(range(0, int(std::size(hostile_frames))));
+  if(only_frame() >= 0 && frame != only_frame())
+    return;
   changing_server s;
   mirror_under_test m{s.url()};
   REQUIRE(m.updated);
@@ -958,4 +977,48 @@ TEST_CASE("Mirror: a node added by a server of this library gets its value", "[p
   CHECK(m.alive("/group"));
   CHECK(m.alive("/empty"));
   CHECK(m.value("/group/added") == 1.5f);
+}
+
+// START_OSC_STREAMING with a port that is none: a port above 65535 was cut
+// to 16 bits, and the values sent to the port left.
+TEST_CASE("WebSocket: START_OSC_STREAMING with a port above 65535 opens no stream", "[streaming-port]")
+{
+  const bool use_asio = GENERATE(false, true);
+  server_under_test s{use_asio, [](auto& root) { add_float(root, "/f", 0.f); }};
+  udp_sink sink{0};
+  const int cut = sink.port();
+  ws_client c{s.ws()};
+  REQUIRE(c.connected());
+  c.send_text("{\"COMMAND\":\"START_OSC_STREAMING\",\"DATA\":{\"LOCAL_SERVER_PORT\":"
+              + std::to_string(cut + 65536) + ",\"LOCAL_SENDER_PORT\":" + std::to_string(cut + 65536)
+              + "}}");
+  c.command("LISTEN", "/f");
+  std::this_thread::sleep_for(300ms);
+  c.take();
+  s.param("/f")->push_value(0.5f);
+  const bool over_udp = sink.wait_messages(1, 500);
+  std::this_thread::sleep_for(100ms);
+  const auto over_ws = ws_client::messages(c.take(), "/f").size();
+  const auto peers = http_get(s.ws(), "/?PEERS");
+  std::printf("streaming-port: %s: port %d asked as %d: value over UDP at %d: %d, over the WebSocket: %zu; %s\n",
+              s.name(), cut, cut + 65536, cut, int(over_udp), over_ws, peers.body.c_str());
+  CHECK(!over_udp);
+  CHECK(over_ws == 1);
+  CHECK(peers.body.find("OSC_PORT") == std::string::npos);
+}
+
+// Proposal, line 64: 204 when the server has nothing to say. A client that
+// gets it for the tree knows at once there is none, without waiting.
+TEST_CASE("Mirror: 204 for the tree is an answer", "[no-content]")
+{
+  changing_server s;
+  s.no_tree = true;
+  const auto t0 = std::chrono::steady_clock::now();
+  mirror_under_test m{s.url()};
+  const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                      std::chrono::steady_clock::now() - t0)
+                      .count();
+  std::printf("no-content: update() returned %d after %lld ms\n", int(m.updated), (long long)ms);
+  CHECK(!m.updated);
+  CHECK(ms < 1500);
 }

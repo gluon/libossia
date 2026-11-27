@@ -97,6 +97,12 @@ struct http_namespace_error
     req.close();
     self.on_namespace_failed(req.status());
   }
+  // 204 for the tree: there is none to wait for
+  template <typename T>
+  void no_content(T& req)
+  {
+    self.on_namespace_failed(req.status());
+  }
 };
 
 struct http_error
