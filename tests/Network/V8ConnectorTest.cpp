@@ -3299,7 +3299,7 @@ TEST_CASE("oscquery_directory_keeps_its_build", "oscquery_directory_keeps_its_bu
   std::set<int> ports;
   auto seen = [&] {
     rapidjson::Document doc;
-    const auto json = exposed->query_connections();
+    const auto json = exposed->query_peers();
     doc.Parse(json.c_str());
     for(auto& c : doc["CLIENTS"].GetArray())
       if(c.HasMember("NAME") && own == c["NAME"].GetString())
@@ -3360,7 +3360,7 @@ TEST_CASE("oscquery_directory_names_its_client", "oscquery_directory_names_its_c
   const bool found = p.until([&] { return p.dir.find(name) != nullptr; }, 15000);
   std::string connections;
   const bool named = found && p.until([&] {
-    connections = exposed->query_connections();
+    connections = exposed->query_peers();
     return connections.find("\"NAME\":\"" + client + "\"") != std::string::npos;
   }, 3000);
   multiplex.stop_expose_to(*exposed);
