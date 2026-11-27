@@ -8,6 +8,7 @@
 // OSSIA_DNSSD=OFF to keep it off mDNS). Loopback.
 #include "ReproCommon.hpp"
 
+#include <ossia/detail/json.hpp>
 #include <ossia/network/base/node_attributes.hpp>
 #include <ossia/network/exceptions.hpp>
 #include <ossia/network/oscquery/detail/json_parser.hpp>
@@ -109,6 +110,53 @@ TEST_CASE("WebSocket: ACCESS is applied to network writes and reads", "[access]"
               s.name(), after, read.status, read.body.c_str());
   CHECK(after == 2.5f);
   CHECK(read.status == 204);
+}
+
+// The value of a parameter that can only be written is read by no client:
+// not in the tree, not in the node, and not by listening to it, whether the
+// server changes it or another client writes it.
+TEST_CASE("WebSocket: the value of a write-only parameter is not read", "[access-write-only]")
+{
+  const bool use_asio = GENERATE(false, true);
+  server_under_test s{use_asio, [](auto& root) {
+    add_float(root, "/so", 1.5f)->set_access(ossia::access_mode::SET);
+    add_float(root, "/f", 2.5f);
+  }};
+  s.dev().set_echo(true);
+  const auto node = http_get(s.ws(), "/so");
+  const auto tree = http_get(s.ws(), "/");
+  rapidjson::Document dn, dt;
+  dn.Parse(node.body.c_str());
+  dt.Parse(tree.body.c_str());
+  REQUIRE(dn.IsObject());
+  REQUIRE((dt.IsObject() && dt.HasMember("CONTENTS")));
+  const auto& contents = dt["CONTENTS"];
+  REQUIRE((contents.HasMember("so") && contents.HasMember("f")));
+
+  ws_client listener{s.ws()}, writer{s.ws()};
+  REQUIRE(listener.connected());
+  REQUIRE(writer.connected());
+  listener.command("LISTEN", "/so");
+  listener.command("LISTEN", "/f");
+  std::this_thread::sleep_for(300ms);
+  listener.take();
+  s.param("/so")->push_value(7.f);              // the server changes it
+  s.param("/f")->push_value(3.5f);
+  std::this_thread::sleep_for(200ms);
+  writer.send_binary(osc_float("/so", 8.f));    // another client writes it
+  std::this_thread::sleep_for(300ms);
+  const auto frames = listener.take();
+  const auto so = ws_client::messages(frames, "/so").size();
+  const auto f = ws_client::messages(frames, "/f").size();
+  std::printf("access-write-only: %s: VALUE in the node %d, in the tree %d; listener got %zu of /so, %zu of /f; server holds %g\n",
+              s.name(), int(dn.HasMember("VALUE")), int(contents["so"].HasMember("VALUE")), so, f,
+              as_float(s.param("/so")->value()));
+  CHECK(!dn.HasMember("VALUE"));
+  CHECK(!contents["so"].HasMember("VALUE"));
+  CHECK(contents["f"].HasMember("VALUE"));
+  CHECK(so == 0);
+  CHECK(f == 1);
+  CHECK(as_float(s.param("/so")->value()) == 8.f);
 }
 
 // With the device's echo on, a value written by a client goes to the other

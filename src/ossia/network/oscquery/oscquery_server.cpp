@@ -143,6 +143,10 @@ bool oscquery_server_protocol::push_impl(const T& addr, const ossia::value& v)
   auto val = bound_value(addr, v);
   if(val.valid())
   {
+    // The value of a parameter that can only be written is read by no
+    // client: it is not in the tree, and it is not sent to those that listen
+    if(addr.get_access() == ossia::access_mode::SET)
+      return false;
     const std::string_view address = ossia::net::osc_address(addr);
     record_sent(std::string{address}, val);
     // Push to the clients that listen to it
@@ -271,6 +275,10 @@ bool oscquery_server_protocol::echo_incoming_message(
     const net::message_origin_identifier& id, const net::parameter_base& addr,
     const ossia::value& val)
 {
+  // A value written to a parameter that can only be written: applied, and
+  // read by no client
+  if(addr.get_access() == ossia::access_mode::SET)
+    return true;
   bool not_this_protocol = &id.protocol != this;
   const std::string_view address = ossia::net::osc_address(addr);
   record_sent(std::string{address}, val, not_this_protocol ? 0 : id.identifier);

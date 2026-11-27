@@ -10,6 +10,7 @@
 #include <ossia/detail/json.hpp>
 #include <ossia/network/dataspace/dataspace_visitors.hpp>
 #include <ossia/network/domain/domain.hpp>
+#include <ossia/network/oscquery/detail/json_writer.hpp>
 #include <ossia/network/oscquery/oscquery_mirror.hpp>
 #include <ossia/network/value/value_conversion.hpp>
 
@@ -383,6 +384,48 @@ TEST_CASE("JSON: one EXTENDED_TYPE key for a parameter with a unit", "[extended-
     worst = std::max(worst, keys);
   }
   CHECK(worst == 1);
+}
+
+// An attribute of a container is answered from the container alone: it does
+// not cost the writing of everything the container holds. Measured against
+// the writing of the tree, on the same tree, each the best of five.
+TEST_CASE("HTTP: an attribute of a container does not write what it holds", "[attribute-container]")
+{
+  ossia::net::generic_device dev{"big"};
+  auto& root = dev.get_root_node();
+  ossia::net::set_description(root, "the root");
+  for(int i = 0; i < 20000; i++)
+    add_float(root, "/group" + std::to_string(i / 200) + "/leaf" + std::to_string(i), float(i));
+  using clock = std::chrono::steady_clock;
+  auto best = [](auto&& f) {
+    auto t = clock::duration::max();
+    for(int i = 0; i < 5; i++)
+    {
+      const auto t0 = clock::now();
+      f();
+      t = std::min(t, clock::now() - t0);
+    }
+    return std::chrono::duration<double, std::milli>(t).count();
+  };
+  std::string attribute, with_contents;
+  std::size_t tree_size = 0;
+  const std::vector<std::string> description{"DESCRIPTION"}, contents{"CONTENTS"};
+  const double t_tree = best([&] {
+    tree_size = ossia::oscquery::json_writer::query_namespace(root).GetSize();
+  });
+  const double t_attribute = best([&] {
+    auto buf = ossia::oscquery::json_writer::query_attributes(root, description);
+    attribute.assign(buf.GetString(), buf.GetSize());
+  });
+  best([&] {
+    auto buf = ossia::oscquery::json_writer::query_attributes(root, contents);
+    with_contents.assign(buf.GetString(), buf.GetSize());
+  });
+  std::printf("attribute-container: tree of %zu bytes written in %.3f ms; ?DESCRIPTION of the root in %.3f ms: %s\n",
+              tree_size, t_tree, t_attribute, attribute.c_str());
+  CHECK(attribute == R"({"DESCRIPTION":"the root"})");
+  CHECK(with_contents.size() > tree_size / 2); // ?CONTENTS still gives what it holds
+  CHECK(t_attribute * 20 < t_tree);
 }
 
 // Proposal, lines 102 and 338-346: /path?ATTRIBUTE answers what the tree says

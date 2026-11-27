@@ -174,6 +174,21 @@ void oscquery_server_protocol_base::write_to(
     m_websocketServer->send_binary_message(client.connection, data);
 }
 
+// The value of a parameter that can only be written is read by no client:
+// it is not in the tree, and it is not sent to those that listen to it.
+static bool write_only(const ossia::net::parameter_base* p)
+{
+  return p->get_access() == ossia::access_mode::SET;
+}
+static bool write_only(const ossia::net::full_parameter_data& p)
+{
+  return p.get_access() == ossia::access_mode::SET;
+}
+static bool write_only(const ossia::bundle_element& e)
+{
+  return e.parameter->get_access() == ossia::access_mode::SET;
+}
+
 // A bundle holds several addresses, and each client gets those it listens to:
 // the clients that get them all share one bundle.
 template <typename Elements, typename AddressOf, typename Send>
@@ -189,7 +204,7 @@ bool oscquery_server_protocol_base::write_to_listeners(
     auto& client = *client_p;
     std::vector<element> subset;
     for(auto& e : elements)
-      if(client.listens_to(address_of(e)))
+      if(!write_only(e) && client.listens_to(address_of(e)))
         subset.push_back(e);
 
     if(subset.size() == std::size(elements))
@@ -221,6 +236,9 @@ bool oscquery_server_protocol_base::push_impl(const T& addr, const ossia::value&
   auto val = bound_value(addr, v);
   if(val.valid())
   {
+    // Read by no client
+    if(addr.get_access() == ossia::access_mode::SET)
+      return false;
     const std::string_view address = ossia::net::osc_address(addr);
     record_sent(std::string{address}, val);
     // Push to the clients that listen to it
@@ -297,7 +315,8 @@ bool oscquery_server_protocol_base::push_bundle(
   using OscVersion = osc_extended_policy;
 
   for(auto* p : addresses)
-    record_sent(ossia::net::osc_address(*p), p->value());
+    if(!write_only(p))
+      record_sent(ossia::net::osc_address(*p), p->value());
   return write_to_listeners(
       addresses, [](auto* p) -> std::string_view { return ossia::net::osc_address(*p); },
       [](const auto& list, auto write) {
@@ -316,7 +335,8 @@ bool oscquery_server_protocol_base::push_raw_bundle(
   using OscVersion = osc_extended_policy;
 
   for(auto& p : addresses)
-    record_sent(ossia::net::osc_address(p), p.value());
+    if(!write_only(p))
+      record_sent(ossia::net::osc_address(p), p.value());
   return write_to_listeners(
       addresses, [](auto& p) -> std::string_view { return ossia::net::osc_address(p); },
       [](const auto& list, auto write) {
@@ -368,7 +388,8 @@ bool oscquery_server_protocol_base::push_bundle(std::span<ossia::bundle_element>
 {
   using OscVersion = ossia::net::osc_extended_policy;
   for(auto& [param, value] : elements)
-    record_sent(ossia::net::osc_address(*param), value);
+    if(!write_only(param))
+      record_sent(ossia::net::osc_address(*param), value);
   return write_to_listeners(
       elements,
       [](auto& e) -> std::string_view { return ossia::net::osc_address(*e.parameter); },
@@ -383,7 +404,8 @@ bool oscquery_server_protocol_base::push_bundle_bounded(
 {
   using OscVersion = ossia::net::osc_extended_policy;
   for(auto& [param, value] : elements)
-    record_sent(ossia::net::osc_address(*param), value);
+    if(!write_only(param))
+      record_sent(ossia::net::osc_address(*param), value);
   return write_to_listeners(
       elements,
       [](auto& e) -> std::string_view { return ossia::net::osc_address(*e.parameter); },
@@ -402,6 +424,10 @@ bool oscquery_server_protocol_base::echo_incoming_message(
   using send_visitor = osc_value_send_visitor<
       net::parameter_base, osc_extended_policy, socket_writer<udp_send_socket>>;
 
+  // A value written to a parameter that can only be written: applied, and
+  // read by no client
+  if(addr.get_access() == ossia::access_mode::SET)
+    return true;
   bool not_this_protocol = &id.protocol != this;
   const std::string_view address = ossia::net::osc_address(addr);
   record_sent(std::string{address}, val, not_this_protocol ? 0 : id.identifier);
