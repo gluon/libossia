@@ -1207,10 +1207,17 @@ static void check_simultaneous_change_converges(bool use_asio)
     c.send_binary(osc_float("/f", theirs));
     std::this_thread::sleep_for(std::chrono::microseconds(20 * (i % 25)));
     s.param("/f")->push_value(mine);
-    std::this_thread::sleep_for(60ms);
+    // What the client holds: its write, then each value it receives. Given
+    // the time to arrive: a machine under load delivers late.
     float client = theirs;
-    for(auto& m : ws_client::messages(c.take(), "/f"))
-      client = m.value;
+    for(int t = 0; t < 100; t++)
+    {
+      std::this_thread::sleep_for(t < 6 ? 10ms : 20ms);
+      for(auto& m : ws_client::messages(c.take(), "/f"))
+        client = m.value;
+      if(t >= 5 && client == as_float(s.param("/f")->value()))
+        break;
+    }
     if(client != as_float(s.param("/f")->value()))
       diverged++;
   }

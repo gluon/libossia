@@ -68,6 +68,7 @@ private:
       boost::asio::ip::tcp::resolver::results_type::endpoint_type ep,
       std::string path);
   void on_handshake(boost::beast::error_code ec);
+  void finish();
   void do_read();
   void on_read(boost::beast::error_code ec, std::size_t bytes);
 
