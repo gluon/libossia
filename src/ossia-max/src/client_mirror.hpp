@@ -20,6 +20,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <future>
 #include <vector>
 
 namespace ossia
@@ -209,6 +210,11 @@ public:
   // one the system chose because it was taken on the network ("name (2)").
   // nullopt until the announcement is seen.
   std::optional<std::string> announced_name(int ws_port) const;
+  // The same, for the server of a device asked to be named `asked`: an
+  // announcement left on that port by a device that just went, still listed
+  // for a while, is not it. Only `asked` itself, or the name the system made
+  // of it ("asked (2)").
+  std::optional<std::string> announced_name(int ws_port, std::string_view asked) const;
 
   // Max quits: every mirror stops its network threads now, while what they
   // use is still there, and the builds in progress are given up (waited for
@@ -298,6 +304,12 @@ private:
   bool m_reconnect{true};
   bool m_attempting{false};
   state m_state{state::idle};
+  // Whether the server answers on its port, asked on a thread of its own: a
+  // host that does not answer takes probe_ms to say so, which the thread of
+  // the ticks does not spend waiting
+  std::future<bool> m_probe;
+  std::string m_probe_url;
+  static constexpr int probe_poll_ms = 20;
 };
 
 }

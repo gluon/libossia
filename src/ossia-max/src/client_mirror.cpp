@@ -527,6 +527,29 @@ std::optional<std::string> oscquery_directory::announced_name(int ws_port) const
   return std::nullopt;
 }
 
+std::optional<std::string>
+oscquery_directory::announced_name(int ws_port, std::string_view asked) const
+{
+  char buf[256]{};
+  if(::gethostname(buf, sizeof(buf) - 1) != 0)
+    return std::nullopt;
+  const auto self = host_label(buf);
+  const auto port = std::to_string(ws_port);
+  std::lock_guard lock{m_impl->mutex};
+  std::optional<std::string> renamed;
+  for(const auto& [name, e] : m_impl->entries)
+  {
+    if(e.port != port || host_label(e.host) != self)
+      continue;
+    if(name == asked)
+      return name;
+    if(name.size() > asked.size() + 2 && name.compare(0, asked.size(), asked) == 0
+       && name.compare(asked.size(), 2, " (") == 0)
+      renamed = name;
+  }
+  return renamed;
+}
+
 std::vector<std::string> oscquery_directory::names() const
 {
   std::lock_guard lock{m_impl->mutex};
@@ -648,9 +671,23 @@ void oscquery_link::tick()
     case state::lost: {
       // An attempt. Building a mirror on a server that is down blocks for
       // 1.5 s: the port is probed first, for 100 ms at most.
+      if(!m_probe.valid())
+      {
+        m_probe_url = m_url;
+        m_probe = std::async(std::launch::async, [url = m_url] {
+          return oscquery_server_reachable(url, probe_ms);
+        });
+      }
+      if(m_probe.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+      {
+        if(m_host.schedule)
+          m_host.schedule(probe_poll_ms);
+        return;
+      }
+      // An answer about another server than the one watched now says nothing
+      const bool reachable = m_probe.get() && m_probe_url == m_url;
       m_attempting = true;
-      bool ok = oscquery_server_reachable(m_url, probe_ms) && m_host.reconnect
-                && m_host.reconnect();
+      bool ok = reachable && m_host.reconnect && m_host.reconnect();
       m_attempting = false;
       // On success the host called watch(), which scheduled the poll.
       if(!ok || m_state != state::connected)

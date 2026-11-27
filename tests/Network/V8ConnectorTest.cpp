@@ -35,6 +35,7 @@
 #include <v8connector_branch.hpp>
 
 #include <arpa/inet.h>
+#include <fcntl.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -3860,4 +3861,142 @@ TEST_CASE("device_bundles_crossing", "device_bundles")
     REQUIRE(server.sink.messages.back().second == 20.f);
     REQUIRE(got.find("10 ") != std::string::npos);
   }
+}
+
+// Two objects hold a queue for one device, as two ossia.client on the same
+// server do. When one goes, the other still sends the bundles of the device.
+TEST_CASE("device_bundles_two_queues", "device_bundles")
+{
+  sink_server server{1};
+  auto* p = ossia::net::find_node(server.dev->get_root_node(), "/load/p0")->get_parameter();
+  auto first = std::make_unique<ossia::max_binding::device_bundle_queue>(*server.dev);
+  auto second = std::make_unique<ossia::max_binding::device_bundle_queue>(*server.dev);
+  REQUIRE(ossia::max_binding::device_bundle_queue::push_if_active(*p, 1.f));
+  REQUIRE(first->size() + second->size() == 1);
+  first->flush();
+  second->flush();
+
+  second.reset();
+  const bool queued = ossia::max_binding::device_bundle_queue::push_if_active(*p, 2.f);
+  INFO("after one of the two queues went: queued " << queued << ", the other holds " << first->size());
+  REQUIRE(queued);
+  REQUIRE(first->size() == 1);
+
+  second = std::make_unique<ossia::max_binding::device_bundle_queue>(*server.dev);
+  first.reset();
+  REQUIRE(ossia::max_binding::device_bundle_queue::push_if_active(*p, 3.f));
+  REQUIRE(second->size() == 1);
+}
+
+namespace
+{
+template <typename Directory>
+std::optional<std::string> announced_as(const Directory& d, int port, const std::string& asked)
+{
+  if constexpr(requires { d.announced_name(port, std::string_view{asked}); })
+    return d.announced_name(port, std::string_view{asked});
+  else
+    return d.announced_name(port);
+}
+}
+
+// An announcement left on the port of a device, as the one of a device that
+// just went is for a while, is not the name the device is announced under.
+TEST_CASE("oscquery_directory_announced_name_not_a_stale_one", "oscquery_directory_announced_name")
+{
+  const std::string pid = std::to_string(getpid());
+  const std::string stale = "a14_a_stale_" + pid, asked = "a14_b_asked_" + pid;
+  const uint16_t port = free_port(true);
+  dns_sd_announcement left{stale, port};
+  REQUIRE(left.announce());
+  directory_poller p;
+  INFO("step: the announcement left on the port is seen");
+  REQUIRE(p.until([&] { return p.dir.announced_name(port).has_value(); }, 10000));
+  // The device asked for is not announced yet: no name to report
+  const auto before = announced_as(p.dir, port, asked);
+  INFO("before its own announcement: " << before.value_or("(none)"));
+  CHECK(!before.has_value());
+
+  dns_sd_announcement own{asked, port};
+  REQUIRE(own.announce());
+  std::optional<std::string> real;
+  p.until([&] { return (real = announced_as(p.dir, port, asked)).has_value() && *real == asked; }, 10000);
+  INFO("once announced: " << real.value_or("(none)"));
+  REQUIRE(real);
+  CHECK(*real == asked);
+}
+
+// A link whose server is gone asks whether it is back before it builds a
+// mirror. A host that does not answer takes 100 ms to say so: asked on the
+// thread of the ticks, that is 100 ms of Max's main thread at each attempt.
+TEST_CASE("oscquery_link_probe_off_the_tick", "oscquery_link")
+{
+  // A port that takes connections no more: its backlog is full
+  const int full = ::socket(AF_INET, SOCK_STREAM, 0);
+  sockaddr_in addr{};
+  addr.sin_family = AF_INET;
+  addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  REQUIRE(::bind(full, (sockaddr*)&addr, sizeof(addr)) == 0);
+  REQUIRE(::listen(full, 1) == 0);
+  socklen_t len = sizeof(addr);
+  ::getsockname(full, (sockaddr*)&addr, &len);
+  const std::string silent = "ws://127.0.0.1:" + std::to_string(ntohs(addr.sin_port));
+  std::vector<int> fillers;
+  double probe_ms = 0;
+  for(int i = 0; i < 400 && probe_ms < 80; i++)
+  {
+    int fd = ::socket(AF_INET, SOCK_STREAM, 0);
+    ::fcntl(fd, F_SETFL, O_NONBLOCK);
+    ::connect(fd, (sockaddr*)&addr, sizeof(addr));
+    fillers.push_back(fd);
+    if(i % 8 == 7)
+    {
+      const auto t0 = std::chrono::steady_clock::now();
+      ossia::max_binding::oscquery_server_reachable(silent, 100);
+      probe_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    }
+  }
+  auto close_all = [&] {
+    for(int fd : fillers)
+      ::close(fd);
+    ::close(full);
+  };
+  if(probe_ms < 80)
+  {
+    close_all();
+    SKIP("no port of this machine could be made silent: a probe takes " << probe_ms << " ms");
+  }
+
+  sink_server server{1};
+  auto client = std::make_shared<ossia::net::generic_device>(
+      std::make_unique<ossia::oscquery::oscquery_mirror_protocol>(server.url(), free_port(false)),
+      "link_probe");
+  REQUIRE(client->get_protocol().update(client->get_root_node()));
+  fake_clock clock;
+  int losses = 0;
+  ossia::max_binding::oscquery_link link{ossia::max_binding::oscquery_link::host{
+      [&](int ms) { clock.set(ms); }, [&] { clock.unset(); }, [&] { losses++; },
+      [&] { return false; }}};
+  double longest = 0;
+  clock.fn = [&] {
+    const auto t0 = std::chrono::steady_clock::now();
+    link.tick();
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    if(losses > 0)
+      longest = std::max(longest, ms);
+  };
+  // Watched as if its server were at the silent port: where it is asked for once lost
+  link.watch(*client, silent, 10);
+  static_cast<ossia::oscquery::oscquery_mirror_protocol&>(client->get_protocol()).stop();
+  const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(3500);
+  while(std::chrono::steady_clock::now() < end)
+  {
+    clock.run();
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+  }
+  link.unwatch();
+  close_all();
+  INFO("a probe of the silent port takes " << probe_ms << " ms; the longest tick while the server is lost: " << longest << " ms");
+  REQUIRE(losses == 1);
+  CHECK(longest < 40);
 }

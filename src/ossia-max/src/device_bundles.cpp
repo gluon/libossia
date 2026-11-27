@@ -36,7 +36,15 @@ namespace
 // The queue of each device that has one: the objects push from Max's main
 // thread or its scheduler, while devices come and go on the main thread.
 std::mutex g_registry_mutex;
-std::unordered_map<const ossia::net::device_base*, device_bundle_queue*> g_registry;
+// Several objects may hold a queue for one device (two ossia.client on the
+// same server): the first one made serves, and when it goes the next one does.
+std::unordered_map<const ossia::net::device_base*, std::vector<device_bundle_queue*>> g_registry;
+
+device_bundle_queue* registered(const ossia::net::device_base* device)
+{
+  auto it = g_registry.find(device);
+  return it == g_registry.end() || it->second.empty() ? nullptr : it->second.front();
+}
 }
 
 device_bundle_queue::device_bundle_queue(
@@ -46,15 +54,19 @@ device_bundle_queue::device_bundle_queue(
 {
   m_device.on_parameter_removing.connect<&device_bundle_queue::on_parameter_removing>(this);
   std::lock_guard lock{g_registry_mutex};
-  g_registry[&m_device] = this;
+  g_registry[&m_device].push_back(this);
 }
 
 device_bundle_queue::~device_bundle_queue()
 {
   {
     std::lock_guard lock{g_registry_mutex};
-    if(auto it = g_registry.find(&m_device); it != g_registry.end() && it->second == this)
-      g_registry.erase(it);
+    if(auto it = g_registry.find(&m_device); it != g_registry.end())
+    {
+      std::erase(it->second, this);
+      if(it->second.empty())
+        g_registry.erase(it);
+    }
   }
   m_device.on_parameter_removing.disconnect<&device_bundle_queue::on_parameter_removing>(this);
 }
@@ -71,8 +83,8 @@ bool device_bundle_queue::push_if_active(
   const auto* device = &param.get_node().get_device();
   {
     std::lock_guard lock{g_registry_mutex};
-    auto it = g_registry.find(device);
-    if(it == g_registry.end() || !it->second->active())
+    auto* queue = registered(device);
+    if(!queue || !queue->active())
       return false;
   }
   // Out of the lock: the local callbacks may push again.
@@ -81,9 +93,9 @@ bool device_bundle_queue::push_if_active(
     return true;
   {
     std::lock_guard lock{g_registry_mutex};
-    if(auto it = g_registry.find(device); it != g_registry.end())
+    if(auto* queue = registered(device))
     {
-      it->second->push(param, std::move(res));
+      queue->push(param, std::move(res));
       return true;
     }
   }
