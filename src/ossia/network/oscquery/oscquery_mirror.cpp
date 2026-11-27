@@ -45,6 +45,19 @@ struct http_answer
   }
 };
 
+// The answer to /?HOST_INFO
+struct http_host_info_answer
+{
+  static constexpr auto reserve_expect = 4096;
+  oscquery_mirror_protocol& self;
+
+  template <typename T, typename S>
+  void operator()(T& req, const S& str)
+  {
+    self.on_host_info_answer(str);
+  }
+};
+
 // The answer to the reading of an address that changed
 struct http_path_answer
 {
@@ -312,6 +325,7 @@ struct oscquery_mirror_protocol::http_queues
   {
     std::string target;
     std::shared_ptr<value_read> read;
+    bool host_info{};
   };
   std::deque<queued> values;
   std::size_t reads_sent{}, reads_failed{}, reads_cancelled{};
@@ -510,7 +524,19 @@ void oscquery_mirror_protocol::queue_value_request(std::string target)
     std::lock_guard lock{m_queues->mutex};
     if(!m_queues->alive)
       return;
-    m_queues->values.push_back({std::move(target), nullptr});
+    m_queues->values.push_back({std::move(target), nullptr, false});
+  }
+  pump_value_queue();
+}
+
+void oscquery_mirror_protocol::queue_host_info_request()
+{
+  {
+    std::lock_guard lock{m_queues->mutex};
+    if(!m_queues->alive)
+      return;
+    // The proposal: HOST_INFO has no value
+    m_queues->values.push_back({"/?HOST_INFO", nullptr, true});
   }
   pump_value_queue();
 }
@@ -546,7 +572,7 @@ void oscquery_mirror_protocol::queue_value_read(
     if(!m_queues->alive)
       return;
     m_queues->reading[r->address]++;
-    m_queues->values.push_back({std::move(target), std::move(r)});
+    m_queues->values.push_back({std::move(target), std::move(r), false});
   }
   pump_value_queue();
 }
@@ -594,6 +620,15 @@ void oscquery_mirror_protocol::pump_value_queue()
     auto hrq = std::make_shared<request>(
         http_value_answer{*this, next.read}, http_value_error{*this, next.read},
         m_http->context, m_httpHost, next.target);
+    hrq->on_finished(std::move(finished));
+    hrq->resolve(m_httpHost, m_queryPort);
+  }
+  else if(next.host_info)
+  {
+    using request = ossia::net::http_get_request<http_host_info_answer, http_error>;
+    auto hrq = std::make_shared<request>(
+        http_host_info_answer{*this}, http_error{}, m_http->context, m_httpHost,
+        next.target);
     hrq->on_finished(std::move(finished));
     hrq->resolve(m_httpHost, m_queryPort);
   }
@@ -1768,7 +1803,7 @@ void oscquery_mirror_protocol::init()
     }
   }
 
-  http_send_message("/?HOST_INFO=1");
+  queue_host_info_request();
   m_oscServer->run();
 }
 
@@ -1909,6 +1944,81 @@ std::string to_ip(std::string uri)
   return uri;
 }
 
+void oscquery_mirror_protocol::on_host_info_answer(const std::string& message)
+{
+  try
+  {
+    const auto data = json_parser::parse(message);
+    // Every member of HOST_INFO is optional: an object is enough
+    if(data->IsObject())
+      on_host_info(*data);
+    if(m_logger.inbound_logger)
+      m_logger.inbound_logger->info("HOST_INFO: {}", message);
+  }
+  catch(std::exception& e)
+  {
+    if(m_logger.inbound_logger)
+      m_logger.inbound_logger->warn("Error while parsing: {} ==> {}", e.what(), message);
+  }
+}
+
+void oscquery_mirror_protocol::on_host_info(const rapidjson::Value& data)
+{
+  // TODO oscquery_mirror should actually take a host_info
+  // as argument - or we should provide a factory function.
+  auto info = json_parser::parse_host_info(data);
+  // The ip of the OSC server on the server
+  if(!info.osc_ip)
+    info.osc_ip = m_queryHost;
+  if(!info.osc_port)
+    info.osc_port = std::stoi(m_queryPort);
+  {
+    std::lock_guard lock{m_host_info_mutex};
+    m_host_info = info;
+  }
+  // From here on, the copy: get_host_info() reads m_host_info on other threads
+  const auto declares = [&info](std::string_view extension) {
+    auto it = info.extensions.find(extension);
+    return it != info.extensions.end() && it->second;
+  };
+  // Its name, to a server that takes it
+  if(declares("CLIENT_NAME") && m_device)
+  {
+    rapidjson::StringBuffer buf;
+    rapidjson::Writer<rapidjson::StringBuffer> wr{buf};
+    wr.StartObject();
+    wr.Key("COMMAND");
+    wr.String("CLIENT_NAME");
+    wr.Key("DATA");
+    wr.String(
+        m_clientName.empty() ? m_device->get_name().c_str() : m_clientName.c_str());
+    wr.EndObject();
+    ws_send_message(std::string(buf.GetString(), buf.GetSize()));
+  }
+  // The UDP sockets of OSC are IPv4 only: with a server at an IPv6
+  // address, the values go over the WebSocket, both ways (without
+  // START_OSC_STREAMING, the server sends them there). A server that names
+  // no OSC_TRANSPORT takes OSC over UDP, the default of the proposal.
+  const auto osc_ip = to_ip(*info.osc_ip);
+  if(info.osc_transport.value_or(host_info::UDP) == host_info::UDP
+     && osc_ip.find(':') == std::string::npos)
+  {
+    // The values of the client leave from the socket that receives
+    // those of the server: one port, declared for both directions
+    const oscpack::IpEndpointName target{osc_ip.c_str(), *info.osc_port};
+    if(target.address != 0 && target.port > 0 && target.port < 65536)
+    {
+      if(declares("OSC_STREAMING"))
+      {
+        ws_send_message(
+            json_writer::start_osc_streaming(m_oscServer->port(), m_oscServer->port()));
+      }
+      m_oscTarget = (uint64_t(1) << 48) | (uint64_t(target.address & 0xFFFFFFFFul) << 16)
+                    | uint64_t(target.port);
+    }
+  }
+}
+
 bool oscquery_mirror_protocol::on_WSMessage(
     oscquery_mirror_protocol::connection_handler, const std::string& message)
 {
@@ -1938,61 +2048,7 @@ bool oscquery_mirror_protocol::on_WSMessage(
       switch(json_parser::message_type(*data))
       {
         case message_type::HostInfo: {
-          // TODO oscquery_mirror should actually take a host_info
-          // as argument - or we should provide a factory function.
-          // The ip of the OSC server on the server
-          auto info = json_parser::parse_host_info(*data);
-          {
-            std::lock_guard lock{m_host_info_mutex};
-            m_host_info = std::move(info);
-            if(!m_host_info.osc_ip)
-              m_host_info.osc_ip = m_queryHost;
-            if(!m_host_info.osc_port)
-              m_host_info.osc_port = std::stoi(m_queryPort);
-          }
-          // Its name, to a server that takes it
-          if(m_host_info.extensions["CLIENT_NAME"] && m_device)
-          {
-            rapidjson::StringBuffer buf;
-            rapidjson::Writer<rapidjson::StringBuffer> wr{buf};
-            wr.StartObject();
-            wr.Key("COMMAND");
-            wr.String("CLIENT_NAME");
-            wr.Key("DATA");
-            wr.String(
-                m_clientName.empty() ? m_device->get_name().c_str()
-                                     : m_clientName.c_str());
-            wr.EndObject();
-            ws_send_message(std::string(buf.GetString(), buf.GetSize()));
-          }
-          // The UDP sockets of OSC are IPv4 only: with a server at an IPv6
-          // address, the values go over the WebSocket, both ways (without
-          // START_OSC_STREAMING, the server sends them there)
-          const auto osc_ip = to_ip(*m_host_info.osc_ip);
-          if(m_host_info.osc_transport == host_info::UDP
-             && osc_ip.find(':') == std::string::npos)
-          {
-            // The values of the client leave from the socket that receives
-            // those of the server: one port, declared for both directions
-            const oscpack::IpEndpointName target{
-                osc_ip.c_str(), *m_host_info.osc_port};
-            if(target.address != 0 && target.port > 0 && target.port < 65536)
-            {
-              if(m_host_info.extensions["OSC_STREAMING"])
-              {
-                ws_send_message(json_writer::start_osc_streaming(
-                    m_oscServer->port(), m_oscServer->port()));
-              }
-              m_oscTarget = (uint64_t(1) << 48)
-                            | (uint64_t(target.address & 0xFFFFFFFFul) << 16)
-                            | uint64_t(target.port);
-            }
-          }
-          else
-          {
-            // TODO
-          }
-
+          on_host_info(*data);
           break;
         }
         case message_type::Namespace: {

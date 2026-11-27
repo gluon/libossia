@@ -235,6 +235,7 @@ public:
 
 private:
   friend struct http_answer;
+  friend struct http_host_info_answer;
   friend struct http_path_answer;
   friend struct http_path_error;
   friend struct http_namespace_error;
@@ -267,6 +268,11 @@ private:
   std::shared_ptr<http_queues> m_queues;
   void queue_value_request(std::string target);
   void pump_value_queue();
+  // HOST_INFO has its own answer: nothing in it is required, so nothing in it
+  // tells it from another message
+  void queue_host_info_request();
+  void on_host_info_answer(const std::string& message);
+  void on_host_info(const rapidjson::Value& data);
 
   // A read of the value at an address, in the queue of the values: its answer
   // (the value alone) goes to that address, whatever came before it; who waits

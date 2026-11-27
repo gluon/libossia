@@ -832,3 +832,85 @@ TEST_CASE("JSON: a text is parsed up to a depth, counted outside its strings", "
   CHECK(json_parser::parse("[\"\\\\\"," + std::string(limit, '[') + std::string(limit, ']') + "]")
             ->HasParseError());
 }
+
+// HOST_INFO as the proposal writes it (line 83 on): asked without a value,
+// and every member of its answer is optional. A client takes an answer that
+// has no NAME, and one that names no OSC_TRANSPORT sends OSC over UDP.
+TEST_CASE("Mirror: HOST_INFO is asked without a value", "[host-info-plain]")
+{
+  changing_server s;
+  mirror_under_test m{s.url()};
+  REQUIRE(m.updated);
+  REQUIRE(m.wait([&] { return s.count_received("HOST_INFO") > 0; }));
+  std::printf("host-info-plain: HOST_INFO asked %d time(s), with =1: %d\n",
+              s.count_received("HOST_INFO"), s.count_received("HOST_INFO="));
+  CHECK(s.count_received("/?HOST_INFO") == 1);
+  CHECK(s.count_received("HOST_INFO=") == 0);
+}
+
+TEST_CASE("Mirror: a HOST_INFO without NAME is taken", "[host-info-no-name]")
+{
+  changing_server s;
+  s.host_info = "{\"OSC_PORT\":" + std::to_string(s.osc)
+                + ",\"OSC_TRANSPORT\":\"UDP\",\"EXTENSIONS\":{\"LISTEN\":true,"
+                  "\"OSC_STREAMING\":true,\"CLIENT_NAME\":true,\"VALUE\":true}}";
+  mirror_under_test m{s.url()};
+  REQUIRE(m.updated);
+  const bool streams = m.wait([&] { return s.count_received("START_OSC_STREAMING") > 0; }, 2000);
+  const bool named = m.wait([&] { return s.count_received("CLIENT_NAME") > 0; }, 500);
+  std::printf("host-info-no-name: START_OSC_STREAMING sent %d, CLIENT_NAME sent %d, OSC_PORT read %d\n",
+              int(streams), int(named), m.mirror->get_host_info().osc_port.value_or(-1));
+  CHECK(streams);
+  CHECK(named);
+  CHECK(m.mirror->get_host_info().osc_port.value_or(-1) == int(s.osc));
+}
+
+TEST_CASE("Mirror: a HOST_INFO without OSC_TRANSPORT means UDP", "[host-info-no-transport]")
+{
+  changing_server s;
+  udp_sink sink{s.osc};
+  s.host_info = "{\"NAME\":\"plain\",\"OSC_PORT\":" + std::to_string(s.osc)
+                + ",\"EXTENSIONS\":{\"LISTEN\":true,\"OSC_STREAMING\":true,\"VALUE\":true}}";
+  mirror_under_test m{s.url()};
+  REQUIRE(m.updated);
+  REQUIRE(m.wait([&] { return m.alive("/f"); }));
+  const bool streams = m.wait([&] { return s.count_received("START_OSC_STREAMING") > 0; }, 2000);
+  m.node("/f")->get_parameter()->push_value(0.75f);
+  const bool over_udp = sink.wait_messages(1, 1000);
+  std::printf("host-info-no-transport: START_OSC_STREAMING sent %d, the client's write came over UDP %d\n",
+              int(streams), int(over_udp));
+  CHECK(streams);
+  CHECK(over_udp);
+}
+
+// The HOST_INFO of the server is read by the application (get_host_info)
+// while the answer is taken on a network thread. Under ThreadSanitizer.
+TEST_CASE("Mirror: get_host_info while HOST_INFO is answered", "[host-info-race]")
+{
+  for(int round = 0; round < 10; round++)
+  {
+    changing_server s;
+    auto p = std::make_unique<ossia::oscquery::oscquery_mirror_protocol>(
+        s.url(), 0, "127.0.0.1");
+    auto* mirror = p.get();
+    std::atomic_bool stop{false};
+    std::atomic<int> seen{0};
+    ossia::net::generic_device dev{std::move(p), "racing"};
+    std::thread reader([&] {
+      while(!stop)
+      {
+        auto info = mirror->get_host_info();
+        if(!info.name.empty())
+          seen++;
+        for(auto& [name, on] : info.extensions)
+          (void)on;
+      }
+    });
+    for(int i = 0; i < 300 && seen == 0; i++)
+      std::this_thread::sleep_for(1ms);
+    std::this_thread::sleep_for(20ms);
+    stop = true;
+    reader.join();
+    CHECK(seen > 0);
+  }
+}
