@@ -1,0 +1,34 @@
+{
+  "asio": {
+    "server/r01-json-write-no-echo": "A value written as JSON in a text frame is sent back to its writer.",
+    "server/r02-crossing-burst": "Of two writes that cross a value of the server, only the first is answered: the writer is left on its first value while the server holds the second.",
+    "server/r04-host-info-with-unknown-attribute": "HOST_INFO is answered whatever else the query holds.",
+    "server/r05-write-only-not-in-tree": "The tree gives the VALUE of a write-only parameter.",
+    "server/r05-write-only-not-streamed": "A value written to a write-only parameter is relayed to the clients that listen to it.",
+    "server/r06-removed-node-loses-listeners": "A client that listened to a removed node receives the values of a node added later at the same address. What is expected here is proposed, not decided.",
+    "server/r06-rename-keeps-listeners": "After a container is renamed, the clients that listened to the parameters below it receive nothing under the new address.",
+    "server/r12-local-change-and-received-value": "Intermittent: a value written by a client while the host changes the same parameter is checked against what was sent to that client before it is applied; when the host's change falls between the two, the crossing is not seen, the writer gets no answer and is left on the host's value while the server holds the writer's."
+  },
+  "classic": {
+    "server/r01-json-write-no-echo": "A value written as JSON in a text frame is sent back to its writer.",
+    "server/r02-crossing-burst": "Of two writes that cross a value of the server, only the first is answered: the writer is left on its first value while the server holds the second.",
+    "server/r04-host-info-with-unknown-attribute": "HOST_INFO is answered whatever else the query holds.",
+    "server/r05-write-only-not-in-tree": "The tree gives the VALUE of a write-only parameter.",
+    "server/r05-write-only-not-streamed": "A value written to a write-only parameter is relayed to the clients that listen to it.",
+    "server/r06-removed-node-loses-listeners": "A client that listened to a removed node receives the values of a node added later at the same address. What is expected here is proposed, not decided.",
+    "server/r06-rename-keeps-listeners": "After a container is renamed, the clients that listened to the parameters below it receive nothing under the new address.",
+    "server/r11-values-of-a-tick-in-one-bundle": "The server of the C API has no bundle of its own for push_bundle(std::span<bundle_element>): the values of a tick leave one by one.",
+    "server/r12-local-change-and-received-value": "Intermittent: a value written by a client while the host changes the same parameter is checked against what was sent to that client before it is applied; when the host's change falls between the two, the crossing is not seen, the writer gets no answer and is left on the host's value while the server holds the writer's."
+  },
+  "mirror": {
+    "client/r02-late-answer-does-not-undo-a-newer-value-bare-value": "The answer to a value read after a crossing is applied although a newer value arrived while it was on its way: the client goes back to the older value, until a later read, if it makes one, brings the newer one.",
+    "client/r02-reread-after-crossing": "The answer to a value query is applied only when VALUE is a bare value: the array of the proposal, [0.25], is ignored for a parameter of one value.",
+    "client/r07-read-after-listen": "The answer to a value query is applied only when VALUE is a bare value: the array of the proposal, [0.75], is ignored for a parameter of one value.",
+    "client/r07-read-after-listen-websocket": "The answer to a value query is applied only when VALUE is a bare value: the array of the proposal, [0.75], is ignored for a parameter of one value.",
+    "client/r13-host-info-plain": "The client asks /?HOST_INFO=1.",
+    "client/r13-host-info-without-name": "A HOST_INFO that has no NAME is not taken as one: the client does not name itself.",
+    "client/r13-host-info-without-transport": "Without OSC_TRANSPORT the client does not start OSC streaming and writes on the WebSocket.",
+    "client/r13-path-added": "The node named by PATH_ADDED is created empty and never read.",
+    "client/r15-empty-type-is-read": "Reading a node whose TYPE is empty and whose VALUE is null ends the process (signal 11)."
+  }
+}

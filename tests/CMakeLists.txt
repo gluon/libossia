@@ -193,6 +193,14 @@ if(OSSIA_PROTOCOL_OSCQUERY)
     ossia_add_test(ReproJsonNumberFastMathTest "${CMAKE_CURRENT_SOURCE_DIR}/Network/ReproJsonNumberTest.cpp")
     target_compile_options(ossia_ReproJsonNumberFastMathTest PRIVATE -ffast-math)
   endif()
+  # The frames of spec/frames, replayed against the two servers and the mirror.
+  # The test reads spec/frames and tests/Network/SpecFramesKnown.json from the
+  # root of the repository, where ctest runs it
+  if(NOT WIN32)
+    ossia_add_test(SpecFramesTest "${CMAKE_CURRENT_SOURCE_DIR}/Network/SpecFramesTest.cpp")
+    set_tests_properties(ossia_target_SpecFramesTest PROPERTIES
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/..")
+  endif()
   # The mirror on the command line, to check it against another server
   add_executable(ossia_MirrorProbe "${CMAKE_CURRENT_SOURCE_DIR}/Network/MirrorProbe.cpp")
   target_compile_options(ossia_MirrorProbe PUBLIC ${OSSIA_COMPILE_OPTIONS})
