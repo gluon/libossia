@@ -168,6 +168,9 @@ struct oscquery_mirror_protocol::crossing_state
   std::unordered_map<std::string, sent_value> sent;
   // By address, the reading to come
   std::unordered_map<std::string, std::unique_ptr<boost::asio::steady_timer>> rereads;
+  // By address read again once, when its last value came from the server: an
+  // answer asked for before is older
+  std::unordered_map<std::string, std::chrono::steady_clock::time_point> received;
 };
 // The reads that follow a LISTEN. Every member under the mutex, but `tracked`.
 struct oscquery_mirror_protocol::listen_reads
@@ -727,8 +730,10 @@ bool oscquery_mirror_protocol::apply_value(const value_read& r, const rapidjson:
   {
     // An answer older than a write of this client would bring back the value
     // the write replaced
+    // nor one older than a value the server sent since it was asked
     const bool stale = (r.asked != std::chrono::steady_clock::time_point{}
-                        && written_since(r.address, r.asked))
+                        && (written_since(r.address, r.asked)
+                            || received_since(r.address, r.asked)))
                        || (r.unless_changed_from && addr->value() != *r.unless_changed_from);
     if(!stale && (!r.only_if_changed || json_parser::value_differs(*addr, *obj_value)))
     {
@@ -1941,6 +1946,26 @@ bool oscquery_mirror_protocol::written_recently(const std::string& address)
                 <= crossing_state::crossing_window;
 }
 
+void oscquery_mirror_protocol::note_received(std::string_view address)
+{
+  std::lock_guard lock{m_crossing->mutex};
+  // Only where a crossing was read again: the other addresses have no
+  // answer on its way that a value could overtake
+  if(m_crossing->rereads.empty())
+    return;
+  std::string a{address};
+  if(m_crossing->rereads.contains(a))
+    m_crossing->received[std::move(a)] = std::chrono::steady_clock::now();
+}
+
+bool oscquery_mirror_protocol::received_since(
+    const std::string& address, std::chrono::steady_clock::time_point t)
+{
+  std::lock_guard lock{m_crossing->mutex};
+  auto it = m_crossing->received.find(address);
+  return it != m_crossing->received.end() && it->second > t;
+}
+
 void oscquery_mirror_protocol::check_crossing(std::string_view address)
 {
   const auto now = std::chrono::steady_clock::now();
@@ -1993,6 +2018,7 @@ void oscquery_mirror_protocol::on_OSCMessage(
 
   // Before it is applied: a read answered meanwhile is older
   listen_value_arrived(m.AddressPattern());
+  note_received(m.AddressPattern());
   ossia::net::on_input_message<true>(
       m.AddressPattern(), ossia::net::osc_message_applier{m_id, m}, m_listening,
       *m_device, m_logger);
@@ -2186,6 +2212,7 @@ bool oscquery_mirror_protocol::on_WSMessage(
               if(path.empty() || path[0] != '/')
                 continue;
               listen_value_arrived(path);
+              note_received(path);
               auto node = ossia::net::find_node(m_device->get_root_node(), path);
               if(node)
               {

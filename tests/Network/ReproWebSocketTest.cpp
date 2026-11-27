@@ -439,6 +439,8 @@ struct changing_server
   std::string host_info, node_extra;
   // Answers 204 to the reading of the tree
   bool no_tree{};
+  // Called before a value read (/name?VALUE) is answered, with its path
+  std::function<void(const std::string&)> before_value;
   // Every text received: the requests and the commands of the clients
   std::vector<std::string> received;
   std::thread thread;
@@ -505,6 +507,15 @@ struct changing_server
     auto it = nodes.find(path.substr(1));
     if(it == nodes.end())
       throw ossia::node_not_found_error{path};
+    const float asked_value = it->second;
+    if(query != std::string::npos && before_value)
+    {
+      mutex.unlock();
+      before_value(path);
+      mutex.lock();
+      reply.data = "{\"VALUE\":" + std::to_string(asked_value) + "}";
+      return reply;
+    }
     reply.data = query == std::string::npos
                      ? node_json(it->first, it->second)
                      : "{\"VALUE\":" + std::to_string(it->second) + "}";
@@ -529,6 +540,16 @@ struct changing_server
     }
     for(auto& c : to)
       ws.send_message(c, text);
+  }
+  void send_value(const std::string& path, float v)
+  {
+    std::vector<ossia::net::ws_connection_handle> to;
+    {
+      std::lock_guard lock{mutex};
+      to = clients;
+    }
+    for(auto& c : to)
+      ws.send_binary_message(c, osc_float(path, v));
   }
   void path_changed(const std::string& path)
   {
@@ -1110,4 +1131,37 @@ TEST_CASE("WebSocket: renaming a container keeps who listens under it", "[rename
   CHECK(under == 1);
   CHECK(beside == 1);
   CHECK(called - before == 1);
+}
+
+// A server that does not arbitrate: the client reads the value again after
+// a crossing. The server answers the read with the value it had, then sends
+// a newer one, which arrives first. The late answer must not bring the older
+// value back.
+TEST_CASE("Mirror: a late answer does not undo a newer value", "[late-answer]")
+{
+  changing_server s;
+  mirror_under_test m{s.url()};
+  REQUIRE(m.updated);
+  REQUIRE(m.wait([&] { return m.alive("/f"); }));
+  auto* p = m.node("/f")->get_parameter();
+  p->add_callback([](const ossia::value&) {});
+  // The reads that follow the LISTEN are over
+  m.wait([] { return false; }, 2500);
+
+  std::atomic<int> reads{0};
+  s.before_value = [&](const std::string& path) {
+    // The value the answer holds was read; a newer one leaves first
+    reads++;
+    s.send_value(path, 3.f);
+    std::this_thread::sleep_for(150ms);
+  };
+  s.set("f", 2.f);
+  p->push_value(1.f);       // the client writes 1
+  s.send_value("/f", 2.f);  // and the server's 2 crosses it
+  m.wait([&] { return reads > 0; }, 2000);
+  m.wait([] { return false; }, 600);
+  std::printf("late-answer: read again %d time(s); the client holds %g (the server sent 2, answered 2 late, sent 3 meanwhile)\n",
+              reads.load(), m.value("/f"));
+  CHECK(reads >= 1);
+  CHECK(m.value("/f") == 3.f);
 }
