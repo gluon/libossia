@@ -281,13 +281,17 @@ TEST_CASE("Server: a server given another device leaves the first one", "[set-de
   auto ctx = ossia::net::create_network_context();
   const uint16_t ws = free_port(true);
   // The second device first: it outlives the server, which the first one owns
-  ossia::net::generic_device second{std::make_unique<ossia::net::multiplex_protocol>(), "second"};
-  ossia::net::generic_device first{std::make_unique<ossia::net::multiplex_protocol>(), "first"};
+  const std::string pid = std::to_string(::getpid());
+  ossia::net::generic_device second{
+      std::make_unique<ossia::net::multiplex_protocol>(), "second_" + pid};
+  ossia::net::generic_device first{
+      std::make_unique<ossia::net::multiplex_protocol>(), "first_" + pid};
+  // On every interface, the way that did not throw when asked to listen twice
   auto server = std::make_unique<ossia::oscquery_asio::oscquery_server_protocol_base>(
       ctx,
       std::vector<ossia::net::osc_server_configuration>{
-          ossia::net::udp_server_configuration{{{"127.0.0.1"}, free_port(false)}}},
-      ws, false, "127.0.0.1");
+          ossia::net::udp_server_configuration{{{"0.0.0.0"}, free_port(false)}}},
+      ws, false);
   auto* exposed = server.get();
   static_cast<ossia::net::multiplex_protocol&>(first.get_protocol()).expose_to(std::move(server));
   std::thread net([&] { ctx->run(); });
