@@ -12,6 +12,8 @@
 
 #include "include_catch.hpp"
 
+#include <fcntl.h>
+
 #include <future>
 #include <optional>
 
@@ -519,4 +521,102 @@ TEST_CASE("Server: a connection that sends nothing does not keep the server from
   ::close(mute);
   if(!stopped)
     std::this_thread::sleep_for(2s);
+}
+
+namespace
+{
+bool announced(const std::string& name, int ms = 2000)
+{
+  for(auto& d : ossia::net::list_oscquery_devices(std::chrono::milliseconds{ms}))
+    if(d.name == name)
+      return true;
+  return false;
+}
+int open_descriptors()
+{
+  int n = 0;
+  for(int fd = 0; fd < 1024; fd++)
+    if(::fcntl(fd, F_GETFD) != -1)
+      n++;
+  return n;
+}
+}
+
+// A device renamed while it is exposed is announced under its new name, and
+// no longer under the old one. Its address has not changed: no PATH_RENAMED.
+TEST_CASE("Server: a device renamed is announced under its new name", "[device-renamed]")
+{
+  const bool use_asio = GENERATE(false, true);
+  const std::string pid = std::to_string(::getpid()) + (use_asio ? "_asio" : "_api");
+  const std::string before = "renamed_before_" + pid, after = "renamed_after_" + pid;
+  auto ctx = ossia::net::create_network_context();
+  const uint16_t ws = free_port(true);
+  std::unique_ptr<ossia::net::generic_device> dev;
+  std::thread net;
+  if(use_asio)
+  {
+    dev = std::make_unique<ossia::net::generic_device>(
+        std::make_unique<ossia::net::multiplex_protocol>(), before);
+    static_cast<ossia::net::multiplex_protocol&>(dev->get_protocol())
+        .expose_to(std::make_unique<ossia::oscquery_asio::oscquery_server_protocol>(
+            ctx, free_port(false), ws, false));
+    net = std::thread([&] { ctx->run(); });
+  }
+  else
+  {
+    dev = std::make_unique<ossia::net::generic_device>(
+        std::make_unique<ossia::oscquery::oscquery_server_protocol>(free_port(false), ws), before);
+  }
+  add_float(dev->get_root_node(), "/f", 0.f);
+  REQUIRE(announced(before, 3000));
+  ws_client c{ws};
+  REQUIRE(c.connected());
+  std::this_thread::sleep_for(200ms);
+  c.take();
+
+  dev->set_name(after);
+  std::this_thread::sleep_for(500ms);
+  const bool new_name = announced(after, 3000);
+  const bool old_name = announced(before, 1500);
+  const int renamed = ws_client::count_text(c.take(), "PATH_RENAMED");
+  std::printf("device-renamed: %s: announced as %s: %d, still as %s: %d; PATH_RENAMED sent: %d\n",
+              use_asio ? "asio server" : "C API server", after.c_str(), int(new_name),
+              before.c_str(), int(old_name), renamed);
+  CHECK(new_name);
+  CHECK(!old_name);
+  CHECK(renamed == 0);
+  dev.reset();
+  if(use_asio)
+  {
+    ossia::net::stop_network_context(*ctx);
+    net.join();
+  }
+}
+
+// The server of the C API, stopped and kept, is no longer announced, as the
+// asio one; and looking for devices leaves nothing open behind it.
+TEST_CASE("Server: the C API server stopped is no longer announced", "[zeroconf-stop]")
+{
+  const std::string name = "stopped_api_" + std::to_string(::getpid());
+  ossia::net::generic_device dev{
+      std::make_unique<ossia::oscquery::oscquery_server_protocol>(
+          free_port(false), free_port(true)),
+      name};
+  REQUIRE(announced(name, 3000));
+  dev.get_protocol().stop();
+  std::this_thread::sleep_for(500ms);
+  const bool still = announced(name, 1500);
+  std::printf("zeroconf-stop: C API server stopped and kept: still announced %d\n", int(still));
+  CHECK(!still);
+}
+
+TEST_CASE("Zeroconf: looking for devices leaves no descriptor open", "[zeroconf-browser]")
+{
+  ossia::net::list_oscquery_devices(std::chrono::milliseconds{100});
+  const int before = open_descriptors();
+  for(int i = 0; i < 5; i++)
+    ossia::net::list_oscquery_devices(std::chrono::milliseconds{100});
+  const int after = open_descriptors();
+  std::printf("zeroconf-browser: descriptors open before 5 searches: %d, after: %d\n", before, after);
+  CHECK(after <= before);
 }

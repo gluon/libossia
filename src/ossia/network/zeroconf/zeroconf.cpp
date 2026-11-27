@@ -27,7 +27,9 @@ std::vector<minuit_connection_data> list_minuit_devices()
   std::vector<minuit_connection_data> cons;
 
 #if defined(OSSIA_DNSSD)
-  auto browser = new servus::Servus("_minuit._tcp");
+  // Destroyed on return: a browser kept would hold its connection to the
+  // mDNS service of the system for good
+  auto browser = std::make_unique<servus::Servus>("_minuit._tcp");
   browser->beginBrowsing(servus::Interface::IF_ALL);
   for(int i = 0; i < 500; i++)
   {
@@ -59,7 +61,7 @@ list_oscquery_devices(std::chrono::milliseconds timeout)
   std::vector<oscquery_connection_data> cons;
 
 #if defined(OSSIA_DNSSD)
-  auto browser = new servus::Servus("_oscjson._tcp");
+  auto browser = std::make_unique<servus::Servus>("_oscjson._tcp");
   browser->beginBrowsing(servus::Interface::IF_ALL);
   const auto steps = timeout.count() / 10;
   for(int64_t i = 0; i < steps; i++)

@@ -490,6 +490,11 @@ void oscquery_server_protocol::set_device(net::device_base& dev)
 
 void oscquery_server_protocol::stop()
 {
+  // Withdraw the announcements first, as the asio server does: a server
+  // stopped but not destroyed is no longer announced
+  m_zeroconfServerWS = {};
+  m_zeroconfServerOSC = {};
+
   try
   {
     m_oscServer->stop();
@@ -965,6 +970,13 @@ void oscquery_server_protocol::on_nodeRenamed(
     const net::node_base& n, std::string oldname)
 try
 {
+  // The device itself: its address is still "/", no path was renamed. Its
+  // name is what it is announced under: announced again, under the new one.
+  if(!n.get_parent())
+  {
+    update_zeroconf();
+    return;
+  }
   auto old_addr = n.osc_address();
   auto it = old_addr.find_last_of('/');
   old_addr.resize(it + 1);
