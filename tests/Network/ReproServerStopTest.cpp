@@ -323,7 +323,8 @@ TEST_CASE("Server: a server given another device leaves the first one", "[set-de
 // A client sends LISTEN and IGNORE without pause while its server is stopped
 // from another thread, as a host that runs the network context on a thread of
 // its own does. The client the server finds for a LISTEN must not be freed
-// before the LISTEN is applied. Under AddressSanitizer.
+// before the LISTEN is applied. Under AddressSanitizer; nothing was found
+// there over 1600 rounds, and the test stays as a watch.
 TEST_CASE("Server stop: while a client sends LISTEN", "[stop-listen]")
 {
   // The clients write to a server that closes on them

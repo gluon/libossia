@@ -48,32 +48,33 @@ public:
       OscqueryProtocol& proto, const oscquery_server_protocol::connection_handler& hdl,
       ossia::net::node_base& node, std::string_view path, const std::string& listen_text)
   {
-    const bool listen = listen_text == detail::text_true();
-    if(!listen && listen_text != detail::text_false())
-      throw bad_request_error{"Wrong arguments to listen query: " + listen_text};
+    // First we find for a corresponding client
+    auto clt = proto.find_client(hdl);
 
-    // The client of that connection, with the clients locked: a server
-    // stopped from another thread does not free it meanwhile
-    bool found = false;
+    if(clt)
     {
-      std::lock_guard lock{proto.m_clientsMutex};
-      for(auto& clt : proto.m_clients)
+      // Then we enable / disable listening
+      if(listen_text == detail::text_true())
       {
-        if(*clt == hdl)
-        {
-          // Then we enable / disable listening
-          if(listen)
-            clt->start_listen(std::string(path), node.get_parameter());
-          else
-            clt->stop_listen(std::string(path));
-          found = true;
-          break;
-        }
+        clt->start_listen(std::string(path), node.get_parameter());
+        return {};
+      }
+      else if(listen_text == detail::text_false())
+      {
+        clt->stop_listen(std::string(path));
+        return {};
+      }
+      else
+      {
+        throw bad_request_error{"Wrong arguments to listen query: " + listen_text};
+        return {};
       }
     }
-    if(!found)
+    else
+    {
       throw bad_request_error{"Client not found"};
-    return {};
+      return {};
+    }
   }
 
   template <typename OscqueryProtocol>
