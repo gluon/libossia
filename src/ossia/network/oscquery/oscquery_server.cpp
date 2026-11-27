@@ -449,15 +449,16 @@ void oscquery_server_protocol::set_device(net::device_base& dev)
       this);
   dev.on_node_renamed.connect<&oscquery_server_protocol::on_nodeRenamed>(this);
 
-  update_zeroconf();
-
   ossia::net::visit_parameters(
       dev.get_root_node(), [&](ossia::net::node_base& n, ossia::net::parameter_base& p) {
         if(p.callback_count() > 0)
           observe(p, true);
       });
 
+  // Throws when the port cannot be listened on
   m_websocketServer->listen(m_wsPort);
+  // Announced once it listens: never at a port another program holds
+  update_zeroconf();
   m_serverThread = std::thread{[&] {
     ossia::set_thread_name("ossia oscq srv");
     try

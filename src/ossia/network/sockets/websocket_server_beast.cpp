@@ -339,6 +339,19 @@ websocket_server_beast::~websocket_server_beast()
 void websocket_server_beast::listen(uint16_t port)
 {
   boost::beast::error_code ec;
+  // A port that cannot be opened, bound or listened on throws, as for
+  // listen(address, port), rather than leave a server that listens nowhere
+  // and says nothing: its device would be announced at the port of whoever
+  // holds it.
+  const auto check = [&](const char* what) {
+    if(!ec)
+      return;
+    const auto error = ec;
+    boost::beast::error_code ignored;
+    m_acceptor.close(ignored);
+    throw boost::system::system_error{
+        error, std::string("WebSocket server: ") + what + " port " + std::to_string(port)};
+  };
 
   // IPv4 only, unless dual stack was asked for: the OSC side of OSCQuery is
   // IPv4 (oscpack), and a server sends a client its values at the address it
@@ -350,17 +363,13 @@ void websocket_server_beast::listen(uint16_t port)
   {
     const boost::asio::ip::tcp::endpoint v4{boost::asio::ip::tcp::v4(), port};
     m_acceptor.open(v4.protocol(), ec);
-    if(ec)
-      return;
+    check("open");
     m_acceptor.set_option(boost::asio::socket_base::reuse_address(true), ec);
-    if(ec)
-      return;
+    check("set up");
     m_acceptor.bind(v4, ec);
-    if(ec)
-      return;
+    check("bind");
     m_acceptor.listen(boost::asio::socket_base::max_listen_connections, ec);
-    if(ec)
-      return;
+    check("listen on");
     do_accept();
     return;
   }
@@ -369,12 +378,10 @@ void websocket_server_beast::listen(uint16_t port)
   boost::asio::ip::tcp::endpoint endpoint{boost::asio::ip::tcp::v6(), port};
 
   m_acceptor.open(endpoint.protocol(), ec);
-  if(ec)
-    return;
+  check("open");
 
   m_acceptor.set_option(boost::asio::socket_base::reuse_address(true), ec);
-  if(ec)
-    return;
+  check("set up");
 
   // Allow both IPv4 and IPv6 connections on this socket
   m_acceptor.set_option(boost::asio::ip::v6_only(false), ec);
@@ -387,17 +394,14 @@ void websocket_server_beast::listen(uint16_t port)
     m_acceptor.close(ec);
     endpoint = boost::asio::ip::tcp::endpoint{boost::asio::ip::tcp::v4(), port};
     m_acceptor.open(endpoint.protocol(), ec);
-    if(ec)
-      return;
+    check("open");
     m_acceptor.set_option(boost::asio::socket_base::reuse_address(true), ec);
     m_acceptor.bind(endpoint, ec);
-    if(ec)
-      return;
+    check("bind");
   }
 
   m_acceptor.listen(boost::asio::socket_base::max_listen_connections, ec);
-  if(ec)
-    return;
+  check("listen on");
 
   do_accept();
 }

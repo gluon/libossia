@@ -483,18 +483,20 @@ void oscquery_server_protocol_base::set_device(net::device_base& dev)
       this);
   dev.on_node_renamed.connect<&oscquery_server_protocol_base::on_nodeRenamed>(this);
 
-  update_zeroconf();
-
   ossia::net::visit_parameters(
       dev.get_root_node(), [&](ossia::net::node_base& n, ossia::net::parameter_base& p) {
         if(p.callback_count() > 0)
           observe(p, true);
       });
 
+  // Throws when the port cannot be listened on
   if(bound_to_every_interface())
     m_websocketServer->listen(m_wsPort);
   else
     m_websocketServer->listen(m_bind, m_wsPort);
+
+  // Announced once it listens: never at a port another program holds
+  update_zeroconf();
 }
 
 void oscquery_server_protocol_base::stop()

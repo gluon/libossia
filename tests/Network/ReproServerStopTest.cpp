@@ -8,6 +8,7 @@
 #include "ReproCommon.hpp"
 
 #include <ossia/network/oscquery/oscquery_mirror.hpp>
+#include <ossia/network/zeroconf/zeroconf.hpp>
 
 #include "include_catch.hpp"
 
@@ -209,4 +210,66 @@ TEST_CASE("Server stop: a server exposed again answers HTTP", "[reexpose]")
   CHECK(connected);
   CHECK(error.empty());
   CHECK(after == 200);
+}
+
+// The WebSocket port of a server is held by another program. The server
+// cannot listen: its device is not made, and nothing is announced under its
+// name. Before, the failure was silent: the device was announced over mDNS at
+// a port where the other program answered.
+TEST_CASE("Server: a WebSocket port already taken is an error, and nothing is announced", "[listen-taken]")
+{
+  const bool use_asio = GENERATE(false, true);
+  // The other program: it listens on every interface
+  const int taken = ::socket(AF_INET, SOCK_STREAM, 0);
+  sockaddr_in addr{};
+  addr.sin_family = AF_INET;
+  addr.sin_addr.s_addr = htonl(INADDR_ANY);
+  REQUIRE(::bind(taken, (sockaddr*)&addr, sizeof(addr)) == 0);
+  REQUIRE(::listen(taken, 8) == 0);
+  socklen_t len = sizeof(addr);
+  ::getsockname(taken, (sockaddr*)&addr, &len);
+  const uint16_t port = ntohs(addr.sin_port);
+
+  const std::string name
+      = std::string(use_asio ? "taken_asio_" : "taken_api_") + std::to_string(::getpid());
+  bool made = false, announced = false;
+  std::string error;
+  auto browse = [&] {
+    for(auto& d : ossia::net::list_oscquery_devices(std::chrono::milliseconds{1500}))
+      if(d.name == name)
+        announced = true;
+  };
+  try
+  {
+    if(use_asio)
+    {
+      auto ctx = ossia::net::create_network_context();
+      ossia::net::generic_device dev{std::make_unique<ossia::net::multiplex_protocol>(), name};
+      static_cast<ossia::net::multiplex_protocol&>(dev.get_protocol())
+          .expose_to(std::make_unique<ossia::oscquery_asio::oscquery_server_protocol>(
+              ctx, free_port(false), port, false));
+      made = true;
+      browse();
+    }
+    else
+    {
+      ossia::net::generic_device dev{
+          std::make_unique<ossia::oscquery::oscquery_server_protocol>(free_port(false), port),
+          name};
+      made = true;
+      browse();
+    }
+  }
+  catch(const std::exception& e)
+  {
+    error = e.what();
+  }
+  if(!made)
+    browse();
+  ::close(taken);
+  std::printf("listen-taken: %s: port %d held by another socket: device made %d (%s), announced as %s: %d\n",
+              use_asio ? "asio server" : "C API server", int(port), int(made), error.c_str(),
+              name.c_str(), int(announced));
+  CHECK(!made);
+  CHECK(!announced);
 }
