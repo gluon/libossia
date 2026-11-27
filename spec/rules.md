@@ -65,9 +65,9 @@ Frames: `server/r05-read-only-not-written`, `server/r05-write-only-not-in-tree` 
 
 ## R6. `LISTEN` is strict, `IGNORE` stops
 
-A client receives the values of the addresses it listens to and no other. `LISTEN` is per address (the proposal: listening to `/foo` does not give `/foo/bar`). `IGNORE` stops the stream of that address. A renamed node keeps its listeners under its new address (the proposal, `PATH_RENAMED`), and a rename must not touch the listeners of another node whose name only starts the same.
+A client receives the values of the addresses it listens to and no other. `LISTEN` is per address (the proposal: listening to `/foo` does not give `/foo/bar`). `IGNORE` stops the stream of that address. A renamed node keeps its listeners under its new address (the proposal, `PATH_RENAMED`), and a rename must not touch the listeners of another node whose name only starts the same. A removed node loses its listeners with it: a node added later at the same address is another one, and a server must not send its values to who listened to the first. A client that follows an address must send `LISTEN` again when `PATH_ADDED` names it.
 
-Frames: `server/r06-listen-is-per-address`, `server/r06-listen-then-ignore`, `server/r06-nothing-without-listen`, `server/r06-removed-node-loses-listeners` (case; needs `host.remove`, `host.add`), `server/r06-rename-keeps-listeners` (case; needs `host.rename`), `server/r06-rename-spares-other-nodes` (case; needs `host.rename`).
+Frames: `server/r06-listen-is-per-address`, `server/r06-listen-then-ignore`, `server/r06-nothing-without-listen`, `server/r06-removed-node-loses-listeners` (needs `host.remove`, `host.add`), `client/r06-listen-again-on-path-added`, `server/r06-rename-keeps-listeners` (case; needs `host.rename`), `server/r06-rename-spares-other-nodes` (case; needs `host.rename`).
 
 ## R7. A client reads the value again after `LISTEN`
 
