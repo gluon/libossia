@@ -345,6 +345,9 @@ struct oscquery_mirror_protocol::http_queues
 
   // Paths removed, and when: a value read sent before is not an error
   std::deque<std::pair<std::string, std::chrono::steady_clock::time_point>> removed;
+  // Paths added, and when: read once the server has had time to describe them
+  std::deque<std::pair<std::string, std::chrono::steady_clock::time_point>> added;
+  std::unique_ptr<boost::asio::steady_timer> added_timer;
   // Readings of the tree answered, by path, and when
   std::unordered_map<std::string, std::chrono::steady_clock::time_point> tree_reads;
 
@@ -500,6 +503,8 @@ void oscquery_mirror_protocol::cleanup_connections()
   {
     std::lock_guard lock{m_queues->mutex};
     m_queues->error_timer.reset();
+    m_queues->added_timer.reset();
+    m_queues->added.clear();
   }
   {
     std::lock_guard lock{m_listenReads->mutex};
@@ -867,6 +872,80 @@ bool oscquery_mirror_protocol::fresh_from_tree(const std::string& address)
 void oscquery_mirror_protocol::read_path(const std::string& path)
 {
   queue_tree_reading(path, false);
+}
+
+void oscquery_mirror_protocol::note_path_added(std::string path)
+{
+  {
+    std::lock_guard lock{m_queues->mutex};
+    if(!m_queues->alive)
+      return;
+    m_queues->added.emplace_back(std::move(path), std::chrono::steady_clock::now());
+  }
+  arm_added_timer();
+}
+
+void oscquery_mirror_protocol::arm_added_timer()
+{
+  std::lock_guard lock{m_queues->mutex};
+  auto& q = *m_queues;
+  if(!q.alive || q.added.empty() || q.added_timer)
+    return;
+  q.added_timer = std::make_unique<boost::asio::steady_timer>(m_http->context);
+  q.added_timer->expires_at(q.added.front().second + added_settle_delay);
+  q.added_timer->async_wait(
+      [this, weak = std::weak_ptr<http_queues>{m_queues}](
+          const boost::system::error_code& ec) {
+    if(ec)
+      return;
+    if(auto q = weak.lock())
+      check_added_paths();
+  });
+}
+
+void oscquery_mirror_protocol::check_added_paths()
+{
+  // On the HTTP thread, from the timer
+  std::vector<std::string> due;
+  {
+    std::lock_guard lock{m_queues->mutex};
+    auto& q = *m_queues;
+    if(!q.alive)
+      return;
+    q.added_timer.reset();
+    const auto now = std::chrono::steady_clock::now();
+    while(!q.added.empty() && now - q.added.front().second >= added_settle_delay)
+    {
+      due.push_back(std::move(q.added.front().first));
+      q.added.pop_front();
+    }
+  }
+  arm_added_timer();
+  if(due.empty())
+    return;
+  // The tree belongs to the thread that runs the commands; in commands of a
+  // few paths each, so that a polled mirror stops between two when a large
+  // tree is being added
+  constexpr std::size_t per_command = 256;
+  for(std::size_t begin = 0; begin < due.size(); begin += per_command)
+  {
+    const auto end = std::min(due.size(), begin + per_command);
+    m_functionQueue.enqueue(
+        [this, paths = std::vector<std::string>(
+                   std::make_move_iterator(due.begin() + begin),
+                   std::make_move_iterator(due.begin() + end))] {
+      for(const auto& path : paths)
+      {
+        auto node = ossia::net::find_node(m_device->get_root_node(), path);
+        // Described since, by its server or by a reading of an ancestor
+        if(!node || node->get_parameter() || !node->children().empty())
+          continue;
+        read_path(path);
+      }
+    });
+  }
+  if(m_commandCallback)
+    m_commandCallback();
 }
 
 void oscquery_mirror_protocol::queue_tree_reading(std::string path, bool name_space)
@@ -2133,6 +2212,7 @@ bool oscquery_mirror_protocol::on_WSMessage(
               m_functionQueue.enqueue(
                   [this, f = std::move(full_path), doc = std::move(data)] {
                 json_parser::parse_path_added(m_device->get_root_node(), f, *doc);
+                note_path_added(f);
               });
             }
           }

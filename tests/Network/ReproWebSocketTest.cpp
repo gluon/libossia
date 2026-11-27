@@ -914,3 +914,48 @@ TEST_CASE("Mirror: get_host_info while HOST_INFO is answered", "[host-info-race]
     CHECK(seen > 0);
   }
 }
+
+// Proposal, line 167: PATH_ADDED gives the address of the new node and
+// nothing else; the client asks for it. A server of this library goes on to
+// describe the node, another one does not.
+TEST_CASE("Mirror: a node named by PATH_ADDED alone is read", "[path-added]")
+{
+  changing_server s;
+  mirror_under_test m{s.url()};
+  REQUIRE(m.updated);
+  REQUIRE(m.wait([&] { return m.alive("/f"); }));
+  std::this_thread::sleep_for(300ms); // the WebSocket is up
+
+  s.set("added", 1.5f);
+  s.send_text(R"({"COMMAND":"PATH_ADDED","DATA":"/added"})");
+  const bool appeared = m.wait([&] { return m.alive("/added"); });
+  const bool read = m.wait([&] { return m.value("/added") == 1.5f; }, 2000);
+  std::printf("path-added: node there %d, its parameter and value read %d (value %g); /added asked %d time(s)\n",
+              int(appeared), int(read), m.value("/added"), s.count_received("/added"));
+  CHECK(appeared);
+  CHECK(read);
+  CHECK(s.count_received("/added") == 1);
+}
+
+// A server of this library describes the node it adds: the client still gets
+// its parameter and its value, and the group it is in.
+TEST_CASE("Mirror: a node added by a server of this library gets its value", "[path-added]")
+{
+  asio_server s;
+  add_float(s.root(), "/f", 0.5f);
+  s.start();
+  mirror_under_test m{"ws://127.0.0.1:" + std::to_string(s.ws)};
+  REQUIRE(m.updated);
+  REQUIRE(m.wait([&] { return m.alive("/f"); }));
+  std::this_thread::sleep_for(300ms);
+  add_float(s.root(), "/group/added", 1.5f);
+  ossia::net::create_node(s.root(), "/empty");
+  const bool read = m.wait([&] { return m.value("/group/added") == 1.5f; }, 3000);
+  // Past the delay after which a node still empty is asked for
+  m.wait([] { return false; }, 600);
+  std::printf("path-added: with a server of this library: value read %d\n", int(read));
+  CHECK(read);
+  CHECK(m.alive("/group"));
+  CHECK(m.alive("/empty"));
+  CHECK(m.value("/group/added") == 1.5f);
+}

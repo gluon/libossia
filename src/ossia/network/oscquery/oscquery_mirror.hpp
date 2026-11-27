@@ -327,6 +327,14 @@ private:
   // if one is under way, asked before this, that one is asked once more.
   void queue_tree_reading(std::string path, bool name_space);
   void pump_tree_queue();
+  // PATH_ADDED gives an address and nothing else. A server of this library
+  // then describes the node (ATTRIBUTES_CHANGED) and what is under it
+  // (PATH_ADDED); another one says no more, as the proposal has it. A node
+  // still empty added_settle_delay after it was added is asked for.
+  static constexpr std::chrono::milliseconds added_settle_delay{200};
+  void note_path_added(std::string path);
+  void arm_added_timer();
+  void check_added_paths();
 
   void ws_send_message(const std::string& str);
   void ws_send_binary_message(const std::string& str);
