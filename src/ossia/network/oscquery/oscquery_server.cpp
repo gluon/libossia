@@ -423,9 +423,9 @@ void oscquery_server_protocol::set_device(net::device_base& dev)
     auto& old = *m_device;
     old.on_node_created.disconnect<&oscquery_server_protocol::on_nodeCreated>(this);
     old.on_node_removing.disconnect<&oscquery_server_protocol::on_nodeRemoved>(this);
-    dev.on_parameter_created.disconnect<&oscquery_server_protocol::on_parameterChanged>(
+    old.on_parameter_created.disconnect<&oscquery_server_protocol::on_parameterChanged>(
         this);
-    dev.on_parameter_removing.disconnect<&oscquery_server_protocol::on_parameterChanged>(
+    old.on_parameter_removing.disconnect<&oscquery_server_protocol::on_parameterChanged>(
         this);
     old.on_attribute_modified.disconnect<&oscquery_server_protocol::on_attributeChanged>(
         this);
@@ -965,14 +965,10 @@ try
     for(auto& client_p : m_clients)
     {
       auto& client = *client_p;
+      // The node and what is under it: a client that listens to a
+      // parameter of a renamed container still listens to it
       std::lock_guard lck{client.listeningMutex};
-      auto it = client.listening.find(old_addr);
-      if(it != client.listening.end())
-      {
-        auto v = it->second;
-        client.listening.erase(it);
-        client.listening.insert({n.osc_address(), v});
-      }
+      ossia::rename_addresses(client.listening, old_addr, n.osc_address());
     }
   }
   const auto mess = json_writer::path_renamed(old_addr, n.osc_address());

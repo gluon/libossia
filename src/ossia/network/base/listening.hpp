@@ -7,6 +7,39 @@
 
 namespace ossia
 {
+//! Whether address is the address prefix or one under it: /foo holds /foo
+//! and /foo/bar, not /foobar
+constexpr bool address_at_or_under(std::string_view address, std::string_view prefix) noexcept
+{
+  return address.size() >= prefix.size() && address.substr(0, prefix.size()) == prefix
+         && (address.size() == prefix.size() || address[prefix.size()] == '/'
+             || (!prefix.empty() && prefix.back() == '/'));
+}
+
+//! A node moved from oldk to newk: what map holds by address at oldk or
+//! under it is held at newk or under it
+template <typename Map>
+void rename_addresses(
+    Map& map, const typename Map::key_type& oldk, const typename Map::key_type& newk)
+{
+  using key_type = typename Map::key_type;
+  using mapped_type = typename Map::mapped_type;
+  ossia::small_vector<std::pair<key_type, mapped_type>, 8> cache;
+
+  for(auto& [k, v] : map)
+  {
+    if(address_at_or_under(k, oldk))
+      cache.emplace_back(k, v);
+  }
+
+  for(auto&& e : std::move(cache))
+  {
+    map.erase(e.first);
+    e.first.replace(0, oldk.length(), newk);
+    map.insert({std::move(e.first), std::move(e.second)});
+  }
+}
+
 // MOVEME
 template <typename T>
 struct locked_map
@@ -52,24 +85,7 @@ public:
   void rename(const key_type& oldk, const key_type& newk)
   {
     lock_t lock(m_mutex);
-
-    ossia::small_vector<std::pair<key_type, mapped_type>, 8> cache;
-
-    for(auto& [k, v] : m_map)
-    {
-      if(string_starts_with(k, oldk))
-        cache.emplace_back(k, std::move(v));
-    }
-
-    if(!cache.empty())
-    {
-      for(auto&& e : std::move(cache))
-      {
-        m_map.erase(e.first);
-        e.first.replace(0, oldk.length(), newk);
-        m_map.insert({std::move(e.first), std::move(e.second)});
-      }
-    }
+    rename_addresses(m_map, oldk, newk);
   }
 
   void insert(const value_type& m)

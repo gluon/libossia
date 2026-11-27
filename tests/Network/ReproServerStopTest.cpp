@@ -273,3 +273,96 @@ TEST_CASE("Server: a WebSocket port already taken is an error, and nothing is an
   CHECK(!made);
   CHECK(!announced);
 }
+
+// A server given another device no longer follows the one it left: a
+// parameter made there is not told to its clients.
+TEST_CASE("Server: a server given another device leaves the first one", "[set-device-again]")
+{
+  auto ctx = ossia::net::create_network_context();
+  const uint16_t ws = free_port(true);
+  // The second device first: it outlives the server, which the first one owns
+  ossia::net::generic_device second{std::make_unique<ossia::net::multiplex_protocol>(), "second"};
+  ossia::net::generic_device first{std::make_unique<ossia::net::multiplex_protocol>(), "first"};
+  auto server = std::make_unique<ossia::oscquery_asio::oscquery_server_protocol_base>(
+      ctx,
+      std::vector<ossia::net::osc_server_configuration>{
+          ossia::net::udp_server_configuration{{{"127.0.0.1"}, free_port(false)}}},
+      ws, false, "127.0.0.1");
+  auto* exposed = server.get();
+  static_cast<ossia::net::multiplex_protocol&>(first.get_protocol()).expose_to(std::move(server));
+  std::thread net([&] { ctx->run(); });
+  exposed->set_device(second);
+  std::this_thread::sleep_for(100ms);
+
+  ws_client c{ws};
+  REQUIRE(c.connected());
+  std::this_thread::sleep_for(100ms);
+  add_float(first.get_root_node(), "/on_first", 1.f);
+  std::this_thread::sleep_for(300ms);
+  const auto of_first = c.take();
+  add_float(second.get_root_node(), "/on_second", 2.f);
+  std::this_thread::sleep_for(300ms);
+  const auto of_second = c.take();
+  std::printf("set-device-again: %zu message(s) for a parameter of the device left, %zu for one of the device held\n",
+              of_first.size(), of_second.size());
+  CHECK(of_first.empty());
+  CHECK(ws_client::count_text(of_second, "/on_second") > 0);
+
+  static_cast<ossia::net::multiplex_protocol&>(first.get_protocol()).stop_expose_to(*exposed);
+  ossia::net::stop_network_context(*ctx);
+  net.join();
+}
+
+// A client sends LISTEN and IGNORE without pause while its server is stopped
+// from another thread, as a host that runs the network context on a thread of
+// its own does. The client the server finds for a LISTEN must not be freed
+// before the LISTEN is applied. Under AddressSanitizer.
+TEST_CASE("Server stop: while a client sends LISTEN", "[stop-listen]")
+{
+  int connected = 0;
+  const int rounds = 150;
+  for(int round = 0; round < rounds; round++)
+  {
+    auto ctx = ossia::net::create_network_context();
+    ossia::net::generic_device dev{std::make_unique<ossia::net::multiplex_protocol>(), "stop_listen"};
+    for(int i = 0; i < 8; i++)
+      add_float(dev.get_root_node(), "/p" + std::to_string(i), 0.f);
+    auto& multiplex = static_cast<ossia::net::multiplex_protocol&>(dev.get_protocol());
+    const uint16_t ws = free_port(true);
+    auto server = std::make_unique<ossia::oscquery_asio::oscquery_server_protocol>(
+        ctx, free_port(false), ws, false, "127.0.0.1");
+    auto* exposed = server.get();
+    multiplex.expose_to(std::move(server));
+    std::thread net([&] { ctx->run(); });
+
+    std::atomic_bool stop{false};
+    std::vector<std::thread> clients;
+    std::atomic<int> up{0};
+    for(int k = 0; k < 3; k++)
+      clients.emplace_back([&, k] {
+        ws_client c{ws};
+        if(!c.connected())
+          return;
+        up++;
+        for(int i = 0; !stop && c.connected(); i++)
+        {
+          const std::string path = "/p" + std::to_string((i + k) % 8);
+          c.command("LISTEN", path);
+          c.send_text(path + "?LISTEN=true");
+          c.command("IGNORE", path);
+        }
+      });
+    for(int i = 0; i < 400 && up < 3; i++)
+      std::this_thread::sleep_for(1ms);
+    connected += up;
+    std::this_thread::sleep_for(std::chrono::microseconds(500 + 37 * (round % 40)));
+    multiplex.stop_expose_to(*exposed);
+    stop = true;
+    for(auto& t : clients)
+      t.join();
+    ossia::net::stop_network_context(*ctx);
+    net.join();
+  }
+  std::printf("stop-listen: %d clients connected over %d rounds\n", connected, rounds);
+  CHECK(connected > rounds);
+}

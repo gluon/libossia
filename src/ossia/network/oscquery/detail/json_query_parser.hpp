@@ -194,27 +194,43 @@ struct json_query_answerer
     return {};
   }
 
+  // f(client) for the client of that connection, with the clients locked: a
+  // server stopped from another thread does not free the client under f.
+  // False when the client is gone.
+  template <typename Protocol, typename F>
+  static bool with_client(
+      Protocol& proto, const typename Protocol::connection_handler& hdl, F&& f)
+  {
+    std::lock_guard lock{proto.m_clientsMutex};
+    for(auto& clt : proto.m_clients)
+    {
+      if(*clt == hdl)
+      {
+        f(*clt);
+        return true;
+      }
+    }
+    return false;
+  }
+
   template <typename Protocol>
   static json_writer::string_t handle_listen(
       Protocol& proto, const typename Protocol::connection_handler& hdl,
       const rapidjson::Document& doc)
   {
-    // First we find for a corresponding client
-    auto clt = proto.find_client(hdl);
-
-    if(!clt)
-      throw bad_request_error{"Client not found"};
-
     auto m = doc.FindMember("DATA");
-    if(m == doc.MemberEnd() || !m->value.IsString())
-      return {};
+    const bool has_data = m != doc.MemberEnd() && m->value.IsString();
+    std::vector<ossia::net::node_base*> nodes;
+    if(has_data)
+      nodes = ossia::net::find_nodes(
+          proto.get_device().get_root_node(), m->value.GetString());
 
-    auto nodes = ossia::net::find_nodes(
-        proto.get_device().get_root_node(), m->value.GetString());
-    for(auto n : nodes)
-    {
-      clt->start_listen(n->osc_address(), n->get_parameter());
-    }
+    const bool found = with_client(proto, hdl, [&](auto& clt) {
+      for(auto n : nodes)
+        clt.start_listen(n->osc_address(), n->get_parameter());
+    });
+    if(!found)
+      throw bad_request_error{"Client not found"};
     return {};
   }
 
@@ -223,22 +239,19 @@ struct json_query_answerer
       Protocol& proto, const typename Protocol::connection_handler& hdl,
       const rapidjson::Document& doc)
   {
-    // First we find for a corresponding client
-    auto clt = proto.find_client(hdl);
-
-    if(!clt)
-      throw bad_request_error{"Client not found"};
-
     auto m = doc.FindMember("DATA");
-    if(m == doc.MemberEnd() || !m->value.IsString())
-      return {};
+    const bool has_data = m != doc.MemberEnd() && m->value.IsString();
+    std::vector<ossia::net::node_base*> nodes;
+    if(has_data)
+      nodes = ossia::net::find_nodes(
+          proto.get_device().get_root_node(), m->value.GetString());
 
-    auto nodes = ossia::net::find_nodes(
-        proto.get_device().get_root_node(), m->value.GetString());
-    for(auto n : nodes)
-    {
-      clt->stop_listen(n->osc_address());
-    }
+    const bool found = with_client(proto, hdl, [&](auto& clt) {
+      for(auto n : nodes)
+        clt.stop_listen(n->osc_address());
+    });
+    if(!found)
+      throw bad_request_error{"Client not found"};
     return {};
   }
 };

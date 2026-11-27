@@ -229,6 +229,7 @@ protected:
   // The local ports
   uint16_t m_wsPort{};
   std::string m_bind;
+  bool m_wsListens{};
 
   // Will only send changes through WS
   std::atomic_bool m_forceWS{};

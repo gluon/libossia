@@ -1070,3 +1070,44 @@ TEST_CASE("Mirror: 204 for the tree is an answer", "[no-content]")
   CHECK(!m.updated);
   CHECK(ms < 1500);
 }
+
+// Proposal, line 165: PATH_RENAMED. A client that listens to a parameter of
+// a container still receives it after the container is renamed, and renaming
+// /foo leaves /foobar alone: on the server too, where a callback on /foobar
+// still gets what a client writes there.
+TEST_CASE("WebSocket: renaming a container keeps who listens under it", "[rename-listen]")
+{
+  const bool use_asio = GENERATE(false, true);
+  server_under_test s{use_asio, [](auto& root) {
+    add_float(root, "/foo/bar", 0.f);
+    add_float(root, "/foobar", 0.f);
+  }};
+  std::atomic<int> called{0};
+  s.param("/foobar")->add_callback([&](const ossia::value&) { called++; });
+  ws_client c{s.ws()};
+  REQUIRE(c.connected());
+  c.command("LISTEN", "/foo/bar");
+  c.command("LISTEN", "/foobar");
+  std::this_thread::sleep_for(300ms);
+  c.take();
+
+  ossia::net::find_node(s.dev().get_root_node(), "/foo")->set_name("baz");
+  std::this_thread::sleep_for(200ms);
+  const auto renamed = ws_client::count_text(c.take(), "PATH_RENAMED");
+  REQUIRE(ossia::net::find_node(s.dev().get_root_node(), "/baz/bar"));
+  s.param("/baz/bar")->push_value(1.f);
+  s.param("/foobar")->push_value(2.f);
+  std::this_thread::sleep_for(300ms);
+  const auto frames = c.take();
+  const auto under = ws_client::messages(frames, "/baz/bar").size();
+  const auto beside = ws_client::messages(frames, "/foobar").size();
+  const int before = called;
+  c.send_binary(osc_float("/foobar", 5.f));
+  std::this_thread::sleep_for(300ms);
+  std::printf("rename-listen: %s: PATH_RENAMED %d; after /foo became /baz: %zu value(s) of /baz/bar, %zu of /foobar; callback of /foobar on a client's write: %d\n",
+              s.name(), int(renamed), under, beside, called - before);
+  CHECK(renamed == 1);
+  CHECK(under == 1);
+  CHECK(beside == 1);
+  CHECK(called - before == 1);
+}

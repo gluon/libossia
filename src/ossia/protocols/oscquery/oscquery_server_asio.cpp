@@ -456,9 +456,9 @@ void oscquery_server_protocol_base::set_device(net::device_base& dev)
     old.on_node_created.disconnect<&oscquery_server_protocol_base::on_nodeCreated>(this);
     old.on_node_removing.disconnect<&oscquery_server_protocol_base::on_nodeRemoved>(
         this);
-    dev.on_parameter_created
+    old.on_parameter_created
         .disconnect<&oscquery_server_protocol_base::on_parameterChanged>(this);
-    dev.on_parameter_removing
+    old.on_parameter_removing
         .disconnect<&oscquery_server_protocol_base::on_parameterChanged>(this);
     old.on_attribute_modified
         .disconnect<&oscquery_server_protocol_base::on_attributeChanged>(this);
@@ -489,11 +489,16 @@ void oscquery_server_protocol_base::set_device(net::device_base& dev)
           observe(p, true);
       });
 
-  // Throws when the port cannot be listened on
-  if(bound_to_every_interface())
-    m_websocketServer->listen(m_wsPort);
-  else
-    m_websocketServer->listen(m_bind, m_wsPort);
+  // Throws when the port cannot be listened on. A server given another
+  // device listens already.
+  if(!m_wsListens)
+  {
+    if(bound_to_every_interface())
+      m_websocketServer->listen(m_wsPort);
+    else
+      m_websocketServer->listen(m_bind, m_wsPort);
+    m_wsListens = true;
+  }
 
   // Announced once it listens: never at a port another program holds
   update_zeroconf();
@@ -1001,14 +1006,10 @@ try
     for(auto& client_p : m_clients)
     {
       auto& client = *client_p;
+      // The node and what is under it: a client that listens to a
+      // parameter of a renamed container still listens to it
       std::lock_guard lck{client.listeningMutex};
-      auto it = client.listening.find(old_addr);
-      if(it != client.listening.end())
-      {
-        auto v = it->second;
-        client.listening.erase(it);
-        client.listening.insert({n.osc_address(), v});
-      }
+      ossia::rename_addresses(client.listening, old_addr, n.osc_address());
     }
   }
   const auto mess
