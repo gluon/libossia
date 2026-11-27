@@ -266,7 +266,18 @@ bool oscquery_server_protocol_base::push_impl(const T& addr, const ossia::value&
 bool oscquery_server_protocol_base::push(
     const net::parameter_base& addr, const ossia::value& v)
 {
-  return push_impl(addr, v);
+  const bool sent = push_impl(addr, v);
+  // The host sets its value, then sends it here. A write of a client applied
+  // between the two is the value the parameter holds, and it found nothing
+  // sent to cross: the clients would keep the host's value, the device the
+  // client's. The value held follows the one that was pushed.
+  if(sent)
+  {
+    const auto held = bound_value(addr, addr.value());
+    if(held.valid() && held != bound_value(addr, v))
+      push_impl(addr, held);
+  }
+  return sent;
 }
 
 bool oscquery_server_protocol_base::push_raw(const net::full_parameter_data& addr)
