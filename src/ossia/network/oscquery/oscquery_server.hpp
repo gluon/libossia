@@ -60,6 +60,8 @@ public:
   bool push_raw(const ossia::net::full_parameter_data& parameter_base) override;
   bool push_bundle(const std::vector<const ossia::net::parameter_base*>&) override;
   bool push_raw_bundle(const std::vector<ossia::net::full_parameter_data>&) override;
+  bool push_bundle(std::span<ossia::bundle_element>) override;
+  bool push_bundle_bounded(std::span<ossia::bundle_element>) override;
   bool echo_incoming_message(
       const ossia::net::message_origin_identifier&, const ossia::net::parameter_base&,
       const ossia::value& v) override;
@@ -126,6 +128,12 @@ private:
   // After the write: its answer, when it left the address with another value
   // than sent. The answer opens no window.
   void answer_crossing(std::string_view address, uintptr_t origin, const ossia::value& sent);
+
+  // A bundle to a client: over UDP when it streams and nothing in it is
+  // critical, over its WebSocket otherwise
+  void write_to(oscquery_client& client, std::string_view data, bool critical);
+  template <typename Elements, typename AddressOf, typename Send>
+  bool write_to_listeners(Elements& elements, AddressOf address_of, Send send);
 
   // List of connected clients
   oscquery_client* find_client(const connection_handler& hdl);

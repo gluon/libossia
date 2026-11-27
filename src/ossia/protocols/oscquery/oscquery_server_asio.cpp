@@ -27,6 +27,7 @@
 #include <ossia/network/oscquery/detail/oscquery_protocol_common.hpp>
 #include <ossia/network/oscquery/detail/outbound_visitor.hpp>
 #include <ossia/network/oscquery/detail/query_parser.hpp>
+#include <ossia/network/oscquery/detail/server_bundles.hpp>
 #include <ossia/network/sockets/udp_socket.hpp>
 #include <ossia/network/sockets/websocket_server_beast.hpp>
 #include <ossia/protocols/oscquery/oscquery_client_asio.hpp>
@@ -174,54 +175,19 @@ void oscquery_server_protocol_base::write_to(
     m_websocketServer->send_binary_message(client.connection, data);
 }
 
-// The value of a parameter that can only be written is read by no client:
-// it is not in the tree, and it is not sent to those that listen to it.
-static bool write_only(const ossia::net::parameter_base* p)
-{
-  return p->get_access() == ossia::access_mode::SET;
-}
-static bool write_only(const ossia::net::full_parameter_data& p)
-{
-  return p.get_access() == ossia::access_mode::SET;
-}
-static bool write_only(const ossia::bundle_element& e)
-{
-  return e.parameter->get_access() == ossia::access_mode::SET;
-}
+using ossia::oscquery::detail::write_only;
 
-// A bundle holds several addresses, and each client gets those it listens to:
-// the clients that get them all share one bundle.
+// A bundle holds several addresses, and each client gets those it listens to
 template <typename Elements, typename AddressOf, typename Send>
 bool oscquery_server_protocol_base::write_to_listeners(
     Elements& elements, AddressOf address_of, Send send)
 {
-  using element = std::decay_t<decltype(*std::begin(elements))>;
   lock_t lock(m_clientsMutex);
-  bool ok = true;
-  std::vector<oscquery_client*> whole;
-  for(auto& client_p : m_clients)
-  {
-    auto& client = *client_p;
-    std::vector<element> subset;
-    for(auto& e : elements)
-      if(!write_only(e) && client.listens_to(address_of(e)))
-        subset.push_back(e);
-
-    if(subset.size() == std::size(elements))
-      whole.push_back(&client);
-    else if(!subset.empty())
-      ok &= send(subset, [&](std::string_view data, bool critical) {
-        write_to(client, data, critical);
-        return true;
+  return ossia::oscquery::detail::write_to_listeners(
+      m_clients, elements, address_of, send,
+      [this](oscquery_client& client, std::string_view data, bool critical) {
+    write_to(client, data, critical);
       });
-  }
-  if(!whole.empty())
-    ok &= send(elements, [&](std::string_view data, bool critical) {
-      for(auto* client : whole)
-        write_to(*client, data, critical);
-      return true;
-    });
-  return ok;
 }
 
 template <typename T>
@@ -311,8 +277,8 @@ bool oscquery_server_protocol_base::push_raw(const net::full_parameter_data& add
 bool oscquery_server_protocol_base::push_bundle(
     const std::vector<const ossia::net::parameter_base*>& addresses)
 {
-  using namespace ossia::net;
-  using OscVersion = osc_extended_policy;
+  using OscVersion = ossia::net::osc_extended_policy;
+  using element = const ossia::net::parameter_base* const;
 
   for(auto* p : addresses)
     if(!write_only(p))
@@ -320,19 +286,16 @@ bool oscquery_server_protocol_base::push_bundle(
   return write_to_listeners(
       addresses, [](auto* p) -> std::string_view { return ossia::net::osc_address(*p); },
       [](const auto& list, auto write) {
-    if(auto bundle
-       = ossia::net::make_bundle(ossia::net::bundle_client_policy<OscVersion>{}, list))
-      return write(
-          std::string_view{bundle->data.data(), bundle->data.size()}, bundle->critical);
-    return false;
+    return ossia::oscquery::detail::write_parameters_bundles(
+        std::span<element>(list), ossia::net::bundle_client_policy<OscVersion>{}, write);
       });
 }
 
 bool oscquery_server_protocol_base::push_raw_bundle(
     const std::vector<ossia::net::full_parameter_data>& addresses)
 {
-  using namespace ossia::net;
-  using OscVersion = osc_extended_policy;
+  using OscVersion = ossia::net::osc_extended_policy;
+  using element = const ossia::net::full_parameter_data;
 
   for(auto& p : addresses)
     if(!write_only(p))
@@ -340,50 +303,14 @@ bool oscquery_server_protocol_base::push_raw_bundle(
   return write_to_listeners(
       addresses, [](auto& p) -> std::string_view { return ossia::net::osc_address(p); },
       [](const auto& list, auto write) {
-    if(auto bundle
-       = ossia::net::make_bundle(ossia::net::bundle_client_policy<OscVersion>{}, list))
-      return write(
-          std::string_view{bundle->data.data(), bundle->data.size()}, bundle->critical);
-    return false;
+    return ossia::oscquery::detail::write_parameters_bundles(
+        std::span<element>(list), ossia::net::bundle_client_policy<OscVersion>{}, write);
       });
 }
 
 // A bundle of values, each element with its own value (a parameter may come
 // several times). Sent to the clients in OSC bundles of at most 1400 bytes:
 // over UDP they stay under a usual Ethernet MTU.
-template <typename Policy>
-static bool push_values_bundle(
-    std::span<ossia::bundle_element> elements, Policy policy,
-    const std::function<bool(std::string_view, bool)>& write)
-{
-  constexpr std::size_t header = 16; // "#bundle\0" and the time tag
-  constexpr std::size_t limit = 1400;
-  bool ok = !elements.empty();
-  std::size_t begin = 0, size = header;
-  auto send = [&](std::size_t end) {
-    if(end == begin)
-      return;
-    ossia::net::make_bundle_bounded(
-        policy, std::span<ossia::bundle_element>(elements.data() + begin, end - begin),
-        [&](const ossia::net::bundle& b) {
-      ok &= write(std::string_view{b.data.data(), b.data.size()}, b.critical);
-        });
-    begin = end;
-    size = header;
-  };
-  for(std::size_t i = 0; i < elements.size(); i++)
-  {
-    auto& [param, value] = elements[i];
-    const std::size_t message
-        = 4 + ossia::oscquery::osc_writer::to_message(*param, value).size();
-    if(i > begin && size + message > limit)
-      send(i);
-    size += message;
-  }
-  send(elements.size());
-  return ok;
-}
-
 bool oscquery_server_protocol_base::push_bundle(std::span<ossia::bundle_element> elements)
 {
   using OscVersion = ossia::net::osc_extended_policy;
@@ -394,8 +321,9 @@ bool oscquery_server_protocol_base::push_bundle(std::span<ossia::bundle_element>
       elements,
       [](auto& e) -> std::string_view { return ossia::net::osc_address(*e.parameter); },
       [](auto& list, auto write) {
-    return push_values_bundle(
-        std::span<ossia::bundle_element>(list), ossia::net::bundle_server_policy<OscVersion>{}, write);
+    return ossia::oscquery::detail::write_values_bundles(
+        std::span<ossia::bundle_element>(list),
+        ossia::net::bundle_server_policy<OscVersion>{}, write);
       });
 }
 
@@ -410,8 +338,9 @@ bool oscquery_server_protocol_base::push_bundle_bounded(
       elements,
       [](auto& e) -> std::string_view { return ossia::net::osc_address(*e.parameter); },
       [](auto& list, auto write) {
-    return push_values_bundle(
-        std::span<ossia::bundle_element>(list), ossia::net::bundle_bounded_server_policy<OscVersion>{}, write);
+    return ossia::oscquery::detail::write_values_bundles(
+        std::span<ossia::bundle_element>(list),
+        ossia::net::bundle_bounded_server_policy<OscVersion>{}, write);
       });
 }
 

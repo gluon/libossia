@@ -14,6 +14,7 @@
 #include <ossia/network/generic/generic_node.hpp>
 #include <ossia/network/generic/generic_parameter.hpp>
 #include <ossia/network/osc/detail/osc.hpp>
+#include <ossia/network/osc/detail/osc_1_1_extended_policy.hpp>
 #include <ossia/network/osc/detail/osc_receive.hpp>
 #include <ossia/network/osc/detail/receiver.hpp>
 #include <ossia/network/osc/detail/sender.hpp>
@@ -23,6 +24,7 @@
 #include <ossia/network/oscquery/detail/osc_writer.hpp>
 #include <ossia/network/oscquery/detail/outbound_visitor.hpp>
 #include <ossia/network/oscquery/detail/query_parser.hpp>
+#include <ossia/network/oscquery/detail/server_bundles.hpp>
 #include <ossia/network/sockets/websocket_server_beast.hpp>
 
 #include <boost/asio/ip/address.hpp>
@@ -214,61 +216,95 @@ bool oscquery_server_protocol::push_raw(const net::full_parameter_data& addr)
   return push_impl(addr, addr.value());
 }
 
+void oscquery_server_protocol::write_to(
+    oscquery_client& client, std::string_view data, bool critical)
+{
+  if(!critical && client.sender)
+    client.sender->socket().Send(data.data(), data.size());
+  else
+    m_websocketServer->send_binary_message(client.connection, data);
+}
+
+// A bundle holds several addresses, and each client gets those it listens to
+template <typename Elements, typename AddressOf, typename Send>
+bool oscquery_server_protocol::write_to_listeners(
+    Elements& elements, AddressOf address_of, Send send)
+{
+  lock_t lock(m_clientsMutex);
+  return detail::write_to_listeners(
+      m_clients, elements, address_of, send,
+      [this](oscquery_client& client, std::string_view data, bool critical) {
+    write_to(client, data, critical);
+      });
+}
+
 bool oscquery_server_protocol::push_bundle(
     const std::vector<const ossia::net::parameter_base*>& addresses)
 {
-  // TODO
-  /*
-  json_bundle_builder b;
-  for(auto a : addresses)
-  {
-    const ossia::net::parameter_base& addr = *a;
-    ossia::value val = net::filter_value(addr);
-    if (val.valid())
-    {
-      b.add_message(addr, val);
-    }
-  }
+  using OscVersion = ossia::net::osc_extended_policy;
+  using element = const ossia::net::parameter_base* const;
 
-  const auto str = b.finish();
-
-  {
-    lock_t lock(m_clientsMutex);
-    for (auto& client : m_clients)
-    {
-      m_websocketServer->send_message(client.connection, str);
-    }
-  }
-  */
-  return true;
+  for(auto* p : addresses)
+    if(!detail::write_only(p))
+      record_sent(ossia::net::osc_address(*p), p->value());
+  return write_to_listeners(
+      addresses, [](auto* p) -> std::string_view { return ossia::net::osc_address(*p); },
+      [](const auto& list, auto write) {
+    return detail::write_parameters_bundles(
+        std::span<element>(list), ossia::net::bundle_client_policy<OscVersion>{}, write);
+      });
 }
 
 bool oscquery_server_protocol::push_raw_bundle(
     const std::vector<ossia::net::full_parameter_data>& addresses)
 {
-  // TODO
-  /*
-  json_bundle_builder b;
-  for(const auto& addr : addresses)
-  {
-    ossia::value val = net::filter_value(addr);
-    if (val.valid())
-    {
-      b.add_message(addr, val);
-    }
-  }
+  using OscVersion = ossia::net::osc_extended_policy;
+  using element = const ossia::net::full_parameter_data;
 
-  const auto str = b.finish();
+  for(auto& p : addresses)
+    if(!detail::write_only(p))
+      record_sent(ossia::net::osc_address(p), p.value());
+  return write_to_listeners(
+      addresses, [](auto& p) -> std::string_view { return ossia::net::osc_address(p); },
+      [](const auto& list, auto write) {
+    return detail::write_parameters_bundles(
+        std::span<element>(list), ossia::net::bundle_client_policy<OscVersion>{}, write);
+      });
+}
 
-  {
-    lock_t lock(m_clientsMutex);
-    for (auto& client : m_clients)
-    {
-      m_websocketServer->send_message(client.connection, str);
-    }
-  }
-  */
-  return true;
+// A bundle of values, each element with its own value (a parameter may come
+// several times). Sent to the clients in OSC bundles of at most 1400 bytes:
+// over UDP they stay under a usual Ethernet MTU.
+bool oscquery_server_protocol::push_bundle(std::span<ossia::bundle_element> elements)
+{
+  using OscVersion = ossia::net::osc_extended_policy;
+  for(auto& [param, value] : elements)
+    if(!detail::write_only(param))
+      record_sent(ossia::net::osc_address(*param), value);
+  return write_to_listeners(
+      elements,
+      [](auto& e) -> std::string_view { return ossia::net::osc_address(*e.parameter); },
+      [](auto& list, auto write) {
+    return detail::write_values_bundles(
+        std::span<ossia::bundle_element>(list),
+        ossia::net::bundle_server_policy<OscVersion>{}, write);
+      });
+}
+
+bool oscquery_server_protocol::push_bundle_bounded(std::span<ossia::bundle_element> elements)
+{
+  using OscVersion = ossia::net::osc_extended_policy;
+  for(auto& [param, value] : elements)
+    if(!detail::write_only(param))
+      record_sent(ossia::net::osc_address(*param), value);
+  return write_to_listeners(
+      elements,
+      [](auto& e) -> std::string_view { return ossia::net::osc_address(*e.parameter); },
+      [](auto& list, auto write) {
+    return detail::write_values_bundles(
+        std::span<ossia::bundle_element>(list),
+        ossia::net::bundle_bounded_server_policy<OscVersion>{}, write);
+      });
 }
 
 bool oscquery_server_protocol::echo_incoming_message(
