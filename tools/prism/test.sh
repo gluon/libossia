@@ -9,7 +9,7 @@
 #   for the tree unless one is given;
 # - submodules.sh on a tree that is not a git checkout of its own;
 # - the two manifests of manifest.py;
-# - the answers of git, the release's;
+# - the answers of git, the release's: the tag, commits in 9 characters;
 # - check_binary.sh on small libraries built for the test: universal or not,
 #   their exports, their signature, a bundle.
 # Needs cmake, cc, codesign and git.
@@ -35,6 +35,8 @@ expect() {
 }
 # has <name> <text>: the last output holds the text
 has() { if grep -q -F -- "$2" "$tmp/out"; then ok; else ko "$1: no \"$2\" in the output"; fi; }
+# matches <name> <extended regex>: a line of the last output matches it
+matches() { if grep -q -E -- "$2" "$tmp/out"; then ok; else ko "$1: no line matching $2 in the output"; fi; }
 lacks() { if grep -q -F -- "$2" "$tmp/out"; then ko "$1: \"$2\" in the output"; else ok; fi; }
 git_() { git -c user.name=test -c user.email=test@example.invalid -c init.defaultBranch=main "$@"; }
 
@@ -62,7 +64,8 @@ configure() {   # configure <build folder> [cmake arguments]: Boost seeded, noth
 
 expect 0 "Libossia.cmake, no version" configure "$tmp/b-none"
 has "Libossia.cmake, no version" "found: unknown unknown"
-has "Libossia.cmake, no version" "No version for libossia in $own"
+has "Libossia.cmake, no version" "No version for libossia in"   # CMake wraps the warning: the tree is on the next line
+has "Libossia.cmake, no version" "libossia unknown (unknown) in $own"
 for entry in "OSSIA_STATIC:BOOL=ON" "OSSIA_HIDE_ALL_SYMBOLS:BOOL=ON" "OSSIA_OVERRIDE_PROTOCOLS:STRING=OSCQUERY" \
              "OSSIA_DNSSD:BOOL=ON" "OSSIA_SUBMODULE_AUTOUPDATE:BOOL=OFF" "OSSIA_MAX:BOOL=OFF" \
              "BOOST_ROOT:PATH=$tmp/b-none/_deps/$boost"; do
@@ -118,7 +121,7 @@ expect 0 "manifest.py --files, the file only" test "$(cat "$tmp/out")" = "$sum  
 expect 0 "manifest.py" python3 "$here/manifest.py" "$m"
 has "manifest.py" "d 0o755 - d"
 has "manifest.py" "f 0o644 1 $sum d/a.txt"
-expect 0 "manifest.py, the link" grep -q -E '^l 0o[0-7]+ d/a.txt link$' "$tmp/out"
+matches "manifest.py, the link" '^l 0o[0-7]+ d/a.txt link$'
 expect 0 "manifest.py, three lines" test "$(grep -c . "$tmp/out")" -eq 3
 
 # -- git, the release's -------------------------------------------------------
@@ -132,6 +135,10 @@ expect 0 "git, elsewhere" shim "$tmp/elsewhere" describe --always
 expect 0 "git, elsewhere, git's answer" test "$(cat "$tmp/out")" = "$(git -C "$tmp/elsewhere" describe --always)"
 expect 0 "git, other commands" shim "$tmp/release" rev-parse HEAD
 expect 0 "git, other commands, git's answer" test "$(cat "$tmp/out")" = "$(git -C "$tmp/release" rev-parse HEAD)"
+expect 0 "git, the short commit in the release worktree" shim "$tmp/release" log -1 --format=%h
+expect 0 "git, the short commit in the release worktree, 9 characters" test "$(cat "$tmp/out")" = "$(git -C "$tmp/release" rev-parse HEAD | cut -c1-9)"
+expect 0 "git, the short commit elsewhere" shim "$tmp/elsewhere" log -1 --format=%h
+expect 0 "git, the short commit elsewhere, git's answer" test "$(cat "$tmp/out")" = "$(git -C "$tmp/elsewhere" log -1 --format=%h)"
 if (cd "$tmp/release" && env -u PRISM_RELEASE_GIT "$here/git" status) > "$tmp/out" 2>&1; then
   ko "git, no git to run: it ran"
 else

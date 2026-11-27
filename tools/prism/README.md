@@ -17,7 +17,7 @@ releases, the Max package `ossia-prism` and the Unity package
 | `submodules.sh` | fetches those submodules, each at the commit of the tree, and no other; in an unpacked archive, checks they are there |
 | `check_binary.sh` | checks a built binary or bundle: universal, its entry points exported and nothing else, its signature |
 | `release.sh` | builds and checks the two packages of a release of this fork |
-| `git` | the git of a release build: answers `describe --always` with the tag, before the tag exists |
+| `git` | the git of a release build: answers `describe --always` with the tag, before the tag exists, and abbreviates commits to 9 characters, so that a commit builds the same files however large the repository has grown |
 | `manifest.py` | the manifest of a folder: a release archive unpacked, or an installed package to put back exactly |
 | `test.sh` | checks these tools on small trees, with no network and no build of libossia |
 
