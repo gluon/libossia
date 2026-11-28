@@ -51,6 +51,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   15 s is now left; a WebSocket server answers the pings by itself (RFC
   6455). `[ws-client-idle]` of `tests/Network/ReproWsClientStopTest.cpp`,
   and the frames `client/r16-*` of `spec/` (rule R16).
+- OSCQuery servers, both of them: `HOST_INFO` and `PEERS` asked with an
+  attribute the server does not know answer 400, as a node attribute already
+  did: `/?HOST_INFO&BOGUS` and `/?PEERS&BOGUS` answered the host or the
+  peers. What stops working: a tool that adds to these queries a key the
+  server does not know. The frames `server/r04-host-info-with-unknown-attribute`
+  and `server/r04-peers-with-unknown-attribute` of `spec/` (rule R4).
 
 ## [2.1.0+prism.20] - 2026-11-24
 

@@ -43,6 +43,18 @@ public:
     return false;
   }
 
+  //! One unknown attribute makes the whole request a bad one, whatever it
+  //! asks: HOST_INFO, an extension such as PEERS, or a node attribute
+  //! (proposal, line 71)
+  static void reject_unknown(const string_map<std::string>& parameters)
+  {
+    for(const auto& elt : parameters)
+      if(elt.first != "HOST_INFO"
+         && !oscquery::json_writer::known_attribute(elt.first)
+         && !proposal_or_declared(elt.first))
+        throw bad_request_error{"Unknown attribute: " + elt.first};
+  }
+
   template <typename OscqueryProtocol>
   static json_writer::string_t handle_listen(
       OscqueryProtocol& proto, const oscquery_server_protocol::connection_handler& hdl,
@@ -109,6 +121,7 @@ public:
         {
           if(path == "/" && parameters.find("PEERS") != parameters.end())
           {
+            reject_unknown(parameters);
             ossia::net::server_reply r{proto.query_peers()};
             r.type = ossia::net::server_reply::data_type::json;
             return r;
@@ -203,13 +216,7 @@ public:
         }
         else
         {
-          // One unknown attribute makes the whole request a bad one, HOST_INFO
-          // as any other (proposal, line 71)
-          for(const auto& elt : parameters)
-            if(elt.first != "HOST_INFO"
-               && !oscquery::json_writer::known_attribute(elt.first)
-               && !proposal_or_declared(elt.first))
-              throw bad_request_error{"Unknown attribute: " + elt.first};
+          reject_unknown(parameters);
 
           std::string local_client_ip = proto.m_websocketServer->get_local_ip(hdl);
 
