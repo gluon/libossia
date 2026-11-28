@@ -49,12 +49,12 @@ Frames: `server/r03-in-hand` (needs `host.touch`).
 For `GET <path>?<ATTRIBUTE>`:
 
 - **404**: no node at `<path>`.
-- **400**: the attribute is neither in the proposal nor declared in the server's `EXTENSIONS`. One such attribute makes the whole request a 400, whatever else the query holds.
+- **400**: the attribute is neither in the proposal nor declared in the server's `EXTENSIONS`. One such attribute makes the whole request a 400, whatever else the query holds, `HOST_INFO` or an extension such as `PEERS` as well as a node attribute.
 - **204**, with no body: the attribute is in the proposal and this server does not serve it.
 - **200** and `{}`: the server serves the attribute and this node does not have it.
 - **200** and `{"<ATTRIBUTE>": ...}` otherwise.
 
-Frames: `server/r04-attribute-absent-from-node`, `server/r04-attribute-not-served-204`, `server/r04-host-info-with-unknown-attribute` (case), `server/r04-lower-case-attribute` (case), `server/r04-missing-path-404`, `server/r04-one-unknown-attribute-400`, `server/r04-unknown-attribute-400`.
+Frames: `server/r04-attribute-absent-from-node`, `server/r04-attribute-not-served-204`, `server/r04-host-info-with-unknown-attribute` (case), `server/r04-lower-case-attribute` (case), `server/r04-missing-path-404`, `server/r04-one-unknown-attribute-400`, `server/r04-peers-with-unknown-attribute` (case), `server/r04-unknown-attribute-400`.
 
 ## R5. `ACCESS` is enforced by the server
 

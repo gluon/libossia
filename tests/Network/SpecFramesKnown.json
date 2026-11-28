@@ -1,7 +1,9 @@
 {
   "asio": {
+    "server/r04-peers-with-unknown-attribute": "PEERS is answered whatever else the query holds."
   },
   "classic": {
+    "server/r04-peers-with-unknown-attribute": "PEERS is answered whatever else the query holds."
   },
   "mirror": {
   }
