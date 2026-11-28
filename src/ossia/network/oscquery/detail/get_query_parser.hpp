@@ -203,6 +203,14 @@ public:
         }
         else
         {
+          // One unknown attribute makes the whole request a bad one, HOST_INFO
+          // as any other (proposal, line 71)
+          for(const auto& elt : parameters)
+            if(elt.first != "HOST_INFO"
+               && !oscquery::json_writer::known_attribute(elt.first)
+               && !proposal_or_declared(elt.first))
+              throw bad_request_error{"Unknown attribute: " + elt.first};
+
           std::string local_client_ip = proto.m_websocketServer->get_local_ip(hdl);
 
           auto transports = [&]() -> std::vector<ossia::net::osc_server_configuration> {
