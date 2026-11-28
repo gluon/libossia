@@ -10,8 +10,8 @@ What each implementation gives on each frame of [frames/](frames/README.md), rul
 
 Replayed on 2026-11-28 on macOS 15.7.7 arm64, frames of spec 1.0.0, both runners on the loopback.
 
-- **asio**, **classic**, **mirror**: the two servers and the client of this repository, with the sources of branch `prism/prism.21` at `c28c145`, replayed by `tests/Network/SpecFramesTest.cpp`. asio is the server of the Max and Unity packages, classic the server of the C API.
-- **prism-oscquery**: prism-oscquery 0.6 (branch `prism/0.6` at `3e0410e` merged with branch `prism/spec` at `db0ba17`, frames of `c28c145`), its server `OscQueryServer` and its client `OscQueryClient`, Python 3.12, replayed by its `tests/spec/`.
+- **asio**, **classic**, **mirror**: the two servers and the client of this repository, with the sources of branch `prism/prism.21-correctifs2` at `936ff17`, replayed by `tests/Network/SpecFramesTest.cpp`. asio is the server of the Max and Unity packages, classic the server of the C API.
+- **prism-oscquery**: prism-oscquery 0.6 (branch `prism/0.6` at `3e0410e` merged with branch `prism/spec` at `db0ba17`, frames of `c28c145`), its server `OscQueryServer` and its client `OscQueryClient`, Python 3.12, on 2026-11-28 before the frames of R16 were written (they are not replayed there: its runner does not have their steps yet), replayed by its `tests/spec/`.
 
 `pass`: every step passed. **fail**: a step failed; the reason is under [What fails](#what-fails). `pass or` **fail**: a race makes the frame fail on some runs only. `n/a`: the adapter of that implementation cannot give what the frame needs, named after the colon. `manual`: a procedure followed by hand, replayed by no runner. `observed: yes` or `no`: an observation, which judges nothing. A frame marked *case* checks one situation in which implementations were found to differ; where its expected result is proposed and not decided, the frame says so in its `note`, and a failure there is a difference to settle, not yet a fault.
 
@@ -31,7 +31,7 @@ This table is the record of one replay; the lists the runners check on every run
 | R3 | `r03-in-hand` |  | n/a: host.touch | n/a: host.touch | pass |
 | R4 | `r04-attribute-absent-from-node` |  | pass | pass | pass |
 | R4 | `r04-attribute-not-served-204` |  | pass | pass | pass |
-| R4 | `r04-host-info-with-unknown-attribute` | case | **fail** | **fail** | pass |
+| R4 | `r04-host-info-with-unknown-attribute` | case | pass | pass | pass |
 | R4 | `r04-lower-case-attribute` | case | pass | pass | pass |
 | R4 | `r04-missing-path-404` |  | pass | pass | pass |
 | R4 | `r04-one-unknown-attribute-400` |  | pass | pass | pass |
@@ -96,25 +96,30 @@ This table is the record of one replay; the lists the runners check on every run
 | R13 | `r13-path-added` | case | pass | pass |
 | R13 | `r13-reply-not-closed` |  | pass | pass |
 | R15 | `r15-empty-type-is-read` | case | pass | pass |
+| R16 | `r16-any-frame-answers-the-ping` |  | pass | not replayed |
+| R16 | `r16-device-at-rest-is-kept` |  | pass | not replayed |
+| R16 | `r16-silent-device-is-left` |  | pass | not replayed |
 
 ## Totals
 
 | | pass | fail | n/a | manual | observed |
 |---|---|---|---|---|---|
-| asio | 36 | 1 | 3 | 4 | 1 |
-| classic | 36 | 1 | 3 | 4 | 1 |
-| mirror | 25 | 0 | 0 | 0 | 0 |
+| asio | 37 | 0 | 3 | 4 | 1 |
+| classic | 37 | 0 | 3 | 4 | 1 |
+| mirror | 28 | 0 | 0 | 0 | 0 |
 | prism-oscquery | 64 | 0 | 1 | 4 | 1 |
 
 ## What fails
 
 ### asio
 
-- `server/r04-host-info-with-unknown-attribute`: HOST_INFO is answered whatever else the query holds.
+Nothing.
+
 
 ### classic
 
-- `server/r04-host-info-with-unknown-attribute`: HOST_INFO is answered whatever else the query holds.
+Nothing.
+
 
 ### mirror
 
