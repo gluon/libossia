@@ -4,6 +4,45 @@ All notable changes to **ossia-prism**, the Max package built from this reposito
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow [Semantic Versioning](https://semver.org/) as `UPSTREAM+prism.N`: the ossia version the package is built from, then the number of the ossia-prism release on top of it.
 
+## [Unreleased]
+
+### Breaking
+
+- OSCQuery servers (the asio one of an `ossia.device` in Max, and the one of
+  the C API that a Unity device uses): a node that is removed takes with it
+  the `LISTEN` of each client, for itself and for what was under it. Before,
+  a client that listened to it received the values of a node added later at
+  the same address, which may have another type or range. A client that does
+  not handle `PATH_ADDED` now stops receiving the values of a node removed
+  and created again, with no error to tell it. To migrate: on `PATH_ADDED`
+  for an address it follows, a client reads the node again and sends `LISTEN`
+  again. The OSCQuery client of this library (`ossia.client` in Max, a Unity
+  client) does it by itself, and reads the value again. `[removed-listen]`
+  and `[listen-again]` of `tests/Network/ReproWebSocketTest.cpp`, and the
+  frames `server/r06-removed-node-loses-listeners` and
+  `client/r06-listen-again-on-path-added` of `spec/`.
+
+### Behavior changes
+
+- OSCQuery servers (the asio one of an `ossia.device` in Max, and the one of
+  the C API that a Unity device uses): a WebSocket port that is already taken
+  is an error when the device is exposed. Before, the server listened nowhere
+  without a word, and the device was announced over mDNS at the port of the
+  program that held it, which answered in its place. In Max, `expose
+  oscquery` now prints "can't connect, port might be already in use" with
+  the error of libossia, and the `expose` message of the dumpout outlet gives
+  0; through the C API, `ossia_device_create` logs the error and gives no
+  device. The device is announced over mDNS only once it listens.
+  `[listen-taken]` of `tests/Network/ReproServerStopTest.cpp`.
+- OSCQuery servers: a parameter whose `ACCESS` is write-only (2) gives its
+  value to no client. Its `VALUE` is left out of its node and of the tree,
+  and the values written to it are no longer sent to the clients that
+  `LISTEN` to it; `?VALUE` was already refused. A client that read such a
+  parameter, even only once on connecting, gets nothing now: a parameter
+  meant to be read is declared read-only (1) or read and write (3).
+  `[access-write-only]` of `tests/Network/ReproWebSocketTest.cpp`, and the
+  frames `server/r05-write-only-*` of `spec/`.
+
 ## [2.1.0+prism.20] - 2026-11-24
 
 `?PEERS` and `CLIENT_NAME` alone: `?PRISM_CONNECTIONS` and `PRISM_NAME`,
