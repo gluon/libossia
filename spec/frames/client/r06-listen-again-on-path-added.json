@@ -4,7 +4,6 @@
   "rule": "R6",
   "title": "The client listens again to an address it follows when PATH_ADDED says its node is back",
   "role": "client",
-  "kind": "rule",
   "note": "The server forgot who listened to the node when it removed it (server/r06-removed-node-loses-listeners).",
   "tree": {
     "/f": {"TYPE": "f", "ACCESS": 3, "VALUE": [0.5], "RANGE": [{"MIN": 0.0, "MAX": 1.0}], "CLIPMODE": "none"}

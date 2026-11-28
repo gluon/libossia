@@ -4,7 +4,6 @@
   "rule": "R6",
   "title": "A node added where another was removed does not inherit its listeners",
   "role": "server",
-  "kind": "rule",
   "note": "The proposal: the server streams until the method no longer exists. The listen goes with the node: a client that still wants the address asks again when PATH_ADDED names it (client/r06-listen-again-on-path-added).",
   "needs": ["host.remove", "host.add"],
   "tree": {
