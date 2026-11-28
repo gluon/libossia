@@ -135,6 +135,18 @@ Two answers differ between the servers of this repository and prism-oscquery and
 
 Frames: `server/r15-impulse-value`, `client/r15-empty-type-is-read` (case).
 
+## R16. A device gone is seen by its silence
+
+A device can go without closing its connection: its machine off, its cable out, its application stopped while the system still holds the socket. A client must see it, and must not take a device at rest, which sends nothing for a long time, for a device gone.
+
+- A client pings the device on its WebSocket every 5 s.
+- A client takes the device for gone only after 15 s without any frame received from it on the WebSocket. Any frame counts, not only the pong: a device at rest answers the ping, a busy device sends its values, a device gone says nothing.
+- A device answers the pings (RFC 6455, 5.5.2).
+
+How a client then closes the connection, and whether it connects again, is not decided here.
+
+Frames: `client/r16-any-frame-answers-the-ping`, `client/r16-device-at-rest-is-kept`, `client/r16-silent-device-is-left`.
+
 ## Found by the frames, not decided
 
 Differences the frames brought out, on which no rule is decided, or decided for one implementation only. Each frame says in its `note` what is proposed and what is decided.

@@ -6,5 +6,8 @@
     "server/r04-host-info-with-unknown-attribute": "HOST_INFO is answered whatever else the query holds."
   },
   "mirror": {
+    "client/r16-any-frame-answers-the-ping": "The connection is kept, but no ping is sent in 21 s: the client pings at half its idle timeout of 60 s.",
+    "client/r16-device-at-rest-is-kept": "The client pings at half its idle timeout of 60 s, not every 5 s.",
+    "client/r16-silent-device-is-left": "The client leaves a silent device after 60 s, not 15 s."
   }
 }

@@ -38,7 +38,7 @@ Everything runs on the loopback, `127.0.0.1`, on ports chosen at run time.
 |---|---|
 | `frame` | version of the format: `1` |
 | `id` | the file name without `.json`; starts with the rule, `r04-` |
-| `rule` | `R1` to `R15` |
+| `rule` | `R1` to `R16` |
 | `title` | what the frame checks, one sentence |
 | `role` | `server` or `client`: what the implementation is |
 | `kind` | absent for a rule; `case` for one precise situation in which implementations were found to differ; `observation` for a frame that records and judges nothing; `manual` for a frame no runner can replay alone |
@@ -146,6 +146,7 @@ The device is a small OSCQuery server with fixed behaviour:
 - it accepts a WebSocket on any path and records every text frame;
 - it binds the UDP port it names `"${device.osc_port}"`, which is never its HTTP port;
 - a value it receives by OSC, or sends, becomes the value it holds;
+- it answers the WebSocket pings of the client, unless `device.answers_pings` is false, and counts them;
 - it sends nothing on its own: no stream, no echo, no arbitration. Every packet it sends is a step.
 
 Requests and text frames are consumed by the expectation that matches them, one each, whenever they arrived; OSC messages are read in order, as for a peer.
@@ -164,6 +165,9 @@ Requests and text frames are consumed by the expectation that matches them, one 
 | `set` | `address`, `value` | Changes the value the device holds, and sends nothing |
 | `add` | `address`, `leaf` | Adds a parameter to the tree, and sends nothing |
 | `expect_max_http_connections` | `max` | Since the start, the client never had more than `max` HTTP connections open at once (the WebSocket is not counted) |
+| `expect_ws_ping` | `within_ms` | The client sent a WebSocket ping. Consumes one ping, whenever it arrived |
+| `expect_ws_open` | `for_ms` | The client keeps its WebSocket open all that time: it sends no close frame and does not close the socket |
+| `expect_ws_closed` | `within_ms` | The client closes its WebSocket, by a close frame or by closing the socket. Consumes one closing |
 | `drain` | | Consumes the requests, the text frames and the OSC messages received so far |
 
 | `client` | Keys | |
@@ -185,7 +189,8 @@ Requests and text frames are consumed by the expectation that matches them, one 
   "reply_delay_ms": 0,
   "value_reply_delay_ms": 0,
   "ws_queries": false,
-  "bare_value_answers": false
+  "bare_value_answers": false,
+  "answers_pings": true
 }
 ```
 
@@ -194,6 +199,7 @@ Requests and text frames are consumed by the expectation that matches them, one 
 - `keep_alive`: the device does not close the connection after a reply; the reply has a `Content-Length`.
 - `reply_delay_ms`: the device waits before each HTTP reply; `value_reply_delay_ms`: before each reply to a `?VALUE` query.
 - `ws_queries`: the device answers a text frame `<path>?VALUE`, with or without other keys, on the WebSocket, with a text frame `{"FULL_PATH": "<path>", "VALUE": [...]}`. Otherwise it records the frame and does not answer.
+- `answers_pings`: `false`, the device does not answer the WebSocket pings of the client, as a device whose machine still holds the connection while its application no longer runs; it still sends what the steps say.
 - `bare_value_answers`: the device answers a value query, over HTTP and on the WebSocket, with the bare value of a parameter of one value, `{"VALUE": 0.5}`, as the servers of this repository do, in place of the array of the proposal, `{"VALUE": [0.5]}`. The tree keeps the array.
 
 ### Placeholders
