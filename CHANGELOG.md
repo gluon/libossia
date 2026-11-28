@@ -42,6 +42,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   meant to be read is declared read-only (1) or read and write (3).
   `[access-write-only]` of `tests/Network/ReproWebSocketTest.cpp`, and the
   frames `server/r05-write-only-*` of `spec/`.
+- OSCQuery client (`ossia.client` in Max, a Unity client, the mirror of the
+  C++ API): the client pings the server on its WebSocket every 5 s, and
+  closes the connection, as when it is lost, after 15 s without any frame
+  from the server. Any frame counts, a value as well as the answer to a
+  ping. Before, a server gone without closing (its machine off, its cable
+  out) was never seen. A server that answers no ping and sends nothing for
+  15 s is now left; a WebSocket server answers the pings by itself (RFC
+  6455). `[ws-client-idle]` of `tests/Network/ReproWsClientStopTest.cpp`,
+  and the frames `client/r16-*` of `spec/` (rule R16).
 
 ## [2.1.0+prism.20] - 2026-11-24
 

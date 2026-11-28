@@ -63,15 +63,24 @@ void websocket_client_beast::connect(const std::string& uri)
       boost::beast::websocket::stream<boost::beast::tcp_stream>>(
       boost::asio::make_strand(m_context));
 
-  // The suggested timeouts of a client have no idle timeout and no ping: a
-  // server gone without closing would never be seen
+  // The pings and the silence of the server are kept by arm_keepalive():
+  // the idle timeout of the stream pings at half its time and closes at the
+  // end of it, which cannot give a ping every interval and a timeout longer
+  // than two of them
   {
     boost::beast::websocket::stream_base::timeout timeout{};
     timeout.handshake_timeout = std::chrono::seconds(30);
-    timeout.idle_timeout = m_idle_timeout;
-    timeout.keep_alive_pings = true;
+    timeout.idle_timeout = boost::beast::websocket::stream_base::none();
+    timeout.keep_alive_pings = false;
     m_ws->set_option(timeout);
   }
+  m_keepalive = std::make_unique<boost::asio::steady_timer>(m_ws->get_executor());
+  m_ping_in_flight = false;
+  // A ping, a pong or a close from the server is a frame received too
+  m_ws->control_callback(
+      [this](boost::beast::websocket::frame_type, boost::beast::string_view) {
+    m_last_received = std::chrono::steady_clock::now();
+  });
 
   m_ws->set_option(
       boost::beast::websocket::stream_base::decorator(
@@ -105,6 +114,8 @@ void websocket_client_beast::stop()
   // the io_context any more, it is done here.
   std::lock_guard lock{m_mutex};
   auto close = [this] {
+    if(m_keepalive)
+      m_keepalive->cancel();
     if(m_ws)
     {
       boost::beast::error_code ec;
@@ -286,8 +297,60 @@ void websocket_client_beast::on_handshake(boost::beast::error_code ec)
   m_open = true;
   on_open();
 
+  // The silence is counted from the opening
+  const auto now = std::chrono::steady_clock::now();
+  m_last_received = now;
+  m_next_ping = now + m_ping_interval;
+  arm_keepalive();
+
   // Start reading
   do_read();
+}
+
+void websocket_client_beast::arm_keepalive()
+{
+  m_keepalive->expires_at(std::min(m_next_ping, m_last_received + m_idle_timeout));
+  m_keepalive->async_wait([this](boost::beast::error_code ec) { on_keepalive(ec); });
+}
+
+void websocket_client_beast::on_keepalive(boost::beast::error_code ec)
+{
+  if(ec == boost::asio::error::operation_aborted || !m_open || !m_ws)
+    return;
+
+  const auto now = std::chrono::steady_clock::now();
+  if(now - m_last_received >= m_idle_timeout)
+  {
+    // The read in flight fails on the closed socket, and on_read() tells
+    // that the connection is over
+    ossia::logger().error(
+        "WS: nothing received from the server for {} ms, the connection is closed",
+        std::chrono::duration_cast<std::chrono::milliseconds>(now - m_last_received)
+            .count());
+    close_socket();
+    return;
+  }
+
+  if(now >= m_next_ping)
+  {
+    // One ping at a time: a ping not yet written is a server that does not
+    // read, which its silence will tell
+    if(!m_ping_in_flight)
+    {
+      m_ping_in_flight = true;
+      m_ws->async_ping({}, [this](boost::beast::error_code) { m_ping_in_flight = false; });
+    }
+    m_next_ping = now + m_ping_interval;
+  }
+  arm_keepalive();
+}
+
+void websocket_client_beast::close_socket()
+{
+  boost::beast::error_code ec;
+  boost::beast::get_lowest_layer(*m_ws).socket().shutdown(
+      boost::asio::ip::tcp::socket::shutdown_both, ec);
+  boost::beast::get_lowest_layer(*m_ws).socket().close(ec);
 }
 
 // The connection is over. The stream keeps the timer of its idle timeout
@@ -295,6 +358,8 @@ void websocket_client_beast::on_handshake(boost::beast::error_code ec)
 // and whoever waits for connect_and_run() to return waiting.
 void websocket_client_beast::finish()
 {
+  if(m_keepalive)
+    m_keepalive->cancel();
   if(m_ws)
   {
     boost::beast::error_code ec;
@@ -304,11 +369,12 @@ void websocket_client_beast::finish()
     m_owned_context->stop();
 }
 
+// A message is read frame by frame: each frame received, even a part of a
+// long message, tells that the server is there
 void websocket_client_beast::do_read()
 {
-  m_buffer.clear();
-  m_ws->async_read(
-      m_buffer,
+  m_ws->async_read_some(
+      m_buffer, 0,
       [this](boost::beast::error_code ec, std::size_t bytes) {
     on_read(ec, bytes);
   });
@@ -324,6 +390,13 @@ void websocket_client_beast::on_read(boost::beast::error_code ec, std::size_t)
     return;
   }
 
+  m_last_received = std::chrono::steady_clock::now();
+  if(!m_ws->is_message_done())
+  {
+    do_read();
+    return;
+  }
+
   if(m_on_message)
   {
     auto opcode = m_ws->got_text() ? ws_opcode::text : ws_opcode::binary;
@@ -331,6 +404,7 @@ void websocket_client_beast::on_read(boost::beast::error_code ec, std::size_t)
     ws_connection_handle hdl; // not used for client
     m_on_message(hdl, opcode, data);
   }
+  m_buffer.clear();
 
   do_read();
 }

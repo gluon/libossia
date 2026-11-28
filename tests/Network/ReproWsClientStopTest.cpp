@@ -64,6 +64,16 @@ bool set_idle_timeout(T& t, std::chrono::milliseconds ms)
   return false;
 }
 template <typename T>
+bool set_ping_interval(T& t, std::chrono::milliseconds ms)
+{
+  if constexpr(requires { t.set_ping_interval(ms); })
+  {
+    t.set_ping_interval(ms);
+    return true;
+  }
+  return false;
+}
+template <typename T>
 bool set_write_queue_limit(T& t, std::size_t bytes)
 {
   if constexpr(requires { t.set_write_queue_limit(bytes); })
@@ -124,7 +134,7 @@ TEST_CASE("WebSocket client: a server gone silent is seen", "[ws-client-idle]")
   std::atomic_bool closed{false};
   auto client = std::make_unique<ossia::net::websocket_client_beast>(
       [](const ossia::net::ws_connection_handle&, ossia::net::ws_opcode, std::string&) {});
-  const bool settable = set_idle_timeout(*client, 1000ms);
+  const bool settable = set_idle_timeout(*client, 1000ms) && set_ping_interval(*client, 300ms);
   std::thread run([&] { client->connect_and_run(s.url()); });
   for(int i = 0; i < 2000 && !client->connected(); i++)
     std::this_thread::sleep_for(1ms);
@@ -140,7 +150,7 @@ TEST_CASE("WebSocket client: a server gone silent is seen", "[ws-client-idle]")
   const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
                       std::chrono::steady_clock::now() - t0)
                       .count();
-  std::printf("ws-client-idle: idle timeout settable %d (1 s); server alive and silent for 3.5 s: kept %d; server frozen: the client saw it %d, after %lld ms\n",
+  std::printf("ws-client-idle: idle timeout and ping interval settable %d (1 s, 300 ms); server alive and silent for 3.5 s: kept %d; server frozen: the client saw it %d, after %lld ms\n",
               int(settable), int(kept), int(closed.load()), (long long)ms);
   CHECK(settable);
   CHECK(kept);
