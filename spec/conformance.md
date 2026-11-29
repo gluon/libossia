@@ -10,8 +10,8 @@ What each implementation gives on each frame of [frames/](frames/README.md), rul
 
 Replayed on 2026-11-29 on macOS 15.7.7 arm64, frames of spec 1.0.0, both runners on the loopback.
 
-- **asio**, **classic**, **mirror**: the two servers and the client of this repository, with the sources of branch `prism/prism.21-correctifs2` at `8093e90`, replayed by `tests/Network/SpecFramesTest.cpp`. asio is the server of the Max and Unity packages, classic the server of the C API.
-- **prism-oscquery**: prism-oscquery 0.6 (branch `prism/0.6` at `3e0410e` merged with branch `prism/spec` at `db0ba17`, frames of `c28c145`), its server `OscQueryServer` and its client `OscQueryClient`, Python 3.12, on 2026-11-28 before the frames of R16 and `server/r04-peers-with-unknown-attribute` were written (they are not replayed there; its runner does not have the steps of R16 yet), replayed by its `tests/spec/`.
+- **asio**, **classic**, **mirror**: the two servers and the client of this repository, with the sources of branch `prism/prism.21-correctifs2` at `92ba67e`, replayed by `tests/Network/SpecFramesTest.cpp`. asio is the server of the Max and Unity packages, classic the server of the C API.
+- **prism-oscquery**: prism-oscquery 0.6 (branch `prism/0.6` at `3e0410e` merged with branch `prism/spec` at `db0ba17`, frames of `c28c145`), its server `OscQueryServer` and its client `OscQueryClient`, Python 3.12, on 2026-11-28, before the frames of R16, `server/r04-peers-with-unknown-attribute` and `server/r04-html-with-unknown-attribute` were written (they are not replayed in this column), replayed by its `tests/spec/`.
 
 `pass`: every step passed. **fail**: a step failed; the reason is under [What fails](#what-fails). `pass or` **fail**: a race makes the frame fail on some runs only. `n/a`: the adapter of that implementation cannot give what the frame needs, named after the colon. `manual`: a procedure followed by hand, replayed by no runner. `observed: yes` or `no`: an observation, which judges nothing. A frame marked *case* checks one situation in which implementations were found to differ; where its expected result is proposed and not decided, the frame says so in its `note`, and a failure there is a difference to settle, not yet a fault.
 
@@ -32,6 +32,7 @@ This table is the record of one replay; the lists the runners check on every run
 | R4 | `r04-attribute-absent-from-node` |  | pass | pass | pass |
 | R4 | `r04-attribute-not-served-204` |  | pass | pass | pass |
 | R4 | `r04-host-info-with-unknown-attribute` | case | pass | pass | pass |
+| R4 | `r04-html-with-unknown-attribute` | case | pass | pass | not replayed |
 | R4 | `r04-lower-case-attribute` | case | pass | pass | pass |
 | R4 | `r04-missing-path-404` |  | pass | pass | pass |
 | R4 | `r04-one-unknown-attribute-400` |  | pass | pass | pass |
@@ -105,8 +106,8 @@ This table is the record of one replay; the lists the runners check on every run
 
 | | pass | fail | n/a | manual | observed |
 |---|---|---|---|---|---|
-| asio | 38 | 0 | 3 | 4 | 1 |
-| classic | 38 | 0 | 3 | 4 | 1 |
+| asio | 39 | 0 | 3 | 4 | 1 |
+| classic | 39 | 0 | 3 | 4 | 1 |
 | mirror | 28 | 0 | 0 | 0 | 0 |
 | prism-oscquery | 64 | 0 | 1 | 4 | 1 |
 
