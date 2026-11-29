@@ -816,6 +816,11 @@ public:
   }
   void send_text(const std::string& s) { frame(0x1, s); }
   void send_binary(const std::string& s) { frame(0x2, s); }
+  // Before start(): whether a ping is answered, and who is told of a ping
+  // received and of the other end closing.
+  void answer_pings(bool on) { m_pong = on; }
+  void on_ping(std::function<void()> f) { m_ping = std::move(f); }
+  void on_closed(std::function<void()> f) { m_end = std::move(f); }
   void close()
   {
     if(m_fd < 0)
@@ -874,6 +879,9 @@ private:
       else if(n > 0)
         parse();
     }
+    // The other end closed: by a close frame or by closing the socket
+    if(m_closed && m_end)
+      m_end();
   }
   void parse()
   {
@@ -918,7 +926,10 @@ private:
       }
       if(op == 0x9)
       {
-        frame(0xA, payload);
+        if(m_ping)
+          m_ping();
+        if(m_pong)
+          frame(0xA, payload);
         continue;
       }
       if(op == 0x1 || op == 0x2)
@@ -947,7 +958,9 @@ private:
   std::atomic_bool m_closed{false}, m_stop{false};
   std::string m_buffer, m_pending;
   bool m_pending_text{}, m_fragmented{};
+  bool m_pong{true};
   handler m_text, m_binary;
+  std::function<void()> m_ping, m_end;
   std::mutex m_send;
   std::thread m_thread;
 };
@@ -1606,6 +1619,7 @@ public:
       m_keep_alive = flag(o, "keep_alive", false);
       m_ws_queries = flag(o, "ws_queries", false);
       m_bare_values = flag(o, "bare_value_answers", false);
+      m_answers_pings = flag(o, "answers_pings", true);
       m_reply_delay = num(o, "reply_delay_ms", 0);
       m_value_delay = num(o, "value_reply_delay_ms", m_reply_delay);
     }
@@ -1749,6 +1763,43 @@ public:
   {
     std::lock_guard lock{m_mutex};
     return m_max_http;
+  }
+  // The client pinged the device, since the ping an earlier step took
+  void expect_ws_ping(int within_ms)
+  {
+    const auto t0 = steady::now();
+    if(!wait_for([&] { return m_pings > m_pings_taken; }, within_ms))
+      throw step_failed("expected a WebSocket ping within " + std::to_string(within_ms)
+                        + " ms, the client sent none");
+    m_pings_taken++;
+    std::printf("spec: ping after %lld ms\n", (long long)std::chrono::duration_cast<std::chrono::milliseconds>(steady::now() - t0).count());
+    std::fflush(stdout);
+  }
+  // The client keeps its WebSocket open for this long
+  void expect_ws_open(int for_ms)
+  {
+    {
+      std::lock_guard lock{m_mutex};
+      if(!m_ws)
+        throw step_failed("the client opened no WebSocket");
+    }
+    const auto t0 = steady::now();
+    if(wait_for([&] { return m_ws_closed > m_closed_taken; }, for_ms))
+      throw step_failed("expected the WebSocket open for " + std::to_string(for_ms)
+                        + " ms, the client closed it after "
+                        + std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(steady::now() - t0).count())
+                        + " ms");
+  }
+  // The client closes its WebSocket, by a close frame or by closing the socket
+  void expect_ws_closed(int within_ms)
+  {
+    const auto t0 = steady::now();
+    if(!wait_for([&] { return m_ws_closed > m_closed_taken; }, within_ms))
+      throw step_failed("expected the client to close its WebSocket within " + std::to_string(within_ms)
+                        + " ms, it kept it open");
+    m_closed_taken++;
+    std::printf("spec: WebSocket closed after %lld ms\n", (long long)std::chrono::duration_cast<std::chrono::milliseconds>(steady::now() - t0).count());
+    std::fflush(stdout);
   }
 
   uint16_t http_port{}, osc_port{};
@@ -1957,6 +2008,9 @@ private:
         auto ws = std::make_shared<ws_end>(
             fd, false, buffer, [this](const std::string& t) { on_text(t); },
             [this](const std::string& d) { received(d, "ws"); });
+        ws->answer_pings(m_answers_pings);
+        ws->on_ping([this] { m_pings++; });
+        ws->on_closed([this] { m_ws_closed++; });
         {
           std::lock_guard lock{m_mutex};
           m_open_http--;
@@ -2015,13 +2069,15 @@ private:
   std::map<std::string, std::string> m_held;   // address -> the JSON array of its value
   std::vector<request> m_http;
   std::string m_host_info{"{}"};
-  bool m_chunked{}, m_keep_alive{}, m_ws_queries{}, m_bare_values{};
+  bool m_chunked{}, m_keep_alive{}, m_ws_queries{}, m_bare_values{}, m_answers_pings{true};
   int m_reply_delay{}, m_value_delay{};
   int m_open_http{}, m_max_http{};
   int m_tcp{-1};
   std::unique_ptr<udp_port> m_udp;
   std::shared_ptr<ws_end> m_ws;
   std::atomic_bool m_stop{false};
+  std::atomic_int m_pings{0}, m_ws_closed{0};
+  int m_pings_taken{}, m_closed_taken{};
   std::thread m_accept;
   std::vector<std::thread> m_serving;
 };
@@ -2109,6 +2165,12 @@ inline void replay_client(const json& frame, mirror_adapter& adapter, const std:
             throw step_failed("expected at most " + std::to_string(step["max"].GetInt())
                               + " HTTP connections at once, the client had " + std::to_string(dev.max_http()));
         }
+        else if(what == "expect_ws_ping")
+          dev.expect_ws_ping(num(step, "within_ms", 2000));
+        else if(what == "expect_ws_open")
+          dev.expect_ws_open(num(step, "for_ms", 500));
+        else if(what == "expect_ws_closed")
+          dev.expect_ws_closed(num(step, "within_ms", 2000));
         else if(what == "drain")
           dev.drain();
         else

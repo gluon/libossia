@@ -1,9 +1,7 @@
 {
   "asio": {
-    "server/r04-host-info-with-unknown-attribute": "HOST_INFO is answered whatever else the query holds."
   },
   "classic": {
-    "server/r04-host-info-with-unknown-attribute": "HOST_INFO is answered whatever else the query holds."
   },
   "mirror": {
   }

@@ -43,6 +43,19 @@ public:
     return false;
   }
 
+  //! One unknown attribute makes the whole request a bad one, whatever it
+  //! asks: HOST_INFO, PEERS, HTML or a node attribute (proposal, line 71).
+  //! ADD_NODE, REMOVE_NODE and RENAME_NODE, extensions of ossia whose query
+  //! carries other keys (the attributes of the node to add), are not checked
+  static void reject_unknown(const string_map<std::string>& parameters)
+  {
+    for(const auto& elt : parameters)
+      if(elt.first != "HOST_INFO"
+         && !oscquery::json_writer::known_attribute(elt.first)
+         && !proposal_or_declared(elt.first))
+        throw bad_request_error{"Unknown attribute: " + elt.first};
+  }
+
   template <typename OscqueryProtocol>
   static json_writer::string_t handle_listen(
       OscqueryProtocol& proto, const oscquery_server_protocol::connection_handler& hdl,
@@ -109,6 +122,7 @@ public:
         {
           if(path == "/" && parameters.find("PEERS") != parameters.end())
           {
+            reject_unknown(parameters);
             ossia::net::server_reply r{proto.query_peers()};
             r.type = ossia::net::server_reply::data_type::json;
             return r;
@@ -134,6 +148,7 @@ public:
           auto html_it = parameters.find("HTML");
           if(html_it != parameters.end())
           {
+            reject_unknown(parameters);
             return static_html_builder{}.build_tree(*node);
           }
 
@@ -203,6 +218,8 @@ public:
         }
         else
         {
+          reject_unknown(parameters);
+
           std::string local_client_ip = proto.m_websocketServer->get_local_ip(hdl);
 
           auto transports = [&]() -> std::vector<ossia::net::osc_server_configuration> {

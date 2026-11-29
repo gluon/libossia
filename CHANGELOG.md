@@ -42,6 +42,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   meant to be read is declared read-only (1) or read and write (3).
   `[access-write-only]` of `tests/Network/ReproWebSocketTest.cpp`, and the
   frames `server/r05-write-only-*` of `spec/`.
+- OSCQuery client (`ossia.client` in Max, a Unity client, the mirror of the
+  C++ API): the client pings the server on its WebSocket every 5 s, and
+  closes the connection, as when it is lost, after 15 s without any frame
+  from the server. Any frame counts, a value as well as the answer to a
+  ping. Before, a server gone without closing (its machine off, its cable
+  out) was never seen. A server that answers no ping and sends nothing for
+  15 s is now left; a WebSocket server answers the pings by itself (RFC
+  6455). `[ws-client-idle]` of `tests/Network/ReproWsClientStopTest.cpp`,
+  and the frames `client/r16-*` of `spec/` (rule R16).
+- OSCQuery servers, both of them: `HOST_INFO`, `PEERS` and `HTML` asked with
+  an attribute the server does not know answer 400, as a node attribute
+  already did: `/?HOST_INFO&BOGUS`, `/?PEERS&BOGUS` and `/f?HTML&BOGUS`
+  answered the host, the peers or the page. What stops working: a tool that
+  adds to these queries a key the server does not know. `ADD_NODE`,
+  `REMOVE_NODE` and `RENAME_NODE` are unchanged. The frames
+  `server/r04-host-info-with-unknown-attribute`,
+  `server/r04-peers-with-unknown-attribute` and
+  `server/r04-html-with-unknown-attribute` of `spec/` (rule R4).
 
 ## [2.1.0+prism.20] - 2026-11-24
 

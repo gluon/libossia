@@ -4,6 +4,7 @@
 #include <ossia/network/sockets/websocket_client_interface.hpp>
 
 #include <boost/asio/ip/tcp.hpp>
+#include <boost/asio/steady_timer.hpp>
 #include <boost/asio/strand.hpp>
 #include <boost/beast/core.hpp>
 #include <boost/beast/websocket.hpp>
@@ -41,11 +42,14 @@ public:
   bool connected() const override;
 
   //! A server that goes without closing (its machine off, its cable out) is
-  //! seen by its silence: the client pings a connection idle for half this
-  //! time, and closes it, as an error, when nothing has come back by the end
-  //! of it. A server at rest that answers the pings is kept, however long
-  //! it sends nothing else. Set it before connect().
-  static constexpr std::chrono::milliseconds default_idle_timeout{60000};
+  //! seen by its silence: the client pings it every ping interval, and
+  //! closes the connection, as an error, once nothing at all has come from
+  //! it for the idle timeout. Any frame counts, not only the pong: a server
+  //! at rest answers the pings, a busy one sends its values, and both are
+  //! kept however long it lasts. Set them before connect().
+  static constexpr std::chrono::milliseconds default_ping_interval{5000};
+  static constexpr std::chrono::milliseconds default_idle_timeout{15000};
+  void set_ping_interval(std::chrono::milliseconds t) noexcept { m_ping_interval = t; }
   void set_idle_timeout(std::chrono::milliseconds t) noexcept { m_idle_timeout = t; }
 
   //! The messages waiting to be written may hold this many bytes: past it
@@ -72,6 +76,11 @@ private:
   void do_read();
   void on_read(boost::beast::error_code ec, std::size_t bytes);
 
+  // The pings and the silence of the server, on the stream strand
+  void arm_keepalive();
+  void on_keepalive(boost::beast::error_code ec);
+  void close_socket();
+
   // Marshal a send onto the stream strand and serialize writes.
   void enqueue_write(bool text, std::string data);
   void do_write();
@@ -93,7 +102,14 @@ private:
   std::deque<std::pair<bool, std::string>> m_write_queue;
   std::size_t m_queued_bytes{};
   std::atomic<std::size_t> m_write_queue_limit{default_write_queue_limit};
+  std::chrono::milliseconds m_ping_interval{default_ping_interval};
   std::chrono::milliseconds m_idle_timeout{default_idle_timeout};
+
+  // Only touched on the stream strand. Declared after the stream: destroyed
+  // before it.
+  std::unique_ptr<boost::asio::steady_timer> m_keepalive;
+  std::chrono::steady_clock::time_point m_last_received{}, m_next_ping{};
+  bool m_ping_in_flight{};
 };
 
 }
