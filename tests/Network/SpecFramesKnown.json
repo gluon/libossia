@@ -1,9 +1,7 @@
 {
   "asio": {
-    "server/r04-html-with-unknown-attribute": "HTML is answered whatever else the query holds."
   },
   "classic": {
-    "server/r04-html-with-unknown-attribute": "HTML is answered whatever else the query holds."
   },
   "mirror": {
   }

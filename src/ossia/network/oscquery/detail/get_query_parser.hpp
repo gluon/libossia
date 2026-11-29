@@ -44,8 +44,9 @@ public:
   }
 
   //! One unknown attribute makes the whole request a bad one, whatever it
-  //! asks: HOST_INFO, an extension such as PEERS, or a node attribute
-  //! (proposal, line 71)
+  //! asks: HOST_INFO, PEERS, HTML or a node attribute (proposal, line 71).
+  //! ADD_NODE, REMOVE_NODE and RENAME_NODE, extensions of ossia whose query
+  //! carries other keys (the attributes of the node to add), are not checked
   static void reject_unknown(const string_map<std::string>& parameters)
   {
     for(const auto& elt : parameters)
@@ -147,6 +148,7 @@ public:
           auto html_it = parameters.find("HTML");
           if(html_it != parameters.end())
           {
+            reject_unknown(parameters);
             return static_html_builder{}.build_tree(*node);
           }
 
