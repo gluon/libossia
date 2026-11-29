@@ -49,12 +49,14 @@ Frames: `server/r03-in-hand` (needs `host.touch`).
 For `GET <path>?<ATTRIBUTE>`:
 
 - **404**: no node at `<path>`.
-- **400**: the attribute is neither in the proposal nor declared in the server's `EXTENSIONS`. One such attribute makes the whole request a 400, whatever else the query holds, `HOST_INFO` or an extension such as `PEERS` as well as a node attribute.
+- **400**: the attribute is neither in the proposal nor declared in the server's `EXTENSIONS`. One such attribute makes the whole request a 400, whatever else the query holds, `HOST_INFO`, `PEERS` or `HTML` as well as a node attribute.
 - **204**, with no body: the attribute is in the proposal and this server does not serve it.
 - **200** and `{}`: the server serves the attribute and this node does not have it.
 - **200** and `{"<ATTRIBUTE>": ...}` otherwise.
 
-Frames: `server/r04-attribute-absent-from-node`, `server/r04-attribute-not-served-204`, `server/r04-host-info-with-unknown-attribute` (case), `server/r04-lower-case-attribute` (case), `server/r04-missing-path-404`, `server/r04-one-unknown-attribute-400`, `server/r04-peers-with-unknown-attribute` (case), `server/r04-unknown-attribute-400`.
+R4 covers the queries of the proposal, `HTML` among them, plus `HOST_INFO` and `PEERS`. It does not cover `ADD_NODE`, `REMOVE_NODE` and `RENAME_NODE`: they are extensions of ossia, absent from the proposal, and `ADD_NODE` carries in the same query the attributes of the node to create, `NAME` among them, so the other keys of such a query are not attributes asked for. What a server answers to them, with or without a key it does not know, is outside this rule.
+
+Frames: `server/r04-attribute-absent-from-node`, `server/r04-attribute-not-served-204`, `server/r04-host-info-with-unknown-attribute` (case), `server/r04-html-with-unknown-attribute` (case), `server/r04-lower-case-attribute` (case), `server/r04-missing-path-404`, `server/r04-one-unknown-attribute-400`, `server/r04-peers-with-unknown-attribute` (case), `server/r04-unknown-attribute-400`.
 
 ## R5. `ACCESS` is enforced by the server
 
