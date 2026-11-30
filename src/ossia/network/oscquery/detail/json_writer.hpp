@@ -32,15 +32,18 @@ public:
 
   // Format interface
   // Queries
-  //! Reply to the namespace query : /foo/bar
-  static string_t query_namespace(const ossia::net::node_base& node);
+  //! Reply to the namespace query : /foo/bar. Without apply_access, the value
+  //! of a write-only parameter is written too
+  static string_t
+  query_namespace(const ossia::net::node_base& node, bool apply_access = true);
 
   //! Reply to a query of attributes : /foo/bar?VALUE&RANGE
   template <typename StringVec_T>
-  static string_t
-  query_attributes(const ossia::net::node_base& node, const StringVec_T& methods)
+  static string_t query_attributes(
+      const ossia::net::node_base& node, const StringVec_T& methods,
+      bool apply_access = true)
   {
-    return query_attributes_impl(node, {methods.begin(), methods.end()});
+    return query_attributes_impl(node, {methods.begin(), methods.end()}, apply_access);
   }
 
   //! Whether a query can ask for this attribute
@@ -55,7 +58,7 @@ public:
 
   // Update messages
   //! Sent when a new node is added
-  static string_t path_added(const ossia::net::node_base& n);
+  static string_t path_added(const ossia::net::node_base& n, bool apply_access = true);
 
   //! Sent when the content of a node has changed
   static string_t path_changed(const ossia::net::node_base& n);
@@ -85,7 +88,8 @@ public:
 private:
   //! The members of the node as the tree writes it: what a query says agrees with it
   static string_t query_attributes_impl(
-      const ossia::net::node_base& node, const std::vector<std::string_view>& methods);
+      const ossia::net::node_base& node, const std::vector<std::string_view>& methods,
+      bool apply_access);
 
   static void
   path_added_impl(detail::json_writer_impl& p, const ossia::net::node_base& n);

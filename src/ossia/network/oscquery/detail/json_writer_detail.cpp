@@ -272,8 +272,9 @@ struct node_attribute_writer
 
   void operator()(const type_tag<ossia::net::value_attribute>&)
   {
-    // The value of a parameter that can only be written is not read
-    if(p.get_access() == ossia::access_mode::SET)
+    // With apply_access, the value of a parameter that can only be written
+    // is not read
+    if(writer.apply_access && p.get_access() == ossia::access_mode::SET)
       return;
     if(auto res = p.value(); res.valid())
     {
@@ -659,7 +660,8 @@ bool json_writer::known_attribute(std::string_view method)
 }
 
 json_writer::string_t json_writer::query_attributes_impl(
-    const net::node_base& node, const std::vector<std::string_view>& methods)
+    const net::node_base& node, const std::vector<std::string_view>& methods,
+    bool apply_access)
 {
   // The node alone, unless what is under it is asked for: an attribute of a
   // container does not cost the writing of everything it holds
@@ -667,7 +669,7 @@ json_writer::string_t json_writer::query_attributes_impl(
   string_t tree;
   {
     writer_t wr(tree);
-    detail::json_writer_impl p{wr};
+    detail::json_writer_impl p{wr, apply_access};
     if(contents)
     {
       p.writeNode(node);
@@ -705,12 +707,13 @@ json_writer::string_t json_writer::query_attributes_impl(
   return buf;
 }
 
-json_writer::string_t json_writer::query_namespace(const net::node_base& node)
+json_writer::string_t
+json_writer::query_namespace(const net::node_base& node, bool apply_access)
 {
   string_t buf;
   writer_t wr(buf);
 
-  detail::json_writer_impl p{wr};
+  detail::json_writer_impl p{wr, apply_access};
   p.writeNode(node);
 
   return buf;
@@ -778,12 +781,13 @@ json_writer::start_osc_streaming(int local_server_port, int local_sender_port)
   return buf;
 }
 
-json_writer::string_t json_writer::path_added(const net::node_base& n)
+json_writer::string_t
+json_writer::path_added(const net::node_base& n, bool apply_access)
 {
   string_t buf;
   writer_t wr(buf);
 
-  detail::json_writer_impl p{wr};
+  detail::json_writer_impl p{wr, apply_access};
 
   path_added_impl(p, n);
 

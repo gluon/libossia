@@ -103,13 +103,14 @@ public:
         auto& root = proto.get_device().get_root_node();
         if(path == "/")
         {
-          return oscquery::json_writer::query_namespace(root);
+          return oscquery::json_writer::query_namespace(root, proto.get_apply_access());
         }
         else
         {
           auto node = ossia::net::find_node(root, path);
           if(node)
-            return oscquery::json_writer::query_namespace(*node);
+            return oscquery::json_writer::query_namespace(
+                *node, proto.get_apply_access());
           else
             throw node_not_found_error{std::string(path)};
         }
@@ -194,9 +195,11 @@ public:
             }
           }
 
-          // The value of a write-only parameter cannot be read
+          // With set_apply_access: the value of a write-only parameter
+          // cannot be read
           if(auto param = node->get_parameter();
-             param && param->get_access() == ossia::access_mode::SET)
+             param && proto.get_apply_access()
+             && param->get_access() == ossia::access_mode::SET)
           {
             attributes.erase(
                 std::remove(
@@ -207,7 +210,8 @@ public:
 
           if(!attributes.empty())
           {
-            return oscquery::json_writer::query_attributes(*node, attributes);
+            return oscquery::json_writer::query_attributes(
+                *node, attributes, proto.get_apply_access());
           }
 
           // A node attribute of the proposal, or an extension this server

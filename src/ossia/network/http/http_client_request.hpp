@@ -10,6 +10,7 @@
 #include <boost/beast/core.hpp>
 #include <boost/beast/http.hpp>
 
+#include <algorithm>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -41,6 +42,7 @@ public:
       : m_resolver{boost::asio::make_strand(ctx)}
       , m_stream{boost::asio::make_strand(ctx)}
       , m_host{host}
+      , m_target{std::string(host) + std::string(path)}
       , m_fun{std::move(f)}
       , m_err{std::move(err)}
   {
@@ -96,6 +98,9 @@ public:
 
   void resolve(const std::string& server, const std::string& port)
   {
+    // What an error names: the host as it is resolved, and the request
+    const auto path = m_target.substr(std::min(m_target.find('/'), m_target.size()));
+    m_target = server + ":" + port + path;
     m_resolver.async_resolve(
         server, port,
         [self = this->shared_from_this()](
@@ -104,6 +109,9 @@ public:
       self->on_resolve(ec, results);
     });
   }
+
+  //! host:port and the request, as an error names them
+  const std::string& target() const noexcept { return m_target; }
 
   void close()
   {
@@ -133,7 +141,7 @@ private:
   {
     if(ec)
     {
-      ossia::logger().error("HTTP Error: {}", ec.message());
+      ossia::logger().error("HTTP Error: {}: {}", m_target, ec.message());
       m_err(*this, ec.message());
       return;
     }
@@ -151,7 +159,7 @@ private:
   {
     if(ec)
     {
-      ossia::logger().error("HTTP Error: {}", ec.message());
+      ossia::logger().error("HTTP Error: {}: {}", m_target, ec.message());
       m_err(*this, ec.message());
       return;
     }
@@ -168,7 +176,7 @@ private:
   {
     if(ec)
     {
-      ossia::logger().error("HTTP Error: {}", ec.message());
+      ossia::logger().error("HTTP Error: {}: {}", m_target, ec.message());
       m_err(*this, ec.message());
       return;
     }
@@ -187,7 +195,7 @@ private:
     if(ec && ec != boost::beast::http::error::end_of_stream
        && ec != boost::asio::error::eof)
     {
-      ossia::logger().error("HTTP Error: {}", ec.message());
+      ossia::logger().error("HTTP Error: {}: {}", m_target, ec.message());
       m_err(*this, ec.message());
       return;
     }
@@ -205,6 +213,8 @@ private:
   boost::beast::http::request<boost::beast::http::string_body> m_req;
   boost::beast::http::response_parser<boost::beast::http::string_body> m_parser;
   std::string m_host;
+  //! host:port and the request, for the errors
+  std::string m_target;
   Fun m_fun;
   Err m_err;
 };

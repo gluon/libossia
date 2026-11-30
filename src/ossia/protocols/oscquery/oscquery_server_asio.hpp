@@ -112,6 +112,21 @@ public:
   bool force_ws() const noexcept { return m_forceWS.load(std::memory_order_relaxed); }
   void set_force_ws(bool forceWS) noexcept;
 
+  /**
+   * @brief Whether the server applies the ACCESS of its parameters to what
+   * clients do, as the OSCQuery proposal says.
+   *
+   * With this on, what a client writes to a read-only parameter (by OSC, over
+   * UDP or WebSocket, or by JSON) is ignored, and the value of a write-only
+   * parameter is read by no client: not served to an attribute query, not in
+   * the tree, not sent to the clients that listen to it. For a host whose
+   * parameters have an access mode its clients must keep to (a server
+   * exposing measurements that clients must not overwrite). On by default in
+   * this fork; off, clients write and read every parameter, as in ossia.
+   */
+  void set_apply_access(bool b) noexcept { m_applyAccess = b; }
+  bool get_apply_access() const noexcept { return m_applyAccess; }
+
   //! A value a client writes less than this after the server sent it a
   //! different value on the same address crossed that value: the client
   //! applied the server's value after it sent its own, which the server
@@ -233,6 +248,9 @@ protected:
 
   // Will only send changes through WS
   std::atomic_bool m_forceWS{};
+
+  // See set_apply_access
+  std::atomic_bool m_applyAccess{true};
 
   // By address, the last value the server sent each client on its own
   ossia::oscquery::detail::sent_values m_sent;

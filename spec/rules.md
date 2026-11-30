@@ -60,6 +60,8 @@ Frames: `server/r04-attribute-absent-from-node`, `server/r04-attribute-not-serve
 
 ## R5. `ACCESS` is enforced by the server
 
+The rule holds when the server applies `ACCESS`: `set_apply_access(true)` on the OSCQuery servers of libossia, on by default in the PRISM fork, off by default in ossia, where clients write and read every parameter.
+
 - A parameter whose `ACCESS` is 1 (read only) must not be written by any OSC sender, over the WebSocket or over UDP: the server keeps its value.
 - The value of a parameter whose `ACCESS` is 2 (write only) must not be read: not by `?VALUE`, not in the tree, not by `LISTEN`.
 

@@ -13,13 +13,19 @@ namespace ossia::oscquery
 {
 
 //! A value a client writes as JSON, {"/address": value}: applied as its OSC
-//! messages are, with the client it comes from. A read-only parameter is not
-//! written.
+//! messages are, with the client it comes from. With apply_access, a
+//! read-only parameter is not written.
 struct json_client_value_applier
 {
   ossia::net::message_origin_identifier id;
   std::string_view address;
   const rapidjson::Value& value;
+  bool apply_access{};
+
+  bool writable(const ossia::net::parameter_base& param) const noexcept
+  {
+    return !apply_access || param.get_access() != ossia::access_mode::GET;
+  }
 
   void on_listened_value(
       ossia::net::parameter_base& param, ossia::net::device_base& dev,
@@ -30,13 +36,13 @@ struct json_client_value_applier
 
   void on_value(ossia::net::parameter_base& param, ossia::net::device_base& dev)
   {
-    if(param.get_access() != ossia::access_mode::GET)
+    if(writable(param))
       dev.apply_incoming_message(id, param, json_parser::value_for(param, value));
   }
 
   void on_value_quiet(ossia::net::parameter_base& param, ossia::net::device_base& dev)
   {
-    if(param.get_access() != ossia::access_mode::GET)
+    if(writable(param))
       dev.apply_incoming_message_quiet(id, param, json_parser::value_for(param, value));
   }
 
@@ -113,8 +119,9 @@ struct json_query_answerer
       }
       auto sent = origin ? proto.sent_within_window(address, origin) : std::nullopt;
       ossia::net::on_input_message<true>(
-          address, json_client_value_applier{id, address, it->value}, proto.m_listening,
-          proto.get_device(), proto.m_logger);
+          address,
+          json_client_value_applier{id, address, it->value, proto.get_apply_access()},
+          proto.m_listening, proto.get_device(), proto.m_logger);
       if(!sent && origin)
         sent = proto.sent_within_window(address, origin);
       if(sent)
