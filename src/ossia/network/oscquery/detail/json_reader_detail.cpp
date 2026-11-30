@@ -1106,6 +1106,13 @@ ossia::value json_parser::read_any_value(const rapidjson::Value& obj)
 void json_parser::parse_parameter_value(
     net::node_base& root, const rapidjson::Value& obj, ossia::net::device_base& dev)
 {
+  parse_parameter_value(root, obj, dev, false);
+}
+
+void json_parser::parse_parameter_value(
+    net::node_base& root, const rapidjson::Value& obj, ossia::net::device_base& dev,
+    bool apply_access)
+{
   // Values come by address in an object: anything else holds none
   if(!obj.IsObject())
     return;
@@ -1120,7 +1127,7 @@ void json_parser::parse_parameter_value(
         auto addr = node->get_parameter();
         if(addr)
         {
-          if(addr->get_access() == ossia::access_mode::GET)
+          if(apply_access && addr->get_access() == ossia::access_mode::GET)
             continue;
 
           auto val = addr->value();

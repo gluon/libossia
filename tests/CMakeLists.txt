@@ -166,6 +166,8 @@ if(OSSIA_PROTOCOL_OSCQUERY)
   endif()
   # A LISTEN or IGNORE whose DATA is not a string, from any peer
   ossia_add_test(ReproListenDataTest "${CMAKE_CURRENT_SOURCE_DIR}/Network/ReproListenDataTest.cpp")
+  # set_apply_access on the two servers, on and off
+  ossia_add_test(OSCQueryAccessTest "${CMAKE_CURRENT_SOURCE_DIR}/Network/OSCQueryAccessTest.cpp")
   # Max-independent part of ossia.v8connector (ossia-max)
   ossia_add_test(V8ConnectorTest
       "${CMAKE_CURRENT_SOURCE_DIR}/Network/V8ConnectorTest.cpp;${CMAKE_CURRENT_SOURCE_DIR}/../src/ossia-max/src/v8connector_branch.cpp;${CMAKE_CURRENT_SOURCE_DIR}/../src/ossia-max/src/client_mirror.cpp;${CMAKE_CURRENT_SOURCE_DIR}/../src/ossia-max/src/device_bundles.cpp")

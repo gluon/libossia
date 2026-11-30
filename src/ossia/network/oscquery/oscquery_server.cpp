@@ -145,9 +145,10 @@ bool oscquery_server_protocol::push_impl(const T& addr, const ossia::value& v)
   auto val = bound_value(addr, v);
   if(val.valid())
   {
-    // The value of a parameter that can only be written is read by no
-    // client: it is not in the tree, and it is not sent to those that listen
-    if(addr.get_access() == ossia::access_mode::SET)
+    // With set_apply_access, the value of a parameter that can only be
+    // written is read by no client: it is not in the tree, and it is not sent
+    // to those that listen
+    if(m_applyAccess && addr.get_access() == ossia::access_mode::SET)
       return false;
     const std::string_view address = ossia::net::osc_address(addr);
     record_sent(std::string{address}, val);
@@ -243,7 +244,7 @@ bool oscquery_server_protocol::write_to_listeners(
 {
   lock_t lock(m_clientsMutex);
   return detail::write_to_listeners(
-      m_clients, elements, address_of, send,
+      m_clients, m_applyAccess, elements, address_of, send,
       [this](oscquery_client& client, std::string_view data, bool critical) {
     write_to(client, data, critical);
       });
@@ -256,7 +257,7 @@ bool oscquery_server_protocol::push_bundle(
   using element = const ossia::net::parameter_base* const;
 
   for(auto* p : addresses)
-    if(!detail::write_only(p))
+    if(!detail::write_only(p, m_applyAccess))
       record_sent(ossia::net::osc_address(*p), p->value());
   return write_to_listeners(
       addresses, [](auto* p) -> std::string_view { return ossia::net::osc_address(*p); },
@@ -273,7 +274,7 @@ bool oscquery_server_protocol::push_raw_bundle(
   using element = const ossia::net::full_parameter_data;
 
   for(auto& p : addresses)
-    if(!detail::write_only(p))
+    if(!detail::write_only(p, m_applyAccess))
       record_sent(ossia::net::osc_address(p), p.value());
   return write_to_listeners(
       addresses, [](auto& p) -> std::string_view { return ossia::net::osc_address(p); },
@@ -290,7 +291,7 @@ bool oscquery_server_protocol::push_bundle(std::span<ossia::bundle_element> elem
 {
   using OscVersion = ossia::net::osc_extended_policy;
   for(auto& [param, value] : elements)
-    if(!detail::write_only(param))
+    if(!detail::write_only(param, m_applyAccess))
       record_sent(ossia::net::osc_address(*param), value);
   return write_to_listeners(
       elements,
@@ -306,7 +307,7 @@ bool oscquery_server_protocol::push_bundle_bounded(std::span<ossia::bundle_eleme
 {
   using OscVersion = ossia::net::osc_extended_policy;
   for(auto& [param, value] : elements)
-    if(!detail::write_only(param))
+    if(!detail::write_only(param, m_applyAccess))
       record_sent(ossia::net::osc_address(*param), value);
   return write_to_listeners(
       elements,
@@ -322,9 +323,9 @@ bool oscquery_server_protocol::echo_incoming_message(
     const net::message_origin_identifier& id, const net::parameter_base& addr,
     const ossia::value& val)
 {
-  // A value written to a parameter that can only be written: applied, and
-  // read by no client
-  if(addr.get_access() == ossia::access_mode::SET)
+  // With set_apply_access, a value written to a parameter that can only be
+  // written: applied, and read by no client
+  if(m_applyAccess && addr.get_access() == ossia::access_mode::SET)
     return true;
   bool not_this_protocol = &id.protocol != this;
   const std::string_view address = ossia::net::osc_address(addr);
@@ -789,8 +790,8 @@ try
   // replaces what was sent
   auto sent = origin ? sent_within_window(m.AddressPattern(), origin) : std::nullopt;
   ossia::net::on_input_message<true>(
-      m.AddressPattern(), ossia::net::osc_client_message_applier{{id, m}}, m_listening, *m_device,
-      m_logger);
+      m.AddressPattern(), ossia::net::osc_client_message_applier{{id, m}, m_applyAccess},
+      m_listening, *m_device, m_logger);
   // A change of the host that fell between that read and the write: it was
   // sent to the client meanwhile, and crossed its write all the same
   if(!sent && origin)
@@ -899,7 +900,7 @@ void oscquery_server_protocol::on_connectionClosed(const connection_handler& hdl
 void oscquery_server_protocol::on_nodeCreated(const net::node_base& n)
 try
 {
-  const auto mess = json_writer::path_added(n);
+  const auto mess = json_writer::path_added(n, m_applyAccess);
 
   lock_t lock(m_clientsMutex);
   for(auto& client : m_clients)

@@ -22,19 +22,20 @@
  */
 namespace ossia::oscquery::detail
 {
-// The value of a parameter that can only be written is read by no client:
-// it is not in the tree, and it is not sent to those that listen to it.
-inline bool write_only(const ossia::net::parameter_base* p)
+// With set_apply_access, the value of a parameter that can only be written
+// is read by no client: it is not in the tree, and it is not sent to those
+// that listen to it.
+inline bool write_only(const ossia::net::parameter_base* p, bool apply_access)
 {
-  return p->get_access() == ossia::access_mode::SET;
+  return apply_access && p->get_access() == ossia::access_mode::SET;
 }
-inline bool write_only(const ossia::net::full_parameter_data& p)
+inline bool write_only(const ossia::net::full_parameter_data& p, bool apply_access)
 {
-  return p.get_access() == ossia::access_mode::SET;
+  return apply_access && p.get_access() == ossia::access_mode::SET;
 }
-inline bool write_only(const ossia::bundle_element& e)
+inline bool write_only(const ossia::bundle_element& e, bool apply_access)
 {
-  return e.parameter->get_access() == ossia::access_mode::SET;
+  return apply_access && e.parameter->get_access() == ossia::access_mode::SET;
 }
 
 inline ossia::value bundled_value(const ossia::net::parameter_base* p)
@@ -117,10 +118,12 @@ bool write_values_bundles(
 // A bundle holds several addresses, and each client gets those it listens to:
 // the clients that get them all share one bundle. Called with the clients
 // locked. send(elements, write) builds the bundles of elements and gives each
-// to write; write_to(client, data, critical) sends one to a client.
+// to write; write_to(client, data, critical) sends one to a client. With
+// apply_access, the write-only parameters are left out.
 template <typename Clients, typename Elements, typename AddressOf, typename Send, typename WriteTo>
 bool write_to_listeners(
-    Clients& clients, Elements& elements, AddressOf address_of, Send send, WriteTo write_to)
+    Clients& clients, bool apply_access, Elements& elements, AddressOf address_of,
+    Send send, WriteTo write_to)
 {
   using element = std::decay_t<decltype(*std::begin(elements))>;
   using client_type = std::decay_t<decltype(**std::begin(clients))>;
@@ -131,7 +134,7 @@ bool write_to_listeners(
     auto& client = *client_p;
     std::vector<element> subset;
     for(auto& e : elements)
-      if(!write_only(e) && client.listens_to(address_of(e)))
+      if(!write_only(e, apply_access) && client.listens_to(address_of(e)))
         subset.push_back(e);
 
     if(subset.size() == std::size(elements))

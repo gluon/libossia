@@ -9,6 +9,9 @@ struct json_writer_impl
 {
   using writer_t = ossia::json_writer;
   writer_t& writer;
+  //! As the server's set_apply_access: the value of a write-only parameter
+  //! is not written
+  bool apply_access{true};
 
   void writeKey(std::string_view k) const;
 
