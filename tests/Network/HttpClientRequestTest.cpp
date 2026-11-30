@@ -10,6 +10,8 @@
 #include <boost/asio/streambuf.hpp>
 #include <boost/asio/write.hpp>
 
+#include <spdlog/sinks/ostream_sink.h>
+
 #include "include_catch.hpp"
 
 #include <atomic>
@@ -17,6 +19,7 @@
 #include <cstring>
 #include <iostream>
 #include <mutex>
+#include <sstream>
 #include <string>
 #include <thread>
 #include <vector>
@@ -605,6 +608,32 @@ TEST_CASE("http_client_connection_refused", "http_client_connection_refused")
   REQUIRE(res.got_error);
   REQUIRE(!res.got_response);
   REQUIRE(!res.error.empty());
+}
+
+TEST_CASE("http_client_error_names_host_and_request", "http_client_error_names_host_and_request")
+{
+  // An HTTP error says which host and which request it is about
+  client_result res;
+  std::atomic_bool finished{false};
+  std::ostringstream log;
+  auto sink = std::make_shared<spdlog::sinks::ostream_sink_mt>(log);
+  auto& sinks = ossia::logger().sinks();
+  sinks.push_back(sink);
+
+  asio::io_context client_ctx;
+  // Nothing listens there: the connection is refused
+  auto req = std::make_shared<test_request>(
+      test_answer{&res, &finished}, test_error{&res, &finished}, client_ctx, "GET",
+      "127.0.0.1", "/?HOST_INFO", std::vector<std::pair<std::string, std::string>>{},
+      "");
+  req->resolve("127.0.0.1", "19998");
+  client_ctx.run();
+  sinks.pop_back();
+
+  INFO(log.str());
+  REQUIRE(res.got_error);
+  CHECK(req->target() == "127.0.0.1:19998/?HOST_INFO");
+  CHECK(log.str().find("127.0.0.1:19998/?HOST_INFO") != std::string::npos);
 }
 
 // ---- Path with spaces (URL encoding) ----
