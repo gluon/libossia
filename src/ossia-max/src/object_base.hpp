@@ -182,6 +182,12 @@ public:
   void on_node_removing(const ossia::net::node_base& n);
 
   static void defer_set_output(object_base* x, t_symbol* s, int argc, t_atom* argv);
+  // "set <value>" out of the set outlet, later, on the main thread. The call
+  // carries the life of this object: an object freed meanwhile (a patch
+  // closed while a value streams in) is not touched.
+  void defer_set(int argc, t_atom* argv);
+  // A number given to each object at its construction, never twice
+  const uint64_t m_life;
   static void set(object_base* x, t_symbol* s, int argc, t_atom* argv);
   static void get_address(object_base* x, std::vector<matcher*> nodes);
   static void lock_and_touch(object_base* x, t_symbol* s);
@@ -361,7 +367,7 @@ struct value_visitor
     {
       if(x->m_defer_set)
       {
-        defer_low((t_object*)x, (method)object_base::defer_set_output, _sym_set, 1, &a);
+        x->defer_set(1, &a);
       }
       else
       {
@@ -376,7 +382,7 @@ struct value_visitor
     {
       if(x->m_defer_set)
       {
-        defer_low((t_object*)x, (method)object_base::defer_set_output, _sym_set, N, a);
+        x->defer_set(N, a);
       }
       else
       {

@@ -18,15 +18,32 @@
 
 #include <ctre.hpp>
 
+#include <atomic>
+#include <mutex>
 #include <thread>
+#include <unordered_map>
 
 namespace ossia
 {
 namespace max_binding
 {
 
-object_base::object_base()
+namespace
 {
+// The objects alive, with their life: an address taken again by a newer
+// object is another life
+std::mutex lives_mutex;
+std::unordered_map<const object_base*, uint64_t> lives;
+std::atomic_uint64_t last_life{};
+}
+
+object_base::object_base()
+    : m_life{++last_life}
+{
+  {
+    std::lock_guard lock{lives_mutex};
+    lives[this] = m_life;
+  }
   auto& omax = ossia_max::instance();
   load_configuration(omax);
   create_patcher_hierarchy(omax);
@@ -34,6 +51,10 @@ object_base::object_base()
 
 object_base::~object_base()
 {
+  {
+    std::lock_guard lock{lives_mutex};
+    lives.erase(this);
+  }
   if(m_highlight_clock)
   {
     clock_unset(m_highlight_clock);
@@ -626,9 +647,28 @@ void object_base::set_hidden()
   }
 }
 
+void object_base::defer_set(int argc, t_atom* argv)
+{
+  // The life first, the value after it
+  std::vector<t_atom> a(argc + 1);
+  atom_setlong(a.data(), static_cast<t_atom_long>(m_life));
+  std::copy_n(argv, argc, a.data() + 1);
+  defer_low((t_object*)this, (method)object_base::defer_set_output, _sym_set, argc + 1, a.data());
+}
+
 void object_base::defer_set_output(object_base* x, t_symbol* s, int argc, t_atom* argv)
 {
-  outlet_anything(x->m_set_out, s, argc, argv);
+  // x is only an address until its life is checked: the object may be gone
+  if(argc < 1)
+    return;
+  const auto life = static_cast<uint64_t>(atom_getlong(argv));
+  {
+    std::lock_guard lock{lives_mutex};
+    auto it = lives.find(x);
+    if(it == lives.end() || it->second != life)
+      return;
+  }
+  outlet_anything(x->m_set_out, s, argc - 1, argv + 1);
 }
 
 void object_base::update_attribute(
