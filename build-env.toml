@@ -76,9 +76,11 @@ configure = ["cmake", "-S", "{src}", "-B", "{build}", "-GNinja",
   # Catch2 and the tests folder; only the targets below are built
   "-DOSSIA_TESTING=1",
   "-DOSSIA_JUCE=1"]
-compile = ["cmake", "--build", "{build}", "--target", "ossia_JuceTest", "OssiaJuceGain_VST3", "OssiaJuceGain_Standalone"]
+# -k 0: every error of a run, not the first one only
+compile = ["cmake", "--build", "{build}", "--target", "ossia_JuceTest", "OssiaJuceGain_VST3", "OssiaJuceGain_Standalone", "--", "-k", "0"]
 test = ["ctest", "--test-dir", "{build}", "--output-on-failure", "--no-tests=error", "--timeout", "600", "-R", "^ossia_target_JuceTest$"]
 artefacts = ["{build}/src/ossia-juce/examples/gain/OssiaJuceGain_artefacts"]
 
 [build.override.mac]
-compile_add = ["--target", "OssiaJuceGain_AU"]
+# a target more for Ninja, after the "--" of compile
+compile_add = ["OssiaJuceGain_AU"]

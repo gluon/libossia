@@ -173,7 +173,7 @@ TEST_CASE("A local change reaches the clients that listen", "[local]")
   }));
 
   // From another thread, as the host's automation does on the audio thread
-  std::thread{[&] { p.gain->setValue(p.gain->convertTo0to1(-3.f)); }}.join();
+  std::thread{[&] { host_set(*p.gain, p.gain->convertTo0to1(-3.f)); }}.join();
   CHECK(run_until({&c}, [&] {
     auto v = c.last_for("/gain");
     return v && as_float(*v) == -3.f;
@@ -273,7 +273,7 @@ TEST_CASE("ACCESS: a meter is not written by clients", "[access]")
   // It is read: a value the processor writes reaches the clients
   c.listen("/level");
   run_until({&c}, [] { return false; }, 100);
-  std::thread{[&] { p.level->setValue(0.5f); }}.join();
+  std::thread{[&] { host_set(*p.level, 0.5f); }}.join();
   CHECK(run_until({&c}, [&] {
     auto v = c.last_for("/level");
     return v && as_float(*v) == 0.5f;
@@ -345,8 +345,8 @@ TEST_CASE("Threads: the host writes from its threads while the server reads and 
 
   // Last values, from the audio thread: they arrive
   std::thread{[&] {
-    p.gain->setValue(p.gain->convertTo0to1(-7.f));
-    p.mode->setValue(p.mode->convertTo0to1(2.f));
+    host_set(*p.gain, p.gain->convertTo0to1(-7.f));
+    host_set(*p.mode, p.mode->convertTo0to1(2.f));
   }}.join();
   CHECK(run_until({&c}, [&] {
     auto g = c.last_for("/gain");

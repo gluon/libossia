@@ -61,8 +61,9 @@ void GainProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuf
   float peak = 0.f;
   for(int c = 0; c < buffer.getNumChannels(); c++)
     peak = std::max(peak, buffer.getMagnitude(c, 0, n));
-  // The meter: an atomic store, as the parameters of JUCE keep their value
-  m_level.setValue(std::min(peak, 1.f));
+  // The meter: an atomic store, as the parameters of JUCE keep their value.
+  // setValue is public on AudioProcessorParameter, the way a host calls it
+  static_cast<juce::AudioProcessorParameter&>(m_level).setValue(std::min(peak, 1.f));
 }
 
 juce::AudioProcessorEditor* GainProcessor::createEditor()

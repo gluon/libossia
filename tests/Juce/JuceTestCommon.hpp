@@ -291,6 +291,13 @@ run_until(std::vector<ws_client*> clients, const std::function<bool()>& pred, in
       timeout_ms);
 }
 
+// A value set as a host sets it, from its own thread (the audio thread for
+// automation): setValue is public on AudioProcessorParameter only
+inline void host_set(juce::AudioProcessorParameter& p, float normalised)
+{
+  p.setValue(normalised);
+}
+
 // A parameter that is not one of JUCE's classes and has no ID: published
 // normalised, at a path made from its index
 struct custom_parameter final : juce::AudioProcessorParameter

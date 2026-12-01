@@ -29,7 +29,6 @@ target_compile_definitions(OssiaJuceGain PUBLIC
   JUCE_WEB_BROWSER=0
   JUCE_USE_CURL=0
   JUCE_VST3_CAN_REPLACE_VST2=0
-  JUCE_DISPLAY_SPLASH_SCREEN=0
   JUCE_REPORT_APP_USAGE=0)
 target_link_libraries(OssiaJuceGain
   PRIVATE ossia_juce ossia juce::juce_audio_utils
