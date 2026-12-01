@@ -4,9 +4,14 @@
 #pragma once
 #include <JuceHeader.h>
 
+#ifndef JucePlugin_Name
+#define JucePlugin_Name "ossia-juce Gain"
+#endif
+
 // A gain: its parameters are published over OSCQuery by one line, the member
-// oscquery. Its state keeps the name and the ports of the server, if set, next
-// to the parameters.
+// oscquery. Next to them, a trigger /strike [x, y, v]: each one plays a click,
+// x its pan, y its pitch, v its level. Its state keeps the state of the
+// module (publish mode, instance ID, name and ports) next to the parameters.
 class GainProcessor final : public juce::AudioProcessor
 {
 public:
@@ -32,6 +37,9 @@ public:
   void getStateInformation(juce::MemoryBlock& destData) override;
   void setStateInformation(const void* data, int sizeInBytes) override;
 
+  ossia::juce::parameter_server& server() noexcept { return oscquery; }
+  std::uint64_t strikes_dropped() const noexcept { return m_strike.dropped(); }
+
 private:
   juce::AudioProcessorValueTreeState m_state;
   std::atomic<float>& m_gain;
@@ -40,8 +48,17 @@ private:
   juce::AudioParameterFloat& m_level;
   juce::SmoothedValue<float> m_smoothed;
 
-  // The one line of ossia-juce
+  // The one line of ossia-juce, after the parameters it publishes
   ossia::juce::parameter_server oscquery{*this};
+  // A trigger, delivered to processBlock
+  ossia::juce::trigger<3>& m_strike = oscquery.add_trigger<3>("strike");
+
+  // The click of the last strike: the audio thread only
+  double m_rate{48000.};
+  float m_click_level{};
+  float m_click_phase{};
+  float m_click_step{};
+  float m_click_pan{0.5f};
 
   JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(GainProcessor)
 };

@@ -2,6 +2,7 @@
 // SPDX-FileContributor: Julien Bayle, PRISM <https://www.prism.cnrs.fr/>
 
 #include "GainProcessor.h"
+#include "GainEditor.h"
 
 namespace
 {
@@ -38,6 +39,7 @@ GainProcessor::GainProcessor()
 
 void GainProcessor::prepareToPlay(double sampleRate, int)
 {
+  m_rate = sampleRate > 0. ? sampleRate : 48000.;
   m_smoothed.reset(sampleRate, 0.02);
   m_smoothed.setCurrentAndTargetValue(juce::Decibels::decibelsToGain(m_gain.load()));
 }
@@ -45,10 +47,38 @@ void GainProcessor::prepareToPlay(double sampleRate, int)
 void GainProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
 {
   juce::ScopedNoDenormals noDenormals;
+  const int n = buffer.getNumSamples();
+
+  // The strikes received since the last block: the last one sets the click.
+  // No allocation, no lock.
+  m_strike.drain([this](const std::array<float, 3>& s) {
+    m_click_pan = juce::jlimit(0.f, 1.f, s[0]);
+    const float pitch = 200.f + 1800.f * juce::jlimit(0.f, 1.f, s[1]);
+    m_click_step = float(juce::MathConstants<double>::twoPi * pitch / m_rate);
+    m_click_level = juce::jlimit(0.f, 1.f, s[2]);
+    m_click_phase = 0.f;
+  });
+  if(m_click_level > 1e-4f)
+  {
+    // A sine that dies in about 30 ms
+    const float decay = float(std::exp(-1. / (0.03 * m_rate)));
+    const int channel_count = buffer.getNumChannels();
+    for(int i = 0; i < n; i++)
+    {
+      const float s = m_click_level * std::sin(m_click_phase);
+      m_click_phase += m_click_step;
+      m_click_level *= decay;
+      for(int c = 0; c < channel_count; c++)
+      {
+        const float pan = channel_count < 2 ? 1.f : c == 0 ? 1.f - m_click_pan : m_click_pan;
+        buffer.getWritePointer(c)[i] += s * pan;
+      }
+    }
+  }
+
   const float target = m_mute.load() >= 0.5f ? 0.f : juce::Decibels::decibelsToGain(m_gain.load());
   m_smoothed.setTargetValue(target);
   const int channels = int(m_channels.load() + 0.5f);
-  const int n = buffer.getNumSamples();
   for(int i = 0; i < n; i++)
   {
     const float g = m_smoothed.getNextValue();
@@ -68,19 +98,17 @@ void GainProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuf
 
 juce::AudioProcessorEditor* GainProcessor::createEditor()
 {
-  return new juce::GenericAudioProcessorEditor{*this};
+  return new GainEditor{*this};
 }
 
-// The state: the parameters, and the name and the ports of the server, so
-// that a session reopened finds the same server name (D-0082: clients find a
-// server by its NAME)
+// The state: the parameters, and the state of the module (publish mode,
+// instance ID, name and ports), so that a session reopened finds the same
+// instance and the same server name (D-0082: clients find a server by its
+// NAME)
 void GainProcessor::getStateInformation(juce::MemoryBlock& destData)
 {
   auto state = m_state.copyState();
-  const auto& o = oscquery.get_options();
-  state.setProperty("oscqueryName", juce::String{o.name}, nullptr);
-  state.setProperty("oscqueryOscPort", int(o.osc_port), nullptr);
-  state.setProperty("oscqueryWsPort", int(o.ws_port), nullptr);
+  oscquery.save_state(state);
   if(auto xml = state.createXml())
     copyXmlToBinary(*xml, destData);
 }
@@ -91,15 +119,13 @@ void GainProcessor::setStateInformation(const void* data, int sizeInBytes)
   if(!xml || !xml->hasTagName(m_state.state.getType()))
     return;
   auto state = juce::ValueTree::fromXml(*xml);
-  auto o = oscquery.get_options();
-  o.name = state.getProperty("oscqueryName").toString().toStdString();
-  o.osc_port = uint16_t(int(state.getProperty("oscqueryOscPort", 0)));
-  o.ws_port = uint16_t(int(state.getProperty("oscqueryWsPort", 0)));
-  oscquery.set_options(o);
+  oscquery.restore_state(state);
   m_state.replaceState(state);
 }
 
+#if JucePlugin_Build_VST3 || JucePlugin_Build_AU || JucePlugin_Build_Standalone
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
 {
   return new GainProcessor;
 }
+#endif

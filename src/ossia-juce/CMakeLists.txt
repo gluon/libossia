@@ -27,6 +27,7 @@ juce_add_module("${CMAKE_CURRENT_SOURCE_DIR}/ossia_juce")
 target_link_libraries(ossia_juce INTERFACE ossia)
 
 add_subdirectory(examples/gain)
+add_subdirectory(examples/graph_host)
 
 # The VST3 of the example, for the hosting test of tests/Juce
 set(OSSIA_JUCE_GAIN_VST3
