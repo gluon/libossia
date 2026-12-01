@@ -258,6 +258,11 @@ struct oscquery_directory::impl final : servus::Listener
     bool wanted{};
     // The last build failed
     bool failed{};
+    // The interfaces it is announced on: the system's browser reports an
+    // instance once per interface, its addition as its withdrawal. A server
+    // withdrawn from one (a VM stopped, the Wi-Fi off) and still announced
+    // on another is still there.
+    int interfaces{};
   };
 
   servus::Servus service{"_oscjson._tcp"};
@@ -397,9 +402,13 @@ oscquery_directory::changes oscquery_directory::poll()
         e.next_try = now;
         e.attempt = d.take_abandoned(url);
       }
+      e.interfaces++;
     }
     else if(auto it = d.entries.find(name); it != d.entries.end())
     {
+      // Gone once withdrawn from every interface it was announced on
+      if(--it->second.interfaces > 0)
+        continue;
       d.abandon(it->second);
       released.devices.push_back(std::move(it->second.device));
       d.entries.erase(it);

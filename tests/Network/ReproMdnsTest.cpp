@@ -220,6 +220,73 @@ TEST_CASE("mDNS: a stopped server withdraws its announcement", "[mdns-withdraw]"
   CHECK(goodbye);
 }
 
+// A server announced on two interfaces and withdrawn from one of them (a VM
+// stopped, the Wi-Fi off, the cable kept) is still there. The system's
+// browser reports an instance once per interface, and its withdrawal too:
+// given here as Servus gives them to the directory of ossia-max, without a
+// gesture on the network.
+TEST_CASE("mDNS: a server withdrawn from one of its interfaces is kept", "[mdns-one-interface]")
+{
+  const std::string name = "repro_one_if_" + std::to_string(getpid());
+  auto ctx = ossia::net::create_network_context();
+  ossia::net::generic_device dev{std::make_unique<ossia::net::multiplex_protocol>(), name};
+  add_float(dev.get_root_node(), "/foo/bar", 0.f);
+  auto& multiplex = static_cast<ossia::net::multiplex_protocol&>(dev.get_protocol());
+  const auto ws = free_port(true);
+  // On 127.0.0.1: not announced, the test gives the announcements
+  auto server = std::make_unique<ossia::oscquery_asio::oscquery_server_protocol>(
+      ctx, free_port(false), ws, false, "127.0.0.1");
+  auto* exposed = server.get();
+  multiplex.expose_to(std::move(server));
+  std::thread net([&] { ctx->run(); });
+
+  std::vector<std::string> removed;
+  {
+    ossia::max_binding::oscquery_directory dir;
+    auto was_removed
+        = [&] { return std::find(removed.begin(), removed.end(), name) != removed.end(); };
+    // Polled every 100 ms as the browse clock of ossia-max polls it, the
+    // name asked for as ossia.client asks for it
+    auto poll_until = [&](int ms, const std::function<bool()>& done) {
+      for(int t = 0; t <= ms; t += 100)
+      {
+        dir.request(name);
+        auto ch = dir.poll();
+        removed.insert(removed.end(), ch.removed.begin(), ch.removed.end());
+        if(done())
+          return true;
+        std::this_thread::sleep_for(100ms);
+      }
+      return false;
+    };
+
+    // Seen on two interfaces
+    dir.inject(true, name, "127.0.0.1", std::to_string(ws));
+    dir.inject(true, name, "127.0.0.1", std::to_string(ws));
+    REQUIRE(poll_until(10000, [&] { return dir.find(name) != nullptr; }));
+
+    // Withdrawn from one
+    dir.inject(false, name);
+    poll_until(1000, [] { return false; });
+    const bool kept = dir.find(name) != nullptr && !was_removed();
+
+    // Withdrawn from the other
+    dir.inject(false, name);
+    const bool gone
+        = poll_until(2000, [&] { return was_removed() && dir.find(name) == nullptr; });
+    std::printf(
+        "mdns-one-interface: withdrawn from one of two interfaces: kept %d; from both: "
+        "gone %d\n",
+        int(kept), int(gone));
+    CHECK(kept);
+    CHECK(gone);
+  }
+
+  multiplex.stop_expose_to(*exposed);
+  ossia::net::stop_network_context(*ctx);
+  net.join();
+}
+
 // Builds a Minuit device and looks for its announcement for 3 s. Returns the
 // instance name seen on the network, empty when none was.
 static std::string minuit_announcement(
