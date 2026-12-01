@@ -11,6 +11,7 @@ What each implementation gives on each frame of [frames/](frames/README.md), rul
 Replayed on 2026-11-29 on macOS 15.7.7 arm64, frames of spec 1.0.0, both runners on the loopback.
 
 - **asio**, **classic**, **mirror**: the two servers and the client of this repository, with the sources of branch `prism/prism.21-correctifs2` at `92ba67e`, replayed by `tests/Network/SpecFramesTest.cpp`. asio is the server of the Max and Unity packages, classic the server of the C API.
+- **ossia-juce**: the JUCE module of this repository (`src/ossia-juce`), replayed on 2026-12-01 on macOS 15.7.7 arm64 with the sources of branch `prism/ossia-juce` at `ab49bb786f7`. The runner is `tests/Network/SpecFramesTest.cpp` built again with the adapter `tests/Juce/JuceSpecAdapter.hpp` (`ossia_JuceSpecFramesTest`). The tree of each frame becomes the JUCE parameters of a processor; "host set" is a host changing a parameter from its own thread, and the writes of clients are applied later on the message thread, which the adapter can hold (host.deferred_writes). JUCE has no write-only parameter and no impulse: those frames are n/a, as are those that need host.set_many, host.touch, host.rename or host.remove, which the adapter does not offer.
 - **prism-oscquery**: prism-oscquery 0.6 (branch `prism/0.6` at `3e0410e` merged with branch `prism/spec` at `db0ba17`, frames of `c28c145`), its server `OscQueryServer` and its client `OscQueryClient`, Python 3.12, on 2026-11-28, before the frames of R16, `server/r04-peers-with-unknown-attribute` and `server/r04-html-with-unknown-attribute` were written (they are not replayed in this column), replayed by its `tests/spec/`.
 
 `pass`: every step passed. **fail**: a step failed; the reason is under [What fails](#what-fails). `pass or` **fail**: a race makes the frame fail on some runs only. `n/a`: the adapter of that implementation cannot give what the frame needs, named after the colon. `manual`: a procedure followed by hand, replayed by no runner. `observed: yes` or `no`: an observation, which judges nothing. A frame marked *case* checks one situation in which implementations were found to differ; where its expected result is proposed and not decided, the frame says so in its `note`, and a failure there is a difference to settle, not yet a fault.
@@ -19,55 +20,55 @@ This table is the record of one replay; the lists the runners check on every run
 
 ## Servers
 
-| Rule | Frame | | asio | classic | prism-oscquery |
-|---|---|---|---|---|---|
-| R1 | `r01-json-write-no-echo` | case | pass | pass | pass |
-| R1 | `r01-no-echo-udp` |  | pass | pass | pass |
-| R1 | `r01-no-echo-websocket` |  | pass | pass | pass |
-| R2 | `r02-crossing-answered` |  | pass | pass | pass |
-| R2 | `r02-crossing-burst` | case | pass | pass | pass |
-| R2 | `r02-crossing-deferred-host` | case | n/a: host.deferred_writes | n/a: host.deferred_writes | pass |
-| R2 | `r02-no-crossing-no-answer` |  | pass | pass | pass |
-| R3 | `r03-in-hand` |  | n/a: host.touch | n/a: host.touch | pass |
-| R4 | `r04-attribute-absent-from-node` |  | pass | pass | pass |
-| R4 | `r04-attribute-not-served-204` |  | pass | pass | pass |
-| R4 | `r04-host-info-with-unknown-attribute` | case | pass | pass | pass |
-| R4 | `r04-html-with-unknown-attribute` | case | pass | pass | not replayed |
-| R4 | `r04-lower-case-attribute` | case | pass | pass | pass |
-| R4 | `r04-missing-path-404` |  | pass | pass | pass |
-| R4 | `r04-one-unknown-attribute-400` |  | pass | pass | pass |
-| R4 | `r04-peers-with-unknown-attribute` | case | pass | pass | not replayed |
-| R4 | `r04-unknown-attribute-400` |  | pass | pass | pass |
-| R5 | `r05-read-only-not-written` |  | pass | pass | pass |
-| R5 | `r05-write-only-not-in-tree` | case | pass | pass | pass |
-| R5 | `r05-write-only-not-streamed` | case | pass | pass | pass |
-| R5 | `r05-write-only-value-query` |  | pass | pass | pass |
-| R6 | `r06-listen-is-per-address` |  | pass | pass | pass |
-| R6 | `r06-listen-then-ignore` |  | pass | pass | pass |
-| R6 | `r06-nothing-without-listen` |  | pass | pass | pass |
-| R6 | `r06-removed-node-loses-listeners` |  | pass | pass | pass |
-| R6 | `r06-rename-keeps-listeners` | case | pass | pass | pass |
-| R6 | `r06-rename-spares-other-nodes` | case | pass | pass | pass |
-| R7 | `r07-value-query-on-websocket` | observation | observed: yes | observed: yes | observed: yes |
-| R8 | `r08-client-name-in-peers` |  | pass | pass | pass |
-| R8 | `r08-declared-in-extensions` |  | pass | pass | pass |
-| R8 | `r08-former-names` | case | pass | pass | n/a: no step applies to this server: step 1 not replayed: EXTENSIONS declares PRISM_CONNECTIONS |
-| R8 | `r08-unnamed-client-has-no-name` |  | pass | pass | pass |
-| R10 | `r10a-announced-then-withdrawn` | manual | manual | manual | manual |
-| R10 | `r10b-announced-again` | manual | manual | manual | manual |
-| R10 | `r10c-ttl` | manual | manual | manual | manual |
-| R10 | `r10d-port-5353-shared` | manual | manual | manual | manual |
-| R11 | `r11-bundle-received-is-applied` |  | pass | pass | pass |
-| R11 | `r11-impulses-are-not-merged` |  | pass | pass | pass |
-| R11 | `r11-large-tick-over-udp` | case | pass | pass | pass |
-| R11 | `r11-only-what-changed` |  | n/a: host.tick | n/a: host.tick | pass |
-| R11 | `r11-values-of-a-tick-in-one-bundle` |  | pass | pass | pass |
-| R12 | `r12-local-change-and-received-value` |  | pass | pass | pass |
-| R12 | `r12-local-change-leaves` |  | pass | pass | pass |
-| R12 | `r12-received-is-applied` |  | pass | pass | pass |
-| R14 | `r14-boolean` |  | pass | pass | pass |
-| R14 | `r14-not-finite-keeps-json-valid` | case | pass | pass | pass |
-| R15 | `r15-impulse-value` |  | pass | pass | pass |
+| Rule | Frame | | asio | classic | prism-oscquery | ossia-juce |
+|---|---|---|---|---|---|---|
+| R1 | `r01-json-write-no-echo` | case | pass | pass | pass | pass |
+| R1 | `r01-no-echo-udp` |  | pass | pass | pass | pass |
+| R1 | `r01-no-echo-websocket` |  | pass | pass | pass | pass |
+| R2 | `r02-crossing-answered` |  | pass | pass | pass | pass |
+| R2 | `r02-crossing-burst` | case | pass | pass | pass | pass |
+| R2 | `r02-crossing-deferred-host` | case | n/a: host.deferred_writes | n/a: host.deferred_writes | pass | pass |
+| R2 | `r02-no-crossing-no-answer` |  | pass | pass | pass | pass |
+| R3 | `r03-in-hand` |  | n/a: host.touch | n/a: host.touch | pass | n/a: host.touch |
+| R4 | `r04-attribute-absent-from-node` |  | pass | pass | pass | pass |
+| R4 | `r04-attribute-not-served-204` |  | pass | pass | pass | pass |
+| R4 | `r04-host-info-with-unknown-attribute` | case | pass | pass | pass | pass |
+| R4 | `r04-html-with-unknown-attribute` | case | pass | pass | not replayed | pass |
+| R4 | `r04-lower-case-attribute` | case | pass | pass | pass | pass |
+| R4 | `r04-missing-path-404` |  | pass | pass | pass | pass |
+| R4 | `r04-one-unknown-attribute-400` |  | pass | pass | pass | pass |
+| R4 | `r04-peers-with-unknown-attribute` | case | pass | pass | not replayed | pass |
+| R4 | `r04-unknown-attribute-400` |  | pass | pass | pass | pass |
+| R5 | `r05-read-only-not-written` |  | pass | pass | pass | pass |
+| R5 | `r05-write-only-not-in-tree` | case | pass | pass | pass | n/a: no write-only parameter in JUCE |
+| R5 | `r05-write-only-not-streamed` | case | pass | pass | pass | n/a: no write-only parameter in JUCE |
+| R5 | `r05-write-only-value-query` |  | pass | pass | pass | n/a: no write-only parameter in JUCE |
+| R6 | `r06-listen-is-per-address` |  | pass | pass | pass | pass |
+| R6 | `r06-listen-then-ignore` |  | pass | pass | pass | pass |
+| R6 | `r06-nothing-without-listen` |  | pass | pass | pass | pass |
+| R6 | `r06-removed-node-loses-listeners` |  | pass | pass | pass | n/a: host.remove |
+| R6 | `r06-rename-keeps-listeners` | case | pass | pass | pass | n/a: host.rename |
+| R6 | `r06-rename-spares-other-nodes` | case | pass | pass | pass | n/a: host.rename |
+| R7 | `r07-value-query-on-websocket` | observation | observed: yes | observed: yes | observed: yes | observed: yes |
+| R8 | `r08-client-name-in-peers` |  | pass | pass | pass | pass |
+| R8 | `r08-declared-in-extensions` |  | pass | pass | pass | pass |
+| R8 | `r08-former-names` | case | pass | pass | n/a: no step applies to this server: step 1 not replayed: EXTENSIONS declares PRISM_CONNECTIONS | pass |
+| R8 | `r08-unnamed-client-has-no-name` |  | pass | pass | pass | pass |
+| R10 | `r10a-announced-then-withdrawn` | manual | manual | manual | manual | manual |
+| R10 | `r10b-announced-again` | manual | manual | manual | manual | manual |
+| R10 | `r10c-ttl` | manual | manual | manual | manual | manual |
+| R10 | `r10d-port-5353-shared` | manual | manual | manual | manual | manual |
+| R11 | `r11-bundle-received-is-applied` |  | pass | pass | pass | pass |
+| R11 | `r11-impulses-are-not-merged` |  | pass | pass | pass | n/a: no impulse parameter in JUCE |
+| R11 | `r11-large-tick-over-udp` | case | pass | pass | pass | n/a: host.set_many |
+| R11 | `r11-only-what-changed` |  | n/a: host.tick | n/a: host.tick | pass | n/a: host.set_many |
+| R11 | `r11-values-of-a-tick-in-one-bundle` |  | pass | pass | pass | n/a: host.set_many |
+| R12 | `r12-local-change-and-received-value` |  | pass | pass | pass | pass |
+| R12 | `r12-local-change-leaves` |  | pass | pass | pass | pass |
+| R12 | `r12-received-is-applied` |  | pass | pass | pass | pass |
+| R14 | `r14-boolean` |  | pass | pass | pass | pass |
+| R14 | `r14-not-finite-keeps-json-valid` | case | pass | pass | pass | pass |
+| R15 | `r15-impulse-value` |  | pass | pass | pass | n/a: no impulse parameter in JUCE |
 
 ## Clients
 
@@ -110,6 +111,7 @@ This table is the record of one replay; the lists the runners check on every run
 | classic | 39 | 0 | 3 | 4 | 1 |
 | mirror | 28 | 0 | 0 | 0 | 0 |
 | prism-oscquery | 64 | 0 | 1 | 4 | 1 |
+| ossia-juce | 30 | 0 | 12 | 4 | 1 |
 
 ## What fails
 
@@ -129,6 +131,11 @@ Nothing.
 
 
 ### prism-oscquery
+
+Nothing.
+
+
+### ossia-juce
 
 Nothing.
 
