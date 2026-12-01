@@ -7,6 +7,13 @@
 
 cmake_minimum_required(VERSION 3.22)
 
+# On MSVC, libossia compiles with -DNOGDI -DLF_FACESIZE=32 in CMAKE_CXX_FLAGS
+# (cmake/OssiaConfiguration.cmake). JUCE needs the GDI declarations (wingdi.h):
+# the targets of this folder are built without them. A product that adds
+# libossia as a subdirectory does not inherit them.
+string(REPLACE "-DNOGDI" "" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
+string(REPLACE "-DLF_FACESIZE=32" "" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
+
 # JUCE 9.0.6, pinned by the hash of its commit. Without network, give a
 # checkout of that commit with -DFETCHCONTENT_SOURCE_DIR_JUCE=<folder>.
 include(FetchContent)

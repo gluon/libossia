@@ -4,6 +4,13 @@
 # The ossia-juce module without a DAW: one program, its cases tagged. JUCE and
 # the module come from src/ossia-juce (OSSIA_JUCE=ON).
 
+# On MSVC, libossia compiles with -DNOGDI -DLF_FACESIZE=32 in CMAKE_CXX_FLAGS
+# (cmake/OssiaConfiguration.cmake). JUCE needs the GDI declarations (wingdi.h):
+# the targets of this folder are built without them. A product that adds
+# libossia as a subdirectory does not inherit them.
+string(REPLACE "-DNOGDI" "" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
+string(REPLACE "-DLF_FACESIZE=32" "" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
+
 juce_add_console_app(ossia_JuceTest VERSION 0.1.0 PRODUCT_NAME "ossia_JuceTest")
 target_sources(ossia_JuceTest PRIVATE JuceTest.cpp JuceHostingTest.cpp)
 # The tests run the message loop themselves; they host the example's VST3

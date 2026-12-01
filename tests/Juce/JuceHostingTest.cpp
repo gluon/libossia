@@ -10,6 +10,7 @@
 
 #include <catch2/catch_all.hpp>
 
+#include <cmath>
 #include <cstdio>
 
 using namespace ojt;
@@ -21,14 +22,14 @@ TEST_CASE("Hosting: the example's VST3 publishes its parameters", "[hosting]")
   std::printf("hosting: %s\n", bundle.getFullPathName().toRawUTF8());
   REQUIRE(bundle.exists());
 
-  juce::VST3PluginFormat format;
+  juce::VST3PluginFormatHeadless format;
   juce::OwnedArray<juce::PluginDescription> types;
   format.findAllTypesForFile(types, bundle.getFullPathName());
   REQUIRE(types.size() == 1);
   CHECK(types[0]->name == "ossia-juce Gain");
 
   juce::AudioPluginFormatManager manager;
-  manager.addFormat(std::make_unique<juce::VST3PluginFormat>());
+  manager.addFormat(std::make_unique<juce::VST3PluginFormatHeadless>());
   juce::String error;
   auto plugin = manager.createPluginInstance(*types[0], 48000., 256, error);
   INFO(error.toStdString());

@@ -9,6 +9,7 @@
 #include <oscpack/osc/OscOutboundPacketStream.h>
 #include <oscpack/osc/OscReceivedElements.h>
 #include <ossia/network/value/value.hpp>
+#include <ossia/network/value/value_conversion.hpp>
 
 #include <juce_audio_processors_headless/juce_audio_processors_headless.h>
 #include <juce_events/juce_events.h>
@@ -120,15 +121,15 @@ inline void decode_osc(const char* data, std::size_t size, std::vector<osc_messa
 {
   try
   {
-    osc::ReceivedPacket packet{data, osc::osc_bundle_element_size_t(size)};
+    oscpack::ReceivedPacket packet{data, oscpack::osc_bundle_element_size_t(size)};
     if(packet.IsBundle())
     {
-      osc::ReceivedBundle b{packet};
+      oscpack::ReceivedBundle b{packet};
       for(auto it = b.ElementsBegin(); it != b.ElementsEnd(); ++it)
         decode_osc(it->Contents(), std::size_t(it->Size()), out);
       return;
     }
-    osc::ReceivedMessage m{packet};
+    oscpack::ReceivedMessage m{packet};
     osc_message msg{m.AddressPattern(), {}};
     if(m.ArgumentCount() > 0)
     {
@@ -153,8 +154,8 @@ template <typename T>
 std::string osc_encode(const std::string& address, const T& v)
 {
   char buf[1024];
-  osc::OutboundPacketStream p{buf, sizeof(buf)};
-  p << osc::BeginMessage(address.c_str()) << v << osc::EndMessage;
+  oscpack::OutboundPacketStream p{buf, sizeof(buf)};
+  p << oscpack::BeginMessage(address.c_str()) << v << oscpack::EndMessage();
   return std::string{p.Data(), p.Size()};
 }
 
@@ -383,7 +384,7 @@ struct test_processor final
     std::lock_guard lock{events_mutex};
     events.push_back({'c', index, v});
   }
-  void audioProcessorChanged(juce::AudioProcessor*, const ChangeDetails&) override { }
+  void audioProcessorChanged(juce::AudioProcessor*, const juce::AudioProcessorListener::ChangeDetails&) override { }
   void audioProcessorParameterChangeGestureBegin(juce::AudioProcessor*, int index) override
   {
     std::lock_guard lock{events_mutex};
