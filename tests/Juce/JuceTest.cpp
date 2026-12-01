@@ -8,6 +8,7 @@
 
 #include <catch2/catch_all.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 
@@ -242,6 +243,26 @@ TEST_CASE("A value written by a client is applied as a gesture", "[write]")
   c.write("/mode", "zzz");
   run_until({&c}, [] { return false; }, 300);
   CHECK(p.mode->getIndex() == 2);
+}
+
+TEST_CASE("Values written before the message thread runs: the last one, in one gesture", "[burst]")
+{
+  juce::ScopedJuceInitialiser_GUI juce;
+  test_processor p;
+  p.oscquery.start();
+  ws_client c;
+  REQUIRE(c.connect(p.oscquery.ws_port()));
+  for(float v : {-10.f, -20.f, -30.f})
+    c.write("/gain", v);
+  // The network thread receives them; nothing is applied until the message
+  // loop runs
+  std::this_thread::sleep_for(300ms);
+  CHECK(near(p.gain->get(), 0.f));
+  REQUIRE(run_until({&c}, [&] { return near(p.gain->get(), -30.f); }));
+  run_for(100);
+  CHECK(near(p.gain->get(), -30.f));
+  const auto ev = p.events_of(p.gain->getParameterIndex());
+  CHECK(std::count_if(ev.begin(), ev.end(), [](const auto& e) { return e.what == 'b'; }) == 1);
 }
 
 TEST_CASE("R1: a value written goes to the other clients, not back to its writer", "[r1]")
