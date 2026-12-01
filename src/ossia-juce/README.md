@@ -60,6 +60,12 @@ juce_add_module(third_party/libossia/src/ossia-juce/ossia_juce)
 target_link_libraries(MyPlugin PRIVATE ossia_juce ossia)
 ```
 
+On Windows:
+
+- The module calls `WSAStartup` itself, once per plugin binary, and `WSACleanup` when its last server is gone: libossia leaves it to the application, and a standalone or a host that has not called it would get no socket.
+- libossia exports `NOMINMAX`, `WIN32_LEAN_AND_MEAN` and `_CRT_SECURE_NO_WARNINGS` to whatever links it, the module included.
+- Inside the libossia tree (its own tests and example, `OSSIA_JUCE=ON`), libossia compiles with `-DNOGDI`, which takes `wingdi.h` away from JUCE: `src/ossia-juce` and `tests/Juce` remove that flag for their targets. A product that adds libossia as a subdirectory does not inherit it.
+
 Two plugins that each carry libossia and Boost may end up in one host process. On macOS, export the entry points of each plugin binary and nothing else, as `examples/gain/CMakeLists.txt` does; otherwise the dynamic loader merges weak symbols of the two copies.
 
 Projucer: not supported in 0.1.0. A Projucer project would need libossia built beforehand, in the `libs` folder of the module.
@@ -78,7 +84,7 @@ Projucer: not supported in 0.1.0. A Projucer project would need libossia built b
 | `ossia_juce/` | the module |
 | `examples/gain/` | a gain, VST3, AU and standalone, with its server |
 | `CMakeLists.txt` | the tests and the example, with `-DOSSIA_JUCE=ON`; JUCE 9.0.6 is fetched, pinned by its commit, or taken from `-DFETCHCONTENT_SOURCE_DIR_JUCE=<folder>` |
-| `../../tests/Juce/` | the tests without a DAW, the hosting of the example's VST3 included |
+| `../../tests/Juce/` | the tests without a DAW, the hosting of the example's VST3 included (`ossia_JuceTest`), and the server frames of `spec/frames` replayed against the module (`ossia_JuceSpecFramesTest`, macOS and Linux) |
 
 ## License
 

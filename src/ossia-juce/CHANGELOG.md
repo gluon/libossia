@@ -12,7 +12,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The tree: a node per parameter, at its parameter ID. Float, int and bool parameters in their own unit with their range, a choice as a string with `VALS`, any other parameter normalised; meters read-only; the name in `DESCRIPTION`, and the unit for the labels `dB`, `Hz` and `ms`.
 - Values: a thread per binary reads the parameters every 2 ms and sends what changed, at most one value per parameter every 10 ms, the last one always. The audio thread runs no code of the module. A value a client writes is applied on the message thread as a gesture, so a host can record it.
 - The example `examples/gain`: VST3 and standalone, and AU on macOS; its state keeps the name and the ports of its server.
-- Tests without a host in `tests/Juce`, the hosting of the example's VST3 included.
+- Tests without a host in `tests/Juce`, the hosting of the example's VST3 included, on macOS and Windows; the server frames of `spec/frames` replayed against the module.
+- On Windows, the module starts Winsock (`WSAStartup`) itself.
+
+### Fixed in libossia for the module
+
+- An OSCQuery server (asio) given port 0 says the ports the system chose: `get_osc_port()`, `get_ws_port()`, `HOST_INFO` and the mDNS announcement.
+- `local.cpp` builds with MSVC (`std::span` of an incomplete `bundle_element`).
 
 ### Known limits
 
