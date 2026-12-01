@@ -35,7 +35,9 @@ TEST_CASE("Hosting: the example's VST3 publishes its parameters", "[hosting]")
   INFO(error.toStdString());
   REQUIRE(plugin);
 
-  // Not started by the scan nor by the instance
+  // A host of JUCE prepares the plugin when it creates it, at the rate given:
+  // its server may run from here on. The scan alone (findAllTypesForFile)
+  // starts nothing that this test can see.
   run_for(300);
 
   // Its state: a name and a fixed port for its server. A host of JUCE keeps
@@ -52,7 +54,6 @@ TEST_CASE("Hosting: the example's VST3 publishes its parameters", "[hosting]")
   juce::MemoryBlock block;
   juce::AudioProcessor::copyXmlToBinary(host_state, block);
   plugin->setStateInformation(block.getData(), int(block.getSize()));
-  CHECK(http_get(port, "/?HOST_INFO", 300).status < 0);
 
   plugin->setRateAndBufferSizeDetails(48000., 256);
   plugin->prepareToPlay(48000., 256);

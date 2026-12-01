@@ -30,6 +30,13 @@ float as_float(const ossia::value& v)
 {
   return ossia::convert<float>(v);
 }
+
+// A float of a parameter in its unit, as JUCE keeps it: through its
+// normalised value and back, -3 dB is -2.9999962
+bool near(float a, float b)
+{
+  return std::abs(a - b) < 1e-3f;
+}
 }
 
 TEST_CASE("The tree: a node per parameter, its type, range, access and description", "[tree]")
@@ -190,14 +197,14 @@ TEST_CASE("A local change reaches the clients that listen", "[local]")
   p.gain->setValueNotifyingHost(p.gain->convertTo0to1(-6.f));
   CHECK(run_until({&c}, [&] {
     auto v = c.last_for("/gain");
-    return v && as_float(*v) == -6.f;
+    return v && near(as_float(*v), -6.f);
   }));
 
   // From another thread, as the host's automation does on the audio thread
   std::thread{[&] { host_set(*p.gain, p.gain->convertTo0to1(-3.f)); }}.join();
   CHECK(run_until({&c}, [&] {
     auto v = c.last_for("/gain");
-    return v && as_float(*v) == -3.f;
+    return v && near(as_float(*v), -3.f);
   }));
 
   // A choice leaves as its name
@@ -216,7 +223,7 @@ TEST_CASE("A value written by a client is applied as a gesture", "[write]")
   ws_client c;
   REQUIRE(c.connect(p.oscquery.ws_port()));
   c.write("/gain", -12.f);
-  REQUIRE(run_until({&c}, [&] { return p.gain->get() == -12.f; }));
+  REQUIRE(run_until({&c}, [&] { return near(p.gain->get(), -12.f); }));
   run_for(50);
   const auto ev = p.events_of(p.gain->getParameterIndex());
   REQUIRE(ev.size() >= 3);
@@ -251,7 +258,7 @@ TEST_CASE("R1: a value written goes to the other clients, not back to its writer
   a.write("/gain", -24.f);
   REQUIRE(run_until({&a, &b}, [&] {
     auto v = b.last_for("/gain");
-    return v && as_float(*v) == -24.f && p.gain->get() == -24.f;
+    return v && near(as_float(*v), -24.f) && near(p.gain->get(), -24.f);
   }));
   run_until({&a, &b}, [] { return false; }, 300);
   CHECK(a.messages_for("/gain").empty());
@@ -321,7 +328,7 @@ TEST_CASE("The cap: a burst leaves at most one value per 10 ms, the last one alw
       = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
   REQUIRE(run_until({&c}, [&] {
     auto v = c.last_for("/gain");
-    return v && as_float(*v) == -1.f;
+    return v && near(as_float(*v), -1.f);
   }));
   run_until({&c}, [] { return false; }, 100);
   const auto n = c.messages_for("/gain").size();
@@ -348,10 +355,14 @@ TEST_CASE("Threads: the host writes from its threads while the server reads and 
   std::thread audio{[&] {
     juce::AudioProcessorParameter* params[]
         = {p.gain, p.step, p.steps, p.mute, p.mode, p.level, p.custom};
-    for(int i = 0; i < 20000; i++)
+    // For 600 ms, as automation would, while the client writes
+    const auto end = std::chrono::steady_clock::now() + 600ms;
+    for(int i = 0; std::chrono::steady_clock::now() < end; i++)
     {
       auto* q = params[i % 7];
       q->setValue(float((i * 37) % 101) / 100.f);
+      if(i % 64 == 0)
+        std::this_thread::yield();
     }
     done = true;
   }};
@@ -372,7 +383,7 @@ TEST_CASE("Threads: the host writes from its threads while the server reads and 
   CHECK(run_until({&c}, [&] {
     auto g = c.last_for("/gain");
     auto m = c.last_for("/mode");
-    return g && m && as_float(*g) == -7.f && ossia::convert<std::string>(*m) == "c";
+    return g && m && near(as_float(*g), -7.f) && ossia::convert<std::string>(*m) == "c";
   }));
   std::printf("threads: %d values written by the client\n", written);
 }
