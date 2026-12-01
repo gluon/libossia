@@ -91,6 +91,7 @@ set(PROJECT_SRCS
     src/explorer.cpp
     src/fuzzysearch.hpp
     src/fuzzysearch.cpp
+    src/input_flags.hpp
     src/logger.hpp
     src/logger.cpp
     src/matcher.cpp

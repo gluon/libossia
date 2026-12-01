@@ -911,15 +911,8 @@ void parameter_base::push(parameter_base* x, t_symbol* s, int argc, t_atom* argv
 
   // The inlet takes the control, for @hold ms
   x->m_last_input = std::chrono::steady_clock::now();
-  x->m_inputting = true;
-  struct inputting
-  {
-    bool& b;
-    ~inputting() { b = false; }
-  } guard{x->m_inputting};
-
-  if(s && s == _sym_set)
-    x->m_set_flag = true;
+  // Its own value is not held, and not put out with "set"
+  input_flags::scope input{x->m_input, s && s == _sym_set};
 
   // TODO use atom2value here
 
@@ -977,8 +970,6 @@ void parameter_base::push(parameter_base* x, t_symbol* s, int argc, t_atom* argv
     else
       convert_or_push(x, std::move(list));
   }
-
-  x->m_set_flag = false;
 }
 
 void parameter_base::push_one(parameter_base* x, t_symbol* s, int argc, t_atom* argv)

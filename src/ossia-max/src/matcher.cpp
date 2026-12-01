@@ -167,11 +167,11 @@ void matcher::output_value(ossia::value v)
   if(owner->m_otype == object_class::param || owner->m_otype == object_class::remote)
   {
     auto pbase = static_cast<parameter_base*>(owner);
-    if(pbase->m_set_flag)
+    if(pbase->m_input.setting())
       return;
     // @hold: a value that comes while the inlet has the control waits
     const auto now = std::chrono::steady_clock::now();
-    if(pbase->holding(now) && !pbase->m_inputting && !local_mute_scope::active(owner))
+    if(pbase->holding(now) && !pbase->m_input.inputting() && !local_mute_scope::active(owner))
     {
       m_held = std::move(v);
       pbase->arm_hold(now);
