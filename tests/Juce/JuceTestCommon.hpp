@@ -17,9 +17,11 @@
 
 #include <rapidjson/document.h>
 
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <functional>
+#include <initializer_list>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -159,6 +161,18 @@ std::string osc_encode(const std::string& address, const T& v)
   return std::string{p.Data(), p.Size()};
 }
 
+// A message of floats: [x, y, v]; none for an impulse
+inline std::string osc_encode_floats(const std::string& address, std::initializer_list<float> v)
+{
+  char buf[1024];
+  oscpack::OutboundPacketStream p{buf, sizeof(buf)};
+  p << oscpack::BeginMessage(address.c_str());
+  for(float x : v)
+    p << x;
+  p << oscpack::EndMessage();
+  return std::string{p.Data(), p.Size()};
+}
+
 // A WebSocket client of the loopback: LISTEN, writes in binary frames, and the
 // OSC messages the server sends
 struct ws_client
@@ -217,6 +231,11 @@ struct ws_client
   void write(const std::string& path, const T& v)
   {
     send_frame(2, osc_encode(path, v));
+  }
+
+  void write_floats(const std::string& path, std::initializer_list<float> v)
+  {
+    send_frame(2, osc_encode_floats(path, v));
   }
 
   // Reads the frames that arrived, without waiting for more
@@ -404,6 +423,82 @@ struct test_processor final
         r.push_back(e);
     return r;
   }
+};
+
+// A processor with the nodes a plugin declares: a float parameter, value
+// nodes and triggers. What the audio thread drains and what clients wrote are
+// recorded.
+struct nodes_processor final : juce::AudioProcessor
+{
+  juce::AudioParameterFloat* gain{};
+
+  struct write
+  {
+    ossia::juce::value v;
+    bool on_message_thread;
+  };
+  std::mutex writes_mutex;
+  std::vector<write> writes;
+
+  ossia::juce::parameter_server oscquery;
+  ossia::juce::value_node& hardness;
+  ossia::juce::value_node& label;
+  ossia::juce::value_node& pos;
+  ossia::juce::trigger<3>& strike;
+  ossia::juce::trigger<0>& bang;
+
+  // The audio thread: what the triggers delivered
+  std::vector<std::array<float, 3>> strikes;
+  int bangs{};
+
+  explicit nodes_processor(ossia::juce::options o = {}, int strike_capacity = 8)
+      : oscquery{*this, std::move(o)}
+      , hardness{oscquery.add_value(
+            "solid/hardness", 0.5f, ossia::juce::access::read_write,
+            [this](const ossia::juce::value& v) {
+              std::lock_guard lock{writes_mutex};
+              writes.push_back({v, juce::MessageManager::existsAndIsCurrentThread()});
+            },
+            {.min = 0.f, .max = 1.f, .values = {}, .description = "Hardness"})}
+      , label{oscquery.add_value("label", std::string{"start"}, ossia::juce::access::read)}
+      , pos{oscquery.add_value("pos", std::vector<float>{0.f, 0.f})}
+      , strike{oscquery.add_trigger<3>("solid/strike", strike_capacity)}
+      , bang{oscquery.add_trigger<0>("bang", 4)}
+  {
+    addParameter(gain = new juce::AudioParameterFloat(
+                     juce::ParameterID{"gain", 1}, "Gain", juce::NormalisableRange<float>{-60.f, 12.f},
+                     0.f, juce::AudioParameterFloatAttributes{}.withLabel("dB")));
+    strikes.reserve(64);
+  }
+
+  std::vector<write> writes_copy()
+  {
+    std::lock_guard lock{writes_mutex};
+    return writes;
+  }
+
+  void drain_audio()
+  {
+    strike.drain([this](const std::array<float, 3>& s) { strikes.push_back(s); });
+    bang.drain([this](const std::array<float, 0>&) { bangs++; });
+  }
+
+  const juce::String getName() const override { return "ossia-juce nodes"; }
+  void prepareToPlay(double, int) override { }
+  void releaseResources() override { }
+  void processBlock(juce::AudioBuffer<float>&, juce::MidiBuffer&) override { drain_audio(); }
+  double getTailLengthSeconds() const override { return 0.; }
+  bool acceptsMidi() const override { return false; }
+  bool producesMidi() const override { return false; }
+  juce::AudioProcessorEditor* createEditor() override { return nullptr; }
+  bool hasEditor() const override { return false; }
+  int getNumPrograms() override { return 1; }
+  int getCurrentProgram() override { return 0; }
+  void setCurrentProgram(int) override { }
+  const juce::String getProgramName(int) override { return {}; }
+  void changeProgramName(int, const juce::String&) override { }
+  void getStateInformation(juce::MemoryBlock&) override { }
+  void setStateInformation(const void*, int) override { }
 };
 
 // VALUE as a server writes it: one value, or an array of one; nullptr if

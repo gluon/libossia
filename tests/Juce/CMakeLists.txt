@@ -12,7 +12,8 @@ string(REPLACE "-DNOGDI" "" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
 string(REPLACE "-DLF_FACESIZE=32" "" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
 
 juce_add_console_app(ossia_JuceTest VERSION 0.1.0 PRODUCT_NAME "ossia_JuceTest")
-target_sources(ossia_JuceTest PRIVATE JuceTest.cpp JuceHostingTest.cpp)
+target_sources(ossia_JuceTest PRIVATE
+  JuceTest.cpp JuceQueueTest.cpp JuceNodesTest.cpp JuceGraphTest.cpp JuceHostingTest.cpp)
 # The tests run the message loop themselves; they host the example's VST3
 target_compile_definitions(ossia_JuceTest PRIVATE
   JUCE_MODAL_LOOPS_PERMITTED=1
@@ -21,7 +22,7 @@ target_compile_definitions(ossia_JuceTest PRIVATE
   JUCE_USE_CURL=0)
 target_link_libraries(ossia_JuceTest PRIVATE
   ossia_juce ossia Catch2::Catch2WithMain
-  juce::juce_audio_processors_headless juce::juce_events
+  juce::juce_audio_processors_headless juce::juce_data_structures juce::juce_events
   juce::juce_recommended_config_flags)
 
 # Where the example's VST3 is built, for the hosting case
@@ -55,7 +56,7 @@ if(NOT WIN32)
   target_include_directories(ossia_JuceSpecFramesTest PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../catch")
   target_link_libraries(ossia_JuceSpecFramesTest PRIVATE
     ossia_juce ossia Catch2::Catch2WithMain
-    juce::juce_audio_processors_headless juce::juce_events
+    juce::juce_audio_processors_headless juce::juce_data_structures juce::juce_events
     juce::juce_recommended_config_flags)
   add_test(NAME ossia_target_JuceSpecFramesTest COMMAND ossia_JuceSpecFramesTest)
   set_tests_properties(ossia_target_JuceSpecFramesTest PROPERTIES

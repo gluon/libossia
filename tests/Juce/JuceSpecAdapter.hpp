@@ -4,7 +4,8 @@
 #pragma once
 // The adapter of the frames runner (tests/Network/SpecFramesTest.cpp) for the
 // ossia-juce module: a processor whose JUCE parameters are the tree of the
-// frame, published by ossia::juce::parameter_server. Included by that file
+// frame, published by ossia::juce::parameter_server. A write-only number,
+// which JUCE does not have, is a value node of the module. Included by that file
 // when OSSIA_SPEC_FRAMES_JUCE is defined (tests/Juce/CMakeLists.txt).
 //
 // The host is JUCE: "host set" changes a parameter as a host does, from its
@@ -20,12 +21,15 @@
 #include <ossia_juce/ossia_juce.h>
 
 #include <condition_variable>
+#include <map>
 
 namespace spec
 {
 struct juce_frame_processor final : juce::AudioProcessor
 {
   ossia::juce::parameter_server oscquery;
+  // The write-only numbers, by address
+  std::map<std::string, ossia::juce::value_node*> write_only;
 
   explicit juce_frame_processor(const json& tree)
       : oscquery{*this, {.name = "spec-server", .start_when_used = false}}
@@ -40,7 +44,20 @@ struct juce_frame_processor final : juce::AudioProcessor
       if(auto it = leaf.FindMember("VALUE"); it != leaf.MemberEnd() && it->value.IsArray() && it->value.Size() > 0)
         first = &it->value[0];
       const json& range = leaf["RANGE"][0];
-      if(type == "f")
+      if(num(leaf, "ACCESS", 3) == 2)
+      {
+        ossia::juce::node_info info;
+        info.min = float(range["MIN"].GetDouble());
+        info.max = float(range["MAX"].GetDouble());
+        ossia::juce::value initial;
+        if(type == "f")
+          initial = first ? float(first->GetDouble()) : 0.f;
+        else
+          initial = first ? int(first->GetDouble()) : 0;
+        write_only[address]
+            = &oscquery.add_value(id, initial, ossia::juce::access::write, {}, std::move(info));
+      }
+      else if(type == "f")
       {
         auto attributes = AudioParameterFloatAttributes{};
         if(num(leaf, "ACCESS", 3) == 1)
@@ -69,8 +86,8 @@ struct juce_frame_processor final : juce::AudioProcessor
       const int access = num(leaf, "ACCESS", 3);
       if(type != "f" && type != "i" && type != "T" && type != "F")
         return "a parameter of TYPE " + type + ", which JUCE does not have";
-      if(access == 2)
-        return std::string{"a write-only parameter, which JUCE does not have"};
+      if(access == 2 && type != "f" && type != "i")
+        return std::string{"a write-only node other than a number"};
       if(access == 1 && type != "f")
         return std::string{"a read-only parameter other than a float meter"};
       if((type == "f" || type == "i")
@@ -152,6 +169,9 @@ struct juce_adapter final : server_adapter
 
   void set(const std::string& address, const values& v) override
   {
+    if(processor && !v.empty())
+      if(auto it = processor->write_only.find(address); it != processor->write_only.end())
+        return it->second->set(float(v[0].number));
     auto* p = processor ? processor->at(address) : nullptr;
     if(!p || v.empty())
       throw step_failed("no parameter at " + address);
@@ -161,6 +181,18 @@ struct juce_adapter final : server_adapter
 
   std::optional<values> get(const std::string& address) override
   {
+    if(processor)
+    {
+      if(auto it = processor->write_only.find(address); it != processor->write_only.end())
+      {
+        const auto v = it->second->get();
+        if(auto* f = std::get_if<float>(&v))
+          return values{{'n', double(*f), {}}};
+        if(auto* i = std::get_if<int>(&v))
+          return values{{'n', double(*i), {}}};
+        return values{};
+      }
+    }
     auto* p = processor ? processor->at(address) : nullptr;
     if(!p)
       return std::nullopt;

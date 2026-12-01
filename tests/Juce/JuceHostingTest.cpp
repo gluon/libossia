@@ -2,9 +2,11 @@
 // SPDX-FileContributor: Julien Bayle, PRISM <https://www.prism.cnrs.fr/>
 
 // The example's VST3, loaded by the hosting of JUCE as a host loads it, with
-// no DAW: its state gives it a name and a port, prepareToPlay starts its
-// server, a client reads its tree, writes its gain and reads its meter. The
-// proof that the plugin built on a system runs there (Windows included).
+// no DAW: its state gives it a name, a port and an instance ID,
+// prepareToPlay starts its server, a client reads its tree, writes its gain,
+// strikes it and reads its meter. A graph_server of this program does not
+// recognise it: the VST3 has its own copy of the module. The proof that the
+// plugin built on a system runs there (Windows included).
 #include "JuceTestCommon.hpp"
 #include "juce_test_paths.hpp"
 
@@ -40,13 +42,23 @@ TEST_CASE("Hosting: the example's VST3 publishes its parameters", "[hosting]")
   // starts nothing that this test can see.
   run_for(300);
 
-  // Its state: a name and a fixed port for its server. A host of JUCE keeps
-  // the state of a VST3 as <VST3PluginState>, the state of its component in
-  // base64 in <IComponent>; the plugin receives the bytes inside.
+  // A host of this program cannot mount it: the VST3 carries its own copy of
+  // the module, which this program does not see
+  ossia::juce::graph_server host_server;
+  CHECK(host_server.add(*plugin, "gain").empty());
+
+  // Its state: a name, a fixed port and an instance ID, in the child the
+  // module writes (save_state). A host of JUCE keeps the state of a VST3 as
+  // <VST3PluginState>, the state of its component in base64 in <IComponent>;
+  // the plugin receives the bytes inside.
   const uint16_t port = free_tcp_port();
+  const std::string instance = "0123456789abcdef0123456789abcdef";
   juce::XmlElement state{"OssiaJuceGain"};
-  state.setAttribute("oscqueryName", "hosted gain");
-  state.setAttribute("oscqueryWsPort", int(port));
+  auto* module_state = state.createNewChildElement("ossia-juce");
+  module_state->setAttribute("name", "hosted gain");
+  module_state->setAttribute("wsPort", int(port));
+  module_state->setAttribute("instance", juce::String{instance});
+  module_state->setAttribute("publish", "auto");
   juce::MemoryBlock inner;
   juce::AudioProcessor::copyXmlToBinary(state, inner);
   juce::XmlElement host_state{"VST3PluginState"};
@@ -79,6 +91,15 @@ TEST_CASE("Hosting: the example's VST3 publishes its parameters", "[hosting]")
   CHECK((*channels_range)["VALS"].Size() == 3);
   REQUIRE(node_at(tree, "/level"));
   CHECK(int_at(*node_at(tree, "/level"), "ACCESS") == 1);
+  REQUIRE(node_at(tree, "/strike"));
+  CHECK(str_at(*node_at(tree, "/strike"), "TYPE") == "fff");
+  auto string_at = [&](const char* path) {
+    auto* n = node_at(tree, path);
+    auto* v = n ? value_of(*n) : nullptr;
+    return v && v->IsString() ? std::string{v->GetString()} : std::string{};
+  };
+  CHECK(string_at("/ossia-juce/publisher") == "plugin");
+  CHECK(string_at("/ossia-juce/instance") == instance);
 
   // A value written by a client reaches the parameter, as the host sees it
   juce::AudioProcessorParameter* gain{};
@@ -106,6 +127,24 @@ TEST_CASE("Hosting: the example's VST3 publishes its parameters", "[hosting]")
   CHECK(run_until({&c}, [&] {
     auto v = c.last_for("/level");
     return v && ossia::convert<float>(*v) > 0.05f;
+  }));
+
+  // Silence, then a strike: processBlock drains it and plays its click, which
+  // the meter shows
+  for(int block_index = 0; block_index < 40; block_index++)
+  {
+    buffer.clear();
+    plugin->processBlock(buffer, midi);
+  }
+  CHECK(run_until({&c}, [&] {
+    auto v = c.last_for("/level");
+    return v && ossia::convert<float>(*v) < 1e-4f;
+  }));
+  c.write_floats("/strike", {0.5f, 0.5f, 1.f});
+  CHECK(run_until({&c}, [&] {
+    buffer.clear();
+    plugin->processBlock(buffer, midi);
+    return buffer.getMagnitude(0, 0, 256) > 0.01f;
   }));
 
   plugin->releaseResources();
