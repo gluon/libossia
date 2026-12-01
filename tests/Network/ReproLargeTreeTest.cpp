@@ -11,6 +11,8 @@
 
 #include "include_catch.hpp"
 
+#include <ossia-c/ossia-c.h>
+
 #include <functional>
 
 using namespace large_tree;
@@ -394,5 +396,64 @@ TEST_CASE("Mirror: a tree read in more than 3 s", "[large-tree]")
                 during, after);
     CHECK(during == 2); // the WebSocket, the reading
     CHECK(after == 0);
+  }
+}
+
+// The client of Unity (ossia-unity3d, Client.cs) reads the tree through the C
+// API, on a thread of its own: ossia_device_update_namespace waited 3 s, and a
+// tree served in more took the attempt down, then a new one, without end. The
+// wait is now the caller's, in steps: Client.cs waits 35 s, as ossia.client
+// does, and gives up between two steps when Play stops.
+TEST_CASE("Mirror: the C API waits for a tree read in more than 3 s", "[large-tree-c]")
+{
+  tree_shape sh;
+  sh.base_tracks = 16;
+  sh.tracks = 0;
+  synthetic_tree tree{sh};
+  bench_server s{tree, 0};
+  auto* proto = ossia_protocol_oscquery_mirror_create(s.url().c_str());
+  REQUIRE(proto);
+  auto* dev = ossia_device_create(proto, "large_tree_c");
+  REQUIRE(dev);
+
+  SECTION("A tree served in 3.5 s is read")
+  {
+    s.host_ms_per_tree_reading = 3500;
+    const auto t0 = clock_type::now();
+#if defined(OSSIA_C_HAS_UPDATE_NAMESPACE_FOR)
+    int r = -1;
+    while(r == -1 && seconds_since(t0) < 35)
+      r = ossia_device_update_namespace_for(dev, 50);
+#else
+    const int r = ossia_device_update_namespace(dev);
+#endif
+    const double took = seconds_since(t0);
+    auto* tracks = ossia_node_find(ossia_device_get_root_node(dev), "/tracks");
+    const int n = tracks ? int(ossia_node_child_size(tracks)) : 0;
+    std::printf("large-tree-c: tree served in 3.5 s: read %d in %.2f s, %d tracks of 16\n", r,
+                took, n);
+    CHECK(r == 1);
+    CHECK(n == 16);
+    ossia_device_free(dev);
+  }
+
+  SECTION("A step returns at its bound, and the reading is given up by freeing the device")
+  {
+    s.hold_root = true;
+    const auto t0 = clock_type::now();
+#if defined(OSSIA_C_HAS_UPDATE_NAMESPACE_FOR)
+    const int r = ossia_device_update_namespace_for(dev, 100);
+#else
+    const int r = ossia_device_update_namespace(dev) ? 1 : -1;
+#endif
+    const double step = seconds_since(t0);
+    const auto t1 = clock_type::now();
+    ossia_device_free(dev);
+    const double freed = seconds_since(t1);
+    std::printf("large-tree-c: tree never served: step %d after %.2f s, device freed in %.2f s\n",
+                r, step, freed);
+    CHECK(r == -1);
+    CHECK(step < 0.5);
+    CHECK(freed < 1.0);
   }
 }

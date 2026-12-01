@@ -22,6 +22,9 @@ namespace Ossia
     public bool bundles = true;
     [Tooltip ("How long a connection by name looks for the device over mDNS, in milliseconds")]
     public int browseMs = 2000;
+    [Tooltip ("How long the tree of the device is waited for, in milliseconds. A large device "
+            + "takes seconds to send it (Live: 3 s for 64 tracks)")]
+    public int treeTimeoutMs = 35000;
     [Tooltip ("Read only: where the connection stands")]
     [SerializeField] string status = "Disconnected";
 
@@ -63,6 +66,8 @@ namespace Ossia
       wanted = false;
       retryAt = -1;
       if (attempt != null) {
+        // Given up: its wait for the tree ends at its next step
+        attempt.Abandon ();
         attempt.Join ();
         attempt.Release ();
         attempt = null;
@@ -79,7 +84,7 @@ namespace Ossia
     void StartAttempt ()
     {
       attempts++;
-      attempt = new Attempt (server, browseMs, "unity_client_" + GetInstanceID () + "_" + attempts);
+      attempt = new Attempt (server, browseMs, treeTimeoutMs, "unity_client_" + GetInstanceID () + "_" + attempts);
     }
 
     void Update ()
@@ -253,16 +258,17 @@ namespace Ossia
     class Attempt
     {
       public volatile bool Done;
+      volatile bool abandoned;
       public IntPtr Device = IntPtr.Zero;
       public string Url;
       public string Error;
       readonly Thread thread;
 
-      public Attempt (string server, int browseMs, string deviceName)
+      public Attempt (string server, int browseMs, int treeTimeoutMs, string deviceName)
       {
         thread = new Thread (() => {
           try {
-            Run (server, browseMs, deviceName);
+            Run (server, browseMs, treeTimeoutMs, deviceName);
           } catch (Exception e) {
             Error = e.Message;
           }
@@ -273,7 +279,7 @@ namespace Ossia
         thread.Start ();
       }
 
-      void Run (string server, int browseMs, string deviceName)
+      void Run (string server, int browseMs, int treeTimeoutMs, string deviceName)
       {
         if (server.StartsWith ("ws://")) {
           Url = server;
@@ -302,12 +308,26 @@ namespace Ossia
           Error = "the device could not be created";
           return;
         }
-        if (Network.ossia_device_update_namespace (dev) == 0) {
+        // The tree, waited for in steps of 50 ms: a large one takes seconds,
+        // and Play may stop meanwhile
+        var waited = System.Diagnostics.Stopwatch.StartNew ();
+        int read = -1;
+        while (read == -1 && !abandoned && waited.ElapsedMilliseconds < treeTimeoutMs)
+          read = Network.ossia_device_update_namespace_for (dev, 50);
+        if (read != 1) {
           Network.ossia_device_free (dev);
-          Error = "the tree of " + Url + " could not be read";
+          Error = abandoned ? "given up"
+                : read == -1 ? "the tree of " + Url + " did not come within " + treeTimeoutMs + " ms"
+                : "the tree of " + Url + " could not be read";
           return;
         }
         Device = dev;
+      }
+
+      //! Stops waiting for the tree at the next step
+      public void Abandon ()
+      {
+        abandoned = true;
       }
 
       public void Join ()
