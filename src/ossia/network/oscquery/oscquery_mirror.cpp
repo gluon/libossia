@@ -2062,6 +2062,31 @@ void oscquery_mirror_protocol::on_OSCMessage(
   // Before it is applied: a read answered meanwhile is older
   listen_value_arrived(m.AddressPattern());
   note_received(m.AddressPattern());
+  // A polled mirror's tree is the polling thread's only: the value is
+  // applied there, and its callbacks called there (ossia.client's outlets,
+  // on Max's main thread, not on the thread of this socket). In the order
+  // it came, behind what the queue holds already.
+  if(m_polled)
+  {
+    m_functionQueue.enqueue(
+        [this, packet = std::string(m.data(), m.size())] {
+      try
+      {
+        const oscpack::ReceivedPacket p{packet.data(), packet.size()};
+        const oscpack::ReceivedMessage m{p};
+        ossia::net::on_input_message<true>(
+            m.AddressPattern(), ossia::net::osc_message_applier{m_id, m}, m_listening,
+            *m_device, m_logger);
+        check_crossing(m.AddressPattern());
+      }
+      catch(...)
+      {
+      }
+    });
+    if(m_commandCallback)
+      m_commandCallback();
+    return;
+  }
   ossia::net::on_input_message<true>(
       m.AddressPattern(), ossia::net::osc_message_applier{m_id, m}, m_listening,
       *m_device, m_logger);
