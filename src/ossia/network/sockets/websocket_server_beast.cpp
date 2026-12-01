@@ -418,6 +418,7 @@ void websocket_server_beast::listen(uint16_t port)
     check("set up");
     m_acceptor.bind(v4, ec);
     check("bind");
+    remember_local_port();
     m_acceptor.listen(boost::asio::socket_base::max_listen_connections, ec);
     check("listen on");
     do_accept();
@@ -449,6 +450,7 @@ void websocket_server_beast::listen(uint16_t port)
     m_acceptor.bind(endpoint, ec);
     check("bind");
   }
+  remember_local_port();
 
   m_acceptor.listen(boost::asio::socket_base::max_listen_connections, ec);
   check("listen on");
@@ -465,9 +467,19 @@ void websocket_server_beast::listen(const std::string& address, uint16_t port)
   m_acceptor.open(endpoint.protocol());
   m_acceptor.set_option(boost::asio::socket_base::reuse_address(true));
   m_acceptor.bind(endpoint);
+  remember_local_port();
   m_acceptor.listen(boost::asio::socket_base::max_listen_connections);
 
   do_accept();
+}
+
+void websocket_server_beast::remember_local_port()
+{
+  // Port 0 lets the system choose: the port the acceptor is bound to is the
+  // one to announce
+  boost::system::error_code ec;
+  const auto endpoint = m_acceptor.local_endpoint(ec);
+  m_local_port.store(ec ? 0 : endpoint.port(), std::memory_order_release);
 }
 
 void websocket_server_beast::run()

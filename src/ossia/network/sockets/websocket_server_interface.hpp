@@ -45,6 +45,9 @@ public:
   //! refuse the connections. A server that cannot throws, rather than listen
   //! on every interface
   virtual void listen(const std::string& address, uint16_t port);
+  //! The port the server listens on, once listen() returned: the one the
+  //! system chose when listen() was given 0. 0 when the server cannot say.
+  virtual uint16_t local_port() const noexcept;
   virtual void run() = 0;
   virtual void stop() = 0;
   virtual void close(ws_connection_handle hdl) = 0;

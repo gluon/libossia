@@ -505,10 +505,15 @@ void oscquery_server_protocol_base::set_device(net::device_base& dev)
   if(!m_wsListens)
   {
     if(bound_to_every_interface())
-      m_websocketServer->listen(m_wsPort);
+      m_websocketServer->listen(m_wsPort.load());
     else
-      m_websocketServer->listen(m_bind, m_wsPort);
+      m_websocketServer->listen(m_bind, m_wsPort.load());
     m_wsListens = true;
+    // Given 0, the system chose the port: HOST_INFO and the announcement give
+    // that one. No client can reach the server before this, since none knows
+    // the port yet.
+    if(const auto port = m_websocketServer->local_port())
+      m_wsPort.store(port, std::memory_order_release);
   }
 
   // Announced once it listens: never at a port another program holds
@@ -1070,7 +1075,7 @@ void oscquery_server_protocol_base::update_zeroconf()
   try
   {
     m_zeroconfServerWS = net::make_zeroconf_server(
-        get_device().get_name(), "_oscjson._tcp", "", m_wsPort, 0);
+        get_device().get_name(), "_oscjson._tcp", "", get_ws_port(), 0);
   }
   catch(const std::exception& e)
   {
@@ -1139,9 +1144,19 @@ oscquery_server_protocol::oscquery_server_protocol(
 
 void oscquery_server_protocol::set_device(ossia::net::device_base& dev)
 {
+  // The OSC socket is bound before the WebSocket server listens: HOST_INFO,
+  // served from then on, gives the OSC port the system chose when it was
+  // given 0, and a port another program holds throws before anything is
+  // announced
+  m_oscServer->open();
+  if(const auto port = m_oscServer->local_port())
+  {
+    m_oscPort = port;
+    ossia::get<ossia::net::udp_server_configuration>(m_oscConf[0]).port = port;
+  }
+
   oscquery_server_protocol_base::set_device(dev);
 
-  m_oscServer->open();
   // The client a datagram comes from, by its address and UDP source port, as
   // ossia::oscquery::oscquery_server_protocol does
   m_oscServer->receive_from(

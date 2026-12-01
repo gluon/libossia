@@ -90,7 +90,9 @@ public:
   void stop() override;
   ossia::net::device_base& get_device() const noexcept { return *m_device; }
 
-  int get_ws_port() const noexcept { return m_wsPort; }
+  //! The port of the WebSocket and HTTP server: once the server listens, the
+  //! one the system chose when it was given 0
+  int get_ws_port() const noexcept { return m_wsPort.load(std::memory_order_acquire); }
 
   //! Calls f with each client connected, under the lock of the clients, as
   //! ossia::oscquery::oscquery_server_protocol::for_each_client does
@@ -241,8 +243,10 @@ protected:
   // To lock m_clients
   mutex_t m_clientsMutex;
 
-  // The local ports
-  uint16_t m_wsPort{};
+  // The local ports. The WebSocket one is the one asked for until the server
+  // listens, then the one it listens on: written by set_device, read by the
+  // thread of the context (HOST_INFO)
+  std::atomic<uint16_t> m_wsPort{};
   std::string m_bind;
   bool m_wsListens{};
 
@@ -283,6 +287,8 @@ public:
   void update_zeroconf();
   void set_device(net::device_base& dev) override;
   void stop() override;
+  //! The OSC (UDP) port: once the server listens, the one the system chose
+  //! when it was given 0
   int get_osc_port() const noexcept { return m_oscPort; }
 
 private:
