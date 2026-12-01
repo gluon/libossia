@@ -1138,13 +1138,16 @@ void parameter_base::release_hold(parameter_base* x)
     x->arm_hold(now);
     return;
   }
+  // What the parameter holds now, not the value held: the gesture may have
+  // gone on after it came, and then the device and the network are at the
+  // gesture's last value, newer than the one held
   for(auto* m : x->m_node_selection)
   {
     if(m->m_held && !m->is_zombie())
     {
-      auto v = std::move(*m->m_held);
       m->m_held.reset();
-      m->output_value(std::move(v));
+      if(auto* param = m->get_node()->get_parameter())
+        m->output_value(param->value());
     }
   }
 }
