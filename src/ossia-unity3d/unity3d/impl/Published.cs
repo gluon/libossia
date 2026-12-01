@@ -23,6 +23,9 @@ namespace Ossia
       values.Clear ();
     }
 
+    //! Values pushed have not come back yet
+    public bool Any { get { return values.Count > 0; } }
+
     //! v is a value pushed here: it and the ones pushed before it are back
     public bool CameBack (object v)
     {

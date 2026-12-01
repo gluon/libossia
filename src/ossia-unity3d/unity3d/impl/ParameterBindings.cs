@@ -28,6 +28,13 @@ namespace Ossia
     // The frame whose bundle carries the last value published, sent at the
     // end of it by the Controller
     int pendingFrame = -1;
+    // A value published that has not come back yet, published in this frame
+    // or the one before: still in the bundle, or not back from it. Older, it
+    // is a value whose message was lost, and holds nothing.
+    bool Pending ()
+    {
+      return published.Any && Time.frameCount - pendingFrame <= 1;
+    }
 
     public OssiaEnabledField (FieldInfo f, string attr, OssiaEnabledComponent par, ossia_type t)
     {
@@ -72,7 +79,7 @@ namespace Ossia
         // end at it. Applying the value received lost it, or left the field
         // at it while the bundle took the device to the change, depending on
         // the order Unity runs the scripts in.
-        if (!Published.Same (cur_val, previousValue) || pendingFrame == Time.frameCount)
+        if (!Published.Same (cur_val, previousValue) || Pending ())
           return;
         if (!Published.Same (new_val, cur_val)) {
           field.SetValue (parent.component, new_val);
@@ -118,6 +125,13 @@ namespace Ossia
     // The frame whose bundle carries the last value published, sent at the
     // end of it by the Controller
     int pendingFrame = -1;
+    // A value published that has not come back yet, published in this frame
+    // or the one before: still in the bundle, or not back from it. Older, it
+    // is a value whose message was lost, and holds nothing.
+    bool Pending ()
+    {
+      return published.Any && Time.frameCount - pendingFrame <= 1;
+    }
 
     public OssiaEnabledProperty (PropertyInfo f, string attr, OssiaEnabledComponent par, ossia_type t)
     {
@@ -152,7 +166,7 @@ namespace Ossia
 
           var cur_val = field.GetValue (parent.component, null);
           // As for a field: the script's change wins
-          if (!Published.Same (cur_val, previousValue) || pendingFrame == Time.frameCount)
+          if (!Published.Same (cur_val, previousValue) || Pending ())
             return;
           if (!Published.Same (new_val, cur_val)) {
             field.SetValue (parent.component, new_val, null);
