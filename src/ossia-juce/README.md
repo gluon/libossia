@@ -6,7 +6,7 @@ Version 0.1.0, server side only. macOS and Windows: VST3 and standalone, and AU 
 
 ## Use
 
-One line, a member of the processor:
+One line, a member of the processor, declared after what owns the parameters (an `AudioProcessorValueTreeState`):
 
 ```cpp
 ossia::juce::parameter_server oscquery{*this};
@@ -23,6 +23,91 @@ Each parameter of the processor (`getParameters()`, those of an `AudioProcessorV
 | any other parameter | `f`, normalised from 0 to 1 |
 
 A meter (category `inputMeter`, `outputMeter`, ...) is read-only (`ACCESS` 1); the others are read and written (`ACCESS` 3). The name of a parameter is its `DESCRIPTION`. An ID that holds a character an OSC address cannot (` #*,?[]{}`) has it replaced by `_`; a `/` makes a level of the tree.
+
+### Nodes of the plugin
+
+Next to its parameters, the plugin declares nodes of its own, before it is published (in its constructor):
+
+```cpp
+// A value: a type (from the initial value), an access, a callback
+ossia::juce::value_node& hardness = oscquery.add_value(
+    "solid/hardness", 0.5f, ossia::juce::access::read_write,
+    [this](const ossia::juce::value& v) { /* message thread */ },
+    {.min = 0.f, .max = 1.f, .description = "Hardness"});
+
+// A trigger: [x, y, v], delivered to the audio thread
+ossia::juce::trigger<3>& strike = oscquery.add_trigger<3>("solid/strike", 64);
+
+void processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&) override
+{
+  strike.drain([this](const std::array<float, 3>& s) { /* x, y, v */ });
+  ...
+}
+```
+
+- A value node is published as a parameter: `float` (`f`), `int` (`i`), `bool`, `std::string` (`s`), or a `std::vector<float>` (`ff`, `fff`, `ffff` for 2 to 4 floats, a list otherwise). `node_info` gives its `RANGE` and `DESCRIPTION`. A value a client writes reaches the callback on the message thread; of several values written between two passes of the message loop, the last one. `set()` changes the value clients see, from any thread but the audio thread.
+- A trigger is an impulse (`trigger<0>`, `TYPE` `I`) or 1 to 4 floats. Each message a client writes is one trigger, never merged with another, in the order they arrived. It goes through a queue of fixed size (64 by default, at least 2): after the declaration nothing allocates or waits, and `drain()` is safe on the audio thread. A full queue refuses the trigger and counts it: `dropped()`, and the node `/ossia-juce/dropped`. A plugin that processes no audio (transport stopped, bypassed) does not drain its queue: it fills, then counts its losses.
+
+### The nodes of the module
+
+| Node | |
+|---|---|
+| `/ossia-juce/instance` | `s`, read-only: the ID of the instance, 32 hexadecimal digits drawn at construction, kept in the state |
+| `/ossia-juce/publisher` | `s`, read-only: `plugin`, `host`, `plugin+host` or `none` |
+| `/ossia-juce/dropped` | `i`, read-only: the triggers refused by a full queue since construction |
+
+An address of the plugin under `ossia-juce/` is moved to `_ossia-juce/`.
+
+### Publish, and the state
+
+`options::publish_mode` says whether the plugin's own server publishes it:
+
+| | The plugin's server | A host of the same program that mounts it |
+|---|---|---|
+| `automatic` (default) | starts when the plugin is used, unless a host mounted it; a mount stops it | publishes it |
+| `yes` | starts when the plugin is used, mounted or not | publishes it too |
+| `no` | never starts, `start()` included | publishes it |
+
+The plugin keeps the state of the module (the publish mode, the instance ID, the name and the ports) with two lines:
+
+```cpp
+void getStateInformation(juce::MemoryBlock& data) override
+{
+  auto state = parameters.copyState();
+  oscquery.save_state(state);           // a child "ossia-juce"
+  ...
+}
+void setStateInformation(const void* data, int size) override
+{
+  ...
+  oscquery.restore_state(state);
+  parameters.replaceState(state);
+}
+```
+
+A session reopened finds the same instance ID. A track duplicated in a DAW copies the state: the copy keeps an ID of its own, when the original runs in the same plugin binary.
+
+### The host side
+
+A host of the same program as its plugins (it builds each `AudioProcessor` itself, as prism-host does, and does not load it from a VST3 or AU file) publishes them with one server:
+
+```cpp
+ossia::juce::graph_server server{{.name = "prism-host"}};
+
+auto node = graph.addNode(std::make_unique<SolidProcessor>());
+server.add(*node->getProcessor(), "bol");      // /bol/..., before the graph prepares it
+server.start();
+...
+server.remove(*node->getProcessor());           // or destroy the processor: it leaves the tree
+```
+
+- Each processor is mounted under its name; a name taken gets `_2`, `_3`. `add` returns the path, or an empty string for a processor that carries no `parameter_server`.
+- Mounted before its first `prepareToPlay` (or in the same pass of the message thread as its creation), a plugin in `automatic` never starts its own server.
+- The tree changes on the network thread of the server, which also answers clients.
+- A value written by a client goes to the plugin as from its own server: a parameter as a gesture, a value node to its callback, a trigger into its queue.
+- A host that has a libossia device of its own calls the brick below, `mount(processor, node)` and `unmount(processor)`. They change the host's tree on the calling thread.
+
+`examples/graph_host` does it with two instances of the example's gain.
 
 ### When it starts
 
@@ -41,9 +126,9 @@ ossia::juce::parameter_server oscquery{*this, {.name = "My Gain", .ws_port = 567
 
 ### Threads
 
-- The audio thread runs no code of the module.
+- The audio thread runs no code of the module, but `trigger::drain`, which takes from a queue and allocates nothing.
 - One thread per plugin binary reads the parameters of every instance every 2 ms, and sends what changed: at most one value per parameter every 10 ms, the first of a burst at once, the last one always. The parameters of JUCE keep their value in a `std::atomic<float>`: reading them from that thread is safe. A parameter class of your own is read through its `getValue()`, which must then be safe to call from another thread.
-- The network thread of libossia, one per binary, receives what clients write.
+- The network thread of libossia, one per binary, receives what clients write, and pushes the triggers into their queues.
 - The message thread applies each value a client writes as a gesture: `beginChangeGesture()`, `setValueNotifyingHost()`, `endChangeGesture()`. Of several values written to a parameter between two passes of the message loop, the last one.
 
 A value written by a client goes to the other clients that listen, not back to its writer. If the parameter takes another value (an int rounded, a value snapped to its interval, out of its range), that one goes to every client, the writer included.
@@ -74,7 +159,8 @@ Projucer: not supported in 0.1.0. A Projucer project would need libossia built b
 
 - A choice is not controllable from PRISM Automation 0.1.0, which does not bind string enumerations. A client that writes strings controls it.
 - On Windows, the mDNS announcement needs the Bonjour service; without it, give a fixed port.
-- The parameters are read when the server starts: a parameter added later is published at the next start. Parameter groups are not levels of the tree.
+- The parameters and the declared nodes are read when the processor is published (its server starts, or a host mounts it): one added later is published at the next start. Parameter groups are not levels of the tree.
+- A host mounts only the processors of its own program. `graph_server` does not follow a graph by itself: the host calls `add` and `remove`.
 - Server side only: no client, no bindings between servers.
 
 ## This folder
@@ -82,7 +168,8 @@ Projucer: not supported in 0.1.0. A Projucer project would need libossia built b
 | | |
 |---|---|
 | `ossia_juce/` | the module |
-| `examples/gain/` | a gain, VST3, AU and standalone, with its server |
+| `examples/gain/` | a gain, VST3, AU and standalone, with its server, a trigger `/strike [x, y, v]` that plays a click, and a window that shows the publish mode and who publishes |
+| `examples/graph_host/` | a host of the same program as its plugins: two gains in an `AudioProcessorGraph`, under `/bol` and `/verre` of one `graph_server` |
 | `CMakeLists.txt` | the tests and the example, with `-DOSSIA_JUCE=ON`; JUCE 9.0.6 is fetched, pinned by its commit, or taken from `-DFETCHCONTENT_SOURCE_DIR_JUCE=<folder>` |
 | `../../tests/Juce/` | the tests without a DAW, the hosting of the example's VST3 included (`ossia_JuceTest`), and the server frames of `spec/frames` replayed against the module (`ossia_JuceSpecFramesTest`, macOS and Linux) |
 

@@ -11,8 +11,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `ossia::juce::parameter_server`: publishes the parameters of an `AudioProcessor` over OSCQuery, with one line in the processor. A server per instance, with ports chosen by the system by default (fixed ports as an option), announced over mDNS. It starts at the first `prepareToPlay` or when the editor opens, never while a host scans the plugin; `start()` for an application.
 - The tree: a node per parameter, at its parameter ID. Float, int and bool parameters in their own unit with their range, a choice as a string with `VALS`, any other parameter normalised; meters read-only; the name in `DESCRIPTION`, and the unit for the labels `dB`, `Hz` and `ms`.
 - Values: a thread per binary reads the parameters every 2 ms and sends what changed, at most one value per parameter every 10 ms, the last one always. The audio thread runs no code of the module. A value a client writes is applied on the message thread as a gesture, so a host can record it.
-- The example `examples/gain`: VST3 and standalone, and AU on macOS; its state keeps the name and the ports of its server.
-- Tests without a host in `tests/Juce`, the hosting of the example's VST3 included, on macOS and Windows; the server frames of `spec/frames` replayed against the module.
+- Nodes the plugin declares, next to its parameters: `add_value` (a value of a type, an access, a callback on the message thread; `set()` from any thread but the audio thread) and `add_trigger<N>` (an impulse or 1 to 4 floats: each message written is one trigger, delivered to the audio thread by `drain()` through a bounded queue, with no allocation; a full queue refuses and counts).
+- The nodes of the module: `/ossia-juce/instance` (an instance ID drawn at construction and kept in the state), `/ossia-juce/publisher` (`plugin`, `host`, `plugin+host` or `none`) and `/ossia-juce/dropped` (the triggers refused by a full queue).
+- The publish mode, `options::publish_mode`: Auto (default), Yes or No. In Auto, a host of the same program that mounts the plugin publishes it, and the plugin's own server does not start. `save_state` and `restore_state` keep it in the state of the plugin, with the instance ID, the name and the ports; a duplicated track keeps an ID of its own.
+- The host side: `mount` and `unmount` build the tree of a processor under a node of the host's libossia device; `graph_server` publishes the processors of a graph with one OSCQuery server, each under its name, and changes its tree on its network thread.
+- The example `examples/gain`: VST3 and standalone, and AU on macOS; a trigger `/strike [x, y, v]` that plays a click; its window shows the publish mode, who publishes, the server, the instance ID and the strikes dropped. `examples/graph_host`: two instances of the gain in an `AudioProcessorGraph`, under `/bol` and `/verre` of one `graph_server`.
+- Tests without a host in `tests/Juce`, the hosting of the example's VST3 and a graph of two instances included, on macOS and Windows; the server frames of `spec/frames` replayed against the module.
 - On Windows, the module starts Winsock (`WSAStartup`) itself.
 
 ### Fixed in libossia for the module
@@ -24,5 +28,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - A choice is not controllable from PRISM Automation 0.1.0, which does not bind string enumerations (D-0098 of PRISM). A client that writes strings, such as OSCQuery Inspector, controls it.
 - On Windows, the mDNS announcement needs the Bonjour service; without it, a client reaches the server at a fixed port.
-- The parameters are read when the server starts: one added later is not published until it starts again. Parameter groups are not published as levels of the tree.
+- The parameters and the declared nodes are read when the processor is published (its server starts, or a host mounts it): one added later is not published until then. Parameter groups are not published as levels of the tree.
+- A host mounts only a processor of its own program: a plugin it loads from a VST3 or AU file has its own copy of the module, and publishes itself. `graph_server` publishes no processor without the module, and does not follow a graph by itself: the host calls `add` and `remove`.
+- The instance ID of a duplicated track is told apart within one plugin binary only: the VST3 and the AU of a plugin do not see each other.
 - A parameter that is not one of JUCE's classes is read by its `getValue()`, from the send thread: it must be safe to call from another thread.

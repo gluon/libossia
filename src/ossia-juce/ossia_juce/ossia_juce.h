@@ -15,7 +15,7 @@
   license:            LGPLv3
 
   minimumCppStandard: 20
-  dependencies:       juce_audio_processors_headless juce_events
+  dependencies:       juce_audio_processors_headless juce_data_structures juce_events
 
  END_JUCE_MODULE_DECLARATION
 
@@ -25,14 +25,58 @@
 #define OSSIA_JUCE_H_INCLUDED
 
 #include <juce_audio_processors_headless/juce_audio_processors_headless.h>
+#include <juce_data_structures/juce_data_structures.h>
 #include <juce_events/juce_events.h>
 
+#include "ossia_juce_queue.h"
+
+#include <array>
+#include <atomic>
 #include <cstdint>
+#include <functional>
 #include <memory>
+#include <mutex>
+#include <optional>
 #include <string>
+#include <utility>
+#include <variant>
+#include <vector>
+
+namespace ossia::net
+{
+class node_base;
+}
 
 namespace ossia::juce
 {
+//! Whether the plugin's own server publishes it
+enum class publish
+{
+  //! The plugin publishes, unless a host of the same program mounted it
+  automatic,
+  //! The plugin publishes, mounted or not
+  yes,
+  //! The plugin never publishes by its own server; a host may mount it
+  no
+};
+
+//! What clients may do with a node
+enum class access
+{
+  read,
+  write,
+  read_write
+};
+
+//! Who publishes an instance
+enum class publisher
+{
+  none,
+  plugin,
+  host,
+  plugin_and_host
+};
+
 //! How a server is named and reached
 struct options
 {
@@ -48,30 +92,166 @@ struct options
   //! prepareToPlay or when its editor opens, never while a host scans it.
   //! false: it starts at start() only.
   bool start_when_used = true;
+  //! Whether the plugin's own server publishes it. Ignored by graph_server.
+  publish publish_mode = publish::automatic;
+};
+
+//! The value of a node the plugin declares: what its callback receives, what
+//! set() takes. The alternative of the initial value is the type of the node:
+//! float (f), int (i), bool (T/F), string (s), floats (ff, fff, ffff for 2 to 4
+//! floats, a list otherwise).
+using value = std::variant<std::monostate, float, int, bool, std::string, std::vector<float>>;
+
+//! What a node the plugin declares publishes besides its type and value
+struct node_info
+{
+  //! RANGE of a float or an int
+  std::optional<float> min, max;
+  //! VALS of a string
+  std::vector<std::string> values;
+  std::string description;
+};
+
+namespace detail
+{
+struct access_to;
+
+// What the module sees of a trigger, whatever its payload
+class trigger_base
+{
+public:
+  virtual ~trigger_base() = default;
+  trigger_base(const trigger_base&) = delete;
+  trigger_base& operator=(const trigger_base&) = delete;
+
+  //! The triggers refused because the queue was full, since construction
+  std::uint64_t dropped() const noexcept { return m_dropped.load(std::memory_order_relaxed); }
+
+  //! A producer (the network thread of a server): one trigger, n floats. false
+  //! when the queue was full: the trigger is counted in dropped().
+  virtual bool push(const float* v, int n) noexcept = 0;
+
+protected:
+  trigger_base(std::string path, int arity)
+      : m_path{std::move(path)}
+      , m_arity{arity}
+  {
+  }
+  std::atomic<std::uint64_t> m_dropped{0};
+
+private:
+  friend struct access_to;
+  std::string m_path;
+  int m_arity;
+};
+}
+
+/**
+ * @brief A node the plugin declares, with a value: published as a parameter
+ *
+ * A value a client writes reaches the callback given to add_value on the
+ * message thread; of several values written between two passes of the message
+ * loop, the last one. set() changes the value clients see.
+ */
+class value_node final
+{
+public:
+  //! Any thread but the audio thread: the value clients see, sent by the send
+  //! thread under the same cap as the parameters
+  void set(value v);
+  //! The value: the last one set() gave or a client wrote
+  value get() const;
+
+  value_node(const value_node&) = delete;
+  value_node& operator=(const value_node&) = delete;
+
+private:
+  friend struct detail::access_to;
+  value_node() = default;
+  std::string m_path;
+  access m_access{access::read_write};
+  std::function<void(const value&)> m_on_write;
+  node_info m_info;
+  mutable std::mutex m_mutex;
+  value m_value;
+};
+
+/**
+ * @brief A node whose writes are triggers, delivered to the audio thread
+ *
+ * Each message a client writes is one trigger, never merged with another. It
+ * goes through a queue of fixed size, chosen at declaration: nothing
+ * allocates or waits after it. A full queue refuses the trigger and counts it
+ * (dropped(), and the node /ossia-juce/dropped).
+ *
+ * N: 0 for an impulse (TYPE I), 1 to 4 floats (f, ff, fff, ffff).
+ */
+template <int N>
+class trigger final : public detail::trigger_base
+{
+  static_assert(N >= 0 && N <= 4, "an impulse, or 1 to 4 floats");
+
+public:
+  using payload = std::array<float, std::size_t(N)>;
+
+  trigger(std::string path, int capacity)
+      : trigger_base{std::move(path), N}
+      , m_queue{std::size_t(capacity < 2 ? 2 : capacity)}
+  {
+  }
+
+  //! The audio thread (one consumer): f(const payload&) for each trigger, in
+  //! the order they arrived. No allocation.
+  template <typename F>
+  void drain(F&& f) noexcept
+  {
+    payload p{};
+    while(m_queue.try_pop(p))
+      f(std::as_const(p));
+  }
+
+  std::size_t capacity() const noexcept { return m_queue.capacity(); }
+
+  bool push(const float* v, int n) noexcept override
+  {
+    payload p{};
+    for(int i = 0; i < N && i < n; i++)
+      p[std::size_t(i)] = v[i];
+    if(m_queue.try_push(p))
+      return true;
+    m_dropped.fetch_add(1, std::memory_order_relaxed);
+    return false;
+  }
+
+private:
+  bounded_mpsc_queue<payload> m_queue;
 };
 
 /**
  * @brief Publishes the parameters of an AudioProcessor over OSCQuery
  *
- * One line, a member of the processor:
+ * One line, a member of the processor, declared after what owns the
+ * parameters (an AudioProcessorValueTreeState):
  *
  *     ossia::juce::parameter_server oscquery{*this};
  *
  * Each parameter of the processor (getParameters()) is a node whose path is
  * its parameter ID. A float, int or bool parameter is published in its own
  * unit, with its range; a choice as a string with VALS; any other parameter
- * normalised, from 0 to 1. A meter is read-only.
+ * normalised, from 0 to 1. A meter is read-only. Next to them: the nodes the
+ * plugin declares (add_value, add_trigger) and those of the module,
+ * /ossia-juce/instance, /ossia-juce/publisher and /ossia-juce/dropped.
  *
- * Threads. The audio thread runs no code of this class. A thread per binary
- * reads the parameters every 2 ms and sends what changed, at most one value
- * per parameter every 10 ms, the last one always. A value a client writes is
- * applied on the message thread, as a gesture
+ * Threads. The audio thread runs no code of this class, but trigger::drain. A
+ * thread per binary reads the parameters every 2 ms and sends what changed,
+ * at most one value per parameter every 10 ms, the last one always. A value a
+ * client writes is applied on the message thread, as a gesture
  * (beginChangeGesture, setValueNotifyingHost, endChangeGesture): the host
  * sees it as if someone turned the knob, and can record it.
  *
  * Build it, start it, stop it and destroy it on the message thread. The
- * parameters of the processor are read when the server starts: add them
- * before.
+ * parameters and the declared nodes are read when the processor is published
+ * (its server starts, or a host mounts it): add them before.
  */
 class parameter_server
 {
@@ -81,7 +261,25 @@ public:
   parameter_server(const parameter_server&) = delete;
   parameter_server& operator=(const parameter_server&) = delete;
 
-  //! Starts now, if not running. Throws when a port cannot be listened on.
+  //! A node with a value, at path. on_write receives, on the message thread,
+  //! what clients write; a read node never calls it. Throws for a monostate.
+  value_node& add_value(
+      std::string path, value initial, access a = access::read_write,
+      std::function<void(const value&)> on_write = {}, node_info info = {});
+
+  //! A node whose writes are triggers for the audio thread
+  template <int N>
+  trigger<N>& add_trigger(std::string path, int capacity = 64)
+  {
+    auto t = std::make_unique<trigger<N>>(std::move(path), capacity);
+    auto& r = *t;
+    add_trigger_base(std::move(t));
+    return r;
+  }
+
+  //! Starts the plugin's own server now, if not running and if the publish
+  //! mode lets it (never with publish::no, nor with publish::automatic while
+  //! a host has mounted the plugin). Throws when a port cannot be listened on.
   void start();
   //! Stops: no socket, no announcement. start() starts again.
   void stop();
@@ -93,7 +291,82 @@ public:
   void set_options(options opts);
   const options& get_options() const noexcept;
 
+  //! The state of the module, in a child "ossia-juce" of state: the publish
+  //! mode, the instance ID, the name and the ports. Call them in
+  //! getStateInformation and setStateInformation. restore_state does nothing
+  //! when state has no such child.
+  void save_state(::juce::ValueTree& state) const;
+  void restore_state(const ::juce::ValueTree& state);
+
+  //! 32 hexadecimal digits, drawn at construction, kept by save_state
+  std::string instance_id() const;
+  publisher who_publishes() const noexcept;
+
   //! While it runs: its name and the ports it listens on. Otherwise empty and 0.
+  std::string name() const;
+  uint16_t osc_port() const noexcept;
+  uint16_t ws_port() const noexcept;
+
+  struct impl;
+
+private:
+  void add_trigger_base(std::unique_ptr<detail::trigger_base> t);
+  std::unique_ptr<impl> m_impl;
+};
+
+/**
+ * @brief The host side: the tree of a processor under a node of the host
+ *
+ * For a host of the same program as the plugin (it builds the AudioProcessor
+ * itself, not from a VST3 or AU file) that has a libossia device: the
+ * parameters and nodes of the processor are built under `under`, values are
+ * pushed into them, and what the host's server receives reaches the plugin.
+ * Call it before the first prepareToPlay of the processor: with
+ * publish::automatic, the plugin's own server then never starts (a server
+ * already running stops).
+ *
+ * mount and unmount change the tree of the host's device on the calling
+ * thread. false: the processor has no parameter_server, or is mounted
+ * already. On the message thread.
+ */
+bool mount(::juce::AudioProcessor& processor, ossia::net::node_base& under);
+void unmount(::juce::AudioProcessor& processor);
+
+/**
+ * @brief The host side, whole: one OSCQuery server for the processors of a
+ * graph
+ *
+ *     ossia::juce::graph_server server{{.name = "prism-host"}};
+ *     server.add(*node->getProcessor(), "bol");   // /bol/...
+ *     server.start();
+ *     ...
+ *     server.remove(*node->getProcessor());
+ *
+ * Each processor is mounted (mount()) under its name. The tree changes on the
+ * network thread of the server, which also answers clients: a client never
+ * reads a node while it is removed. A processor destroyed without remove()
+ * leaves the tree by itself. On the message thread.
+ */
+class graph_server
+{
+public:
+  explicit graph_server(options opts = {});
+  ~graph_server();
+  graph_server(const graph_server&) = delete;
+  graph_server& operator=(const graph_server&) = delete;
+
+  //! Throws when a port cannot be listened on
+  void start();
+  void stop();
+  bool running() const noexcept;
+
+  //! Mounts processor under /<name> (a name taken gets _2, _3...). The path,
+  //! or empty when the processor carries no parameter_server (a plugin loaded
+  //! from a VST3 or AU file, a processor without the module) or is mounted by
+  //! another host.
+  std::string add(::juce::AudioProcessor& processor, std::string name);
+  void remove(::juce::AudioProcessor& processor);
+
   std::string name() const;
   uint16_t osc_port() const noexcept;
   uint16_t ws_port() const noexcept;
