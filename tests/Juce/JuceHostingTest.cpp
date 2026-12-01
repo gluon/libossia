@@ -63,7 +63,7 @@ TEST_CASE("Hosting: the example's VST3 publishes its parameters", "[hosting]")
   }, 4000));
   rapidjson::Document d;
   d.Parse(info.body.c_str());
-  CHECK(std::string{d["NAME"].GetString()} == "hosted gain");
+  CHECK(str_at(d, "NAME") == "hosted gain");
 
   auto tree_reply = http_get(port, "/");
   REQUIRE(tree_reply.status == 200);
@@ -72,9 +72,12 @@ TEST_CASE("Hosting: the example's VST3 publishes its parameters", "[hosting]")
   REQUIRE(node_at(tree, "/gain"));
   REQUIRE(node_at(tree, "/mute"));
   REQUIRE(node_at(tree, "/channels"));
-  CHECK((*node_at(tree, "/channels"))["RANGE"][0]["VALS"].Size() == 3);
+  auto channels_range = range_of(*node_at(tree, "/channels"));
+  REQUIRE(channels_range);
+  REQUIRE(channels_range->HasMember("VALS"));
+  CHECK((*channels_range)["VALS"].Size() == 3);
   REQUIRE(node_at(tree, "/level"));
-  CHECK((*node_at(tree, "/level"))["ACCESS"].GetInt() == 1);
+  CHECK(int_at(*node_at(tree, "/level"), "ACCESS") == 1);
 
   // A value written by a client reaches the parameter, as the host sees it
   juce::AudioProcessorParameter* gain{};

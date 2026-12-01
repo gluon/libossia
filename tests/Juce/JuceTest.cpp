@@ -43,46 +43,67 @@ TEST_CASE("The tree: a node per parameter, its type, range, access and descripti
 
   auto gain = node_at(d, "/gain");
   REQUIRE(gain);
-  CHECK(std::string{(*gain)["TYPE"].GetString()} == "f");
-  CHECK((*gain)["ACCESS"].GetInt() == 3);
-  CHECK(std::string{(*gain)["DESCRIPTION"].GetString()} == "Gain");
-  CHECK((*gain)["RANGE"][0]["MIN"].GetDouble() == -60.);
-  CHECK((*gain)["RANGE"][0]["MAX"].GetDouble() == 12.);
+  CHECK(str_at(*gain, "TYPE") == "f");
+  CHECK(int_at(*gain, "ACCESS") == 3);
+  CHECK(str_at(*gain, "DESCRIPTION") == "Gain");
+  auto gain_range = range_of(*gain);
+  REQUIRE(gain_range);
+  CHECK((*gain_range)["MIN"].GetDouble() == -60.);
+  CHECK((*gain_range)["MAX"].GetDouble() == 12.);
   REQUIRE(gain->HasMember("UNIT"));
+  REQUIRE((*gain)["UNIT"].IsArray());
+  REQUIRE((*gain)["UNIT"].Size() > 0);
+  REQUIRE((*gain)["UNIT"][0].IsString());
   std::printf("tree: UNIT of /gain: %s\n", (*gain)["UNIT"][0].GetString());
   CHECK(juce::String{(*gain)["UNIT"][0].GetString()}.containsIgnoreCase("db"));
 
   auto steps = node_at(d, "/steps");
   REQUIRE(steps);
-  CHECK(std::string{(*steps)["TYPE"].GetString()} == "i");
-  CHECK((*steps)["RANGE"][0]["MIN"].GetInt() == 0);
-  CHECK((*steps)["RANGE"][0]["MAX"].GetInt() == 10);
-  CHECK((*steps)["VALUE"][0].GetInt() == 5);
+  CHECK(str_at(*steps, "TYPE") == "i");
+  auto steps_range = range_of(*steps);
+  REQUIRE(steps_range);
+  CHECK(int_at(*steps_range, "MIN") == 0);
+  CHECK(int_at(*steps_range, "MAX") == 10);
+  auto steps_value = value_of(*steps);
+  REQUIRE(steps_value);
+  REQUIRE(steps_value->IsInt());
+  CHECK(steps_value->GetInt() == 5);
 
   auto mute = node_at(d, "/mute");
   REQUIRE(mute);
-  const std::string mute_type = (*mute)["TYPE"].GetString();
+  const std::string mute_type = str_at(*mute, "TYPE");
   CHECK((mute_type == "F" || mute_type == "T"));
-  CHECK((*mute)["VALUE"][0].IsBool());
+  auto mute_value = value_of(*mute);
+  REQUIRE(mute_value);
+  CHECK(mute_value->IsBool());
 
   auto mode = node_at(d, "/mode");
   REQUIRE(mode);
-  CHECK(std::string{(*mode)["TYPE"].GetString()} == "s");
-  CHECK(std::string{(*mode)["VALUE"][0].GetString()} == "a");
-  const auto& vals = (*mode)["RANGE"][0]["VALS"];
+  CHECK(str_at(*mode, "TYPE") == "s");
+  auto mode_value = value_of(*mode);
+  REQUIRE(mode_value);
+  REQUIRE(mode_value->IsString());
+  CHECK(std::string{mode_value->GetString()} == "a");
+  auto mode_range = range_of(*mode);
+  REQUIRE(mode_range);
+  REQUIRE(mode_range->HasMember("VALS"));
+  const auto& vals = (*mode_range)["VALS"];
   REQUIRE(vals.Size() == 3);
   CHECK(std::string{vals[2].GetString()} == "c");
 
   auto level = node_at(d, "/level");
   REQUIRE(level);
-  CHECK((*level)["ACCESS"].GetInt() == 1);
+  CHECK(int_at(*level, "ACCESS") == 1);
 
   // An ID with characters an OSC address cannot hold, and a parameter with no ID
   CHECK(node_at(d, "/odd_id_"));
   auto custom = node_at(d, "/param_7");
   REQUIRE(custom);
-  CHECK(std::string{(*custom)["TYPE"].GetString()} == "f");
-  CHECK((*custom)["VALUE"][0].GetDouble() == Catch::Approx(0.25));
+  CHECK(str_at(*custom, "TYPE") == "f");
+  auto custom_value = value_of(*custom);
+  REQUIRE(custom_value);
+  REQUIRE(custom_value->IsNumber());
+  CHECK(custom_value->GetDouble() == Catch::Approx(0.25));
 }
 
 TEST_CASE("Start: nothing until the processor is prepared, then the server", "[start]")
@@ -104,9 +125,9 @@ TEST_CASE("Start: nothing until the processor is prepared, then the server", "[s
     REQUIRE(r.status == 200);
     rapidjson::Document d;
     d.Parse(r.body.c_str());
-    CHECK(std::string{d["NAME"].GetString()} == "ossia-juce test");
-    CHECK(d["WS_PORT"].GetInt() == ws);
-    CHECK(d["OSC_PORT"].GetInt() == p.oscquery.osc_port());
+    CHECK(str_at(d, "NAME") == "ossia-juce test");
+    CHECK(int_at(d, "WS_PORT") == ws);
+    CHECK(int_at(d, "OSC_PORT") == p.oscquery.osc_port());
   }
   SECTION("start() only")
   {
@@ -134,8 +155,8 @@ TEST_CASE("A fixed port", "[fixed]")
   REQUIRE(r.status == 200);
   rapidjson::Document d;
   d.Parse(r.body.c_str());
-  CHECK(std::string{d["NAME"].GetString()} == "fixed");
-  CHECK(d["WS_PORT"].GetInt() == port);
+  CHECK(str_at(d, "NAME") == "fixed");
+  CHECK(int_at(d, "WS_PORT") == port);
 }
 
 TEST_CASE("Names: the instances of a binary are numbered", "[names]")

@@ -406,6 +406,38 @@ struct test_processor final
   }
 };
 
+// VALUE as a server writes it: one value, or an array of one; nullptr if
+// absent
+inline const rapidjson::Value* value_of(const rapidjson::Value& node)
+{
+  if(!node.IsObject() || !node.HasMember("VALUE"))
+    return nullptr;
+  const auto& v = node["VALUE"];
+  if(v.IsArray())
+    return v.Size() > 0 ? &v[0] : nullptr;
+  return &v;
+}
+
+// A string or an int member, or a value no test expects when it is absent or
+// of another type: a failed check, never a crash
+inline std::string str_at(const rapidjson::Value& o, const char* key)
+{
+  return o.IsObject() && o.HasMember(key) && o[key].IsString() ? std::string{o[key].GetString()}
+                                                                : std::string{"<absent>"};
+}
+inline int int_at(const rapidjson::Value& o, const char* key)
+{
+  return o.IsObject() && o.HasMember(key) && o[key].IsInt() ? o[key].GetInt() : -999999;
+}
+
+// The first object of RANGE, or nullptr
+inline const rapidjson::Value* range_of(const rapidjson::Value& node)
+{
+  if(!node.IsObject() || !node.HasMember("RANGE") || !node["RANGE"].IsArray() || node["RANGE"].Size() == 0)
+    return nullptr;
+  return &node["RANGE"][0];
+}
+
 // The node at a path of a tree, or nullptr
 inline const rapidjson::Value* node_at(const rapidjson::Value& root, const std::string& path)
 {
