@@ -36,3 +36,28 @@ target_include_directories(ossia_JuceTest PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 add_dependencies(ossia_JuceTest OssiaJuceGain_VST3)
 
 add_test(NAME ossia_target_JuceTest COMMAND ossia_JuceTest)
+
+# The server frames of spec/frames, replayed against the module: the runner of
+# tests/Network built again with its ossia-juce adapter (JuceSpecAdapter.hpp).
+# POSIX, as the runner is. It reads spec/frames and
+# tests/Network/SpecFramesKnown.json from the root of the repository.
+if(NOT WIN32)
+  juce_add_console_app(ossia_JuceSpecFramesTest VERSION 0.1.0 PRODUCT_NAME "ossia_JuceSpecFramesTest")
+  target_sources(ossia_JuceSpecFramesTest PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../Network/SpecFramesTest.cpp")
+  target_compile_definitions(ossia_JuceSpecFramesTest PRIVATE
+    OSSIA_SPEC_FRAMES_JUCE=1
+    JUCE_MODAL_LOOPS_PERMITTED=1
+    JUCE_WEB_BROWSER=0
+    JUCE_USE_CURL=0)
+  if(APPLE)
+    target_compile_definitions(ossia_JuceSpecFramesTest PRIVATE CATCH_CONFIG_NO_CPP17_UNCAUGHT_EXCEPTIONS)
+  endif()
+  target_include_directories(ossia_JuceSpecFramesTest PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../catch")
+  target_link_libraries(ossia_JuceSpecFramesTest PRIVATE
+    ossia_juce ossia Catch2::Catch2WithMain
+    juce::juce_audio_processors_headless juce::juce_events
+    juce::juce_recommended_config_flags)
+  add_test(NAME ossia_target_JuceSpecFramesTest COMMAND ossia_JuceSpecFramesTest)
+  set_tests_properties(ossia_target_JuceSpecFramesTest PROPERTIES
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../..")
+endif()
