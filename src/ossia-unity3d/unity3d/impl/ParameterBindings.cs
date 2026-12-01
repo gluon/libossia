@@ -63,7 +63,7 @@ namespace Ossia
           return;
 
         var cur_val = field.GetValue (parent.component);
-        if (!new_val.Equals (cur_val)) {
+        if (!Published.Same (new_val, cur_val)) {
           field.SetValue (parent.component, new_val);
         }
         // A value received does not leave again: SendUpdates sees no change
@@ -78,9 +78,9 @@ namespace Ossia
     public void SendUpdates (Controller controller)
     {
       var val = field.GetValue (parent.component);
-      if (!val.Equals (previousValue)) {
-        previousValue = val;
-        published.Add (val);
+      if (!Published.Same (val, previousValue)) {
+        previousValue = Published.Snapshot (val);
+        published.Add (Published.Snapshot (val));
         if (controller != null)
           controller.Publish (ossia_parameter, new Value (val));
         else
@@ -136,7 +136,7 @@ namespace Ossia
             return;
 
           var cur_val = field.GetValue (parent.component, null);
-          if (!new_val.Equals (cur_val)) {
+          if (!Published.Same (new_val, cur_val)) {
             field.SetValue (parent.component, new_val, null);
           }
           previousValue = new_val;
@@ -152,9 +152,9 @@ namespace Ossia
     {
       if (field.CanRead) {
         var val = field.GetValue (parent.component, null);
-        if (!val.Equals (previousValue)) {
-          previousValue = val;
-          published.Add (val);
+        if (!Published.Same (val, previousValue)) {
+          previousValue = Published.Snapshot (val);
+          published.Add (Published.Snapshot (val));
           if (controller != null)
             controller.Publish (ossia_parameter, new Value (val));
           else

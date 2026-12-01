@@ -140,11 +140,11 @@ namespace Ossia
         if (new_val == null)
           return;
         // The queue also receives the values sent from here
-        if (new_val.Equals (published))
+        if (Published.Same (new_val, published))
           return;
         published = null;
         var cur_val = Read ();
-        if (!new_val.Equals (cur_val))
+        if (!Published.Same (new_val, cur_val))
           Write (new_val);
         // A value received is not sent back
         previousValue = new_val;
@@ -160,10 +160,10 @@ namespace Ossia
       if (!sendUpdates || parameter == null || target == null)
         return;
       var val = Read ();
-      if (val == null || val.Equals (previousValue))
+      if (val == null || Published.Same (val, previousValue))
         return;
-      previousValue = val;
-      published = val;
+      previousValue = Published.Snapshot (val);
+      published = Published.Snapshot (val);
       client.Publish (parameter, new Value (val));
     }
 
