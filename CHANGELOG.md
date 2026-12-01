@@ -61,6 +61,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `server/r04-peers-with-unknown-attribute` and
   `server/r04-html-with-unknown-attribute` of `spec/` (rule R4).
 
+### Added
+
+- `ossia::last_value_mailbox<T>` (`ossia/detail/last_value_mailbox.hpp`):
+  the last value of each of a fixed number of slots, handed from one
+  producer thread, which may be an audio callback, to one consumer thread.
+  After the constructor, nothing allocates, locks or waits, on either side.
+  The writes merged between two takes are counted by a sequence per slot,
+  and pulses are counted and never merged. `T` is trivially copyable and at
+  most 32 bits wide. Tests: `tests/Detail/LastValueMailboxTest.cpp`.
+- `ossia::rate_cap<Value>` (`ossia/detail/rate_cap.hpp`): at most one value
+  per key per interval (10 ms by default), on the thread that sends. After
+  a quiet interval a value leaves at once, the values of a burst are held,
+  the last one replacing the others, and the last value always leaves.
+  Time is given by the caller. Tests: `tests/Detail/RateCapTest.cpp`.
+- Nothing uses them yet in this library or its packages.
+
 ## [2.1.0+prism.20] - 2026-11-24
 
 `?PEERS` and `CLIENT_NAME` alone: `?PRISM_CONNECTIONS` and `PRISM_NAME`,
