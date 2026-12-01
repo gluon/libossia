@@ -11,40 +11,60 @@ namespace max_binding
 // parameter read them to tell the inlet's own value from one of the
 // network: a "set" is not put out of the value outlet, and @hold does not
 // hold the inlet's own value. Independent of the Max API.
+//
+// Those of the thread that reads them: under Overdrive, Max feeds an inlet
+// on its scheduler thread as well as on its main thread, and the network
+// calls back on either. The callbacks of the inlet's own value run on the
+// thread that pushes it; a value of the network called back on another
+// thread meanwhile is not the inlet's.
 class input_flags
 {
 public:
-  // While a value of the inlet is pushed
+  // While a value of the inlet is pushed, on this thread
   class scope
   {
   public:
-    scope(input_flags& f, bool set)
-        : m_flags{f}
+    scope(const input_flags& f, bool set)
+        : m_flags{&f}
+        , m_set{set}
+        , m_up{top()}
     {
-      m_flags.m_inputting = true;
-      if(set)
-        m_flags.m_set = true;
+      top() = this;
     }
-    ~scope()
-    {
-      m_flags.m_inputting = false;
-      m_flags.m_set = false;
-    }
+    ~scope() { top() = m_up; }
     scope(const scope&) = delete;
     scope& operator=(const scope&) = delete;
 
   private:
-    input_flags& m_flags;
+    friend class input_flags;
+    const input_flags* m_flags;
+    bool m_set;
+    const scope* m_up;
   };
 
-  // A value of the inlet is being pushed
-  bool inputting() const noexcept { return m_inputting; }
-  // ... with "set"
-  bool setting() const noexcept { return m_set; }
+  // A value of the inlet is being pushed on this thread
+  bool inputting() const noexcept
+  {
+    for(auto s = top(); s; s = s->m_up)
+      if(s->m_flags == this)
+        return true;
+    return false;
+  }
+  // ... with "set": the innermost push of this inlet on this thread says
+  bool setting() const noexcept
+  {
+    for(auto s = top(); s; s = s->m_up)
+      if(s->m_flags == this)
+        return s->m_set;
+    return false;
+  }
 
 private:
-  bool m_inputting{};
-  bool m_set{};
+  static const scope*& top() noexcept
+  {
+    static thread_local const scope* t{};
+    return t;
+  }
 };
 }
 }
