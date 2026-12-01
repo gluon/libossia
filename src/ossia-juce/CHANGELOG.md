@@ -1,0 +1,22 @@
+# Changelog
+
+All notable changes to **ossia-juce**, the JUCE module of this repository (`src/ossia-juce/ossia_juce`), are documented in this file. Its tags are `ossia-juce/vX.Y.Z`; the rest of libossia has its own changelog at the root.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+### Added
+
+- `ossia::juce::parameter_server`: publishes the parameters of an `AudioProcessor` over OSCQuery, with one line in the processor. A server per instance, with ports chosen by the system by default (fixed ports as an option), announced over mDNS. It starts at the first `prepareToPlay` or when the editor opens, never while a host scans the plugin; `start()` for an application.
+- The tree: a node per parameter, at its parameter ID. Float, int and bool parameters in their own unit with their range, a choice as a string with `VALS`, any other parameter normalised; meters read-only; the name in `DESCRIPTION`, and the unit for the labels `dB`, `Hz` and `ms`.
+- Values: a thread per binary reads the parameters every 2 ms and sends what changed, at most one value per parameter every 10 ms, the last one always. The audio thread runs no code of the module. A value a client writes is applied on the message thread as a gesture, so a host can record it.
+- The example `examples/gain`: VST3 and standalone, and AU on macOS; its state keeps the name and the ports of its server.
+- Tests without a host in `tests/Juce`, the hosting of the example's VST3 included.
+
+### Known limits
+
+- A choice is not controllable from PRISM Automation 0.1.0, which does not bind string enumerations (D-0098 of PRISM). A client that writes strings, such as OSCQuery Inspector, controls it.
+- On Windows, the mDNS announcement needs the Bonjour service; without it, a client reaches the server at a fixed port.
+- The parameters are read when the server starts: one added later is not published until it starts again. Parameter groups are not published as levels of the tree.
+- A parameter that is not one of JUCE's classes is read by its `getValue()`, from the send thread: it must be safe to call from another thread.

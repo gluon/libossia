@@ -1,0 +1,27 @@
+# SPDX-FileCopyrightText: 2026 CNRS
+# SPDX-FileContributor: Julien Bayle, PRISM <https://www.prism.cnrs.fr/>
+#
+# The tests and the example of the ossia-juce module, with OSSIA_JUCE=ON. A
+# product does not come here: it adds the module folder ossia_juce with
+# juce_add_module and links it with ossia (README.md).
+
+cmake_minimum_required(VERSION 3.22)
+
+# JUCE 9.0.6, pinned by the hash of its commit. Without network, give a
+# checkout of that commit with -DFETCHCONTENT_SOURCE_DIR_JUCE=<folder>.
+include(FetchContent)
+FetchContent_Declare(JUCE
+  GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
+  GIT_TAG 654bdbc7a9db0dae90849b44abe91f339e9f0768 # 9.0.6
+  GIT_PROGRESS TRUE)
+FetchContent_MakeAvailable(JUCE)
+
+juce_add_module("${CMAKE_CURRENT_SOURCE_DIR}/ossia_juce")
+target_link_libraries(ossia_juce INTERFACE ossia)
+
+add_subdirectory(examples/gain)
+
+# The VST3 of the example, for the hosting test of tests/Juce
+set(OSSIA_JUCE_GAIN_VST3
+  "$<TARGET_GENEX_EVAL:OssiaJuceGain_VST3,$<TARGET_PROPERTY:OssiaJuceGain_VST3,JUCE_PLUGIN_ARTEFACT_FILE>>"
+  CACHE INTERNAL "")

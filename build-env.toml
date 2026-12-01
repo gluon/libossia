@@ -53,3 +53,32 @@ artefacts = ["{install}"]
 [build.override.linux-x86_64]
 # V8ConnectorTest concerns Max only, and Max does not exist on Linux.
 exclude = [{ args = ["-E", "^ossia_target_V8ConnectorTest$"], reason = "V8ConnectorTest concerns Max only, absent on Linux" }]
+
+# The ossia-juce module: its tests without a DAW, the hosting of its example's
+# VST3 included, and its example, VST3 and standalone, and AU on macOS. libossia
+# as a product takes it: static, OSCQuery alone. JUCE 9.0.6 is fetched by CMake,
+# pinned by its commit (src/ossia-juce/CMakeLists.txt).
+[[build]]
+name = "ossia-juce"
+targets = ["windows-x64", "mac"]
+seed = [{ versions = "BOOST_1_90_0", into = "3rdparty", used_by = "Boost_INCLUDE_DIR" }]
+configure = ["cmake", "-S", "{src}", "-B", "{build}", "-GNinja",
+  "-DCMAKE_BUILD_TYPE=Release",
+  "-DOSSIA_STATIC=1",
+  "-DOSSIA_DATAFLOW=0",
+  "-DOSSIA_EDITOR=0",
+  "-DOSSIA_OVERRIDE_PROTOCOLS=OSCQUERY",
+  "-DOSSIA_DNSSD=1",
+  "-DOSSIA_QT=0",
+  "-DOSSIA_C=0",
+  "-DOSSIA_SUBMODULE_AUTOUPDATE=OFF",
+  "-DBOOST_ROOT={src}/3rdparty/boost_1_90_0", "-DBoost_NO_SYSTEM_PATHS=ON", "-DBoost_NO_BOOST_CMAKE=ON",
+  # Catch2 and the tests folder; only the targets below are built
+  "-DOSSIA_TESTING=1",
+  "-DOSSIA_JUCE=1"]
+compile = ["cmake", "--build", "{build}", "--target", "ossia_JuceTest", "OssiaJuceGain_VST3", "OssiaJuceGain_Standalone"]
+test = ["ctest", "--test-dir", "{build}", "--output-on-failure", "--no-tests=error", "--timeout", "600", "-R", "^ossia_target_JuceTest$"]
+artefacts = ["{build}/src/ossia-juce/examples/gain/OssiaJuceGain_artefacts"]
+
+[build.override.mac]
+compile_add = ["--target", "OssiaJuceGain_AU"]

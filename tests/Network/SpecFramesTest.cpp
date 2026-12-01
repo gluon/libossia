@@ -1103,6 +1103,11 @@ struct server_adapter
   virtual ossia::net::generic_device& device() = 0;
   virtual uint16_t start(const json& tree) = 0;
   virtual void stop() = 0;
+  // A tree the adapter cannot build: the frame is not applicable
+  virtual std::optional<std::string> cannot_build(const json&) { return std::nullopt; }
+  // host.deferred_writes: the writes of clients wait until apply_writes
+  virtual void defer_writes() { throw step_failed("this host applies the writes of clients at once"); }
+  virtual void apply_writes() { }
   ossia::net::node_base& root() { return device().get_root_node(); }
 
   void add(const std::string& address, const json& leaf)
@@ -1168,7 +1173,7 @@ struct server_adapter
     for(auto& m : tree.GetObject())
       add(m.name.GetString(), m.value);
   }
-  void set(const std::string& address, const values& v)
+  virtual void set(const std::string& address, const values& v)
   {
     auto& p = parameter_at(root(), address);
     p.push_value(to_ossia(p, v));
@@ -1201,7 +1206,7 @@ struct server_adapter
     else
       protocol.push_bundle(span);
   }
-  std::optional<values> get(const std::string& address) { return read_parameter(root(), address); }
+  virtual std::optional<values> get(const std::string& address) { return read_parameter(root(), address); }
   void pulse(const std::string& address) { parameter_at(root(), address).push_value(ossia::impulse{}); }
   int pulses(const std::string& address)
   {
@@ -1402,6 +1407,8 @@ inline void replay_server(const json& frame, server_adapter& adapter, const std:
     return report({"manual", -1, {}});
   if(auto need = missing_need(frame, adapter.provides))
     return report({"not applicable", -1, "needs " + *need});
+  if(auto why = adapter.cannot_build(frame["tree"]))
+    return report({"not applicable", -1, "the tree has " + *why});
   std::map<std::string, std::unique_ptr<peer>> peers;
   std::map<std::string, long> names;
   bool stopped = false;
@@ -1553,6 +1560,10 @@ inline void replay_server(const json& frame, server_adapter& adapter, const std:
           adapter.stop();
           stopped = true;
         }
+        else if(what == "defer_writes")
+          adapter.defer_writes();
+        else if(what == "apply_writes")
+          adapter.apply_writes();
         else
           throw step_failed("unknown step: host " + what);
       }
@@ -2298,6 +2309,12 @@ inline bool load(const std::filesystem::path& path, rapidjson::Document& doc)
 }
 }
 
+#if defined(OSSIA_SPEC_FRAMES_JUCE)
+// The ossia-juce module: tests/Juce/CMakeLists.txt builds this file again with
+// its adapter, for the server frames only
+#include "../Juce/JuceSpecAdapter.hpp"
+#endif
+
 TEST_CASE("spec: every frame gives the result expected of it", "[spec]")
 {
   namespace fs = std::filesystem;
@@ -2338,8 +2355,13 @@ TEST_CASE("spec: every frame gives the result expected of it", "[spec]")
     frame_names.insert(key);
     if(!only.empty() && key.find(only) == std::string::npos)
       continue;
+#if defined(OSSIA_SPEC_FRAMES_JUCE)
+    const std::vector<std::string> targets
+        = role == "server" ? std::vector<std::string>{"ossia-juce"} : std::vector<std::string>{};
+#else
     const std::vector<std::string> targets
         = role == "server" ? std::vector<std::string>{"asio", "classic"} : std::vector<std::string>{"mirror"};
+#endif
     for(auto& target : targets)
     {
       const auto o = spec::isolated(
@@ -2349,6 +2371,10 @@ TEST_CASE("spec: every frame gives the result expected of it", "[spec]")
               spec::asio_adapter a;
               spec::replay_server(frame, a, report);
             }
+#if defined(OSSIA_SPEC_FRAMES_JUCE)
+            else if(target == "ossia-juce")
+              spec::run_juce_frame(frame, report);
+#endif
             else if(target == "classic")
             {
               spec::classic_adapter a;

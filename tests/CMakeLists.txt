@@ -176,6 +176,10 @@ if(OSSIA_PROTOCOL_OSCQUERY)
   # A server given port 0 says the ports it took; with OSSIA_DNSSD, announces
   # on the local network for a few seconds
   ossia_add_test(OSCQueryPortZeroTest "${CMAKE_CURRENT_SOURCE_DIR}/Network/OSCQueryPortZeroTest.cpp")
+  # The ossia-juce module, without a host
+  if(OSSIA_JUCE)
+    add_subdirectory(Juce)
+  endif()
   # Max-independent part of ossia.v8connector (ossia-max)
   ossia_add_test(V8ConnectorTest
       "${CMAKE_CURRENT_SOURCE_DIR}/Network/V8ConnectorTest.cpp;${CMAKE_CURRENT_SOURCE_DIR}/../src/ossia-max/src/v8connector_branch.cpp;${CMAKE_CURRENT_SOURCE_DIR}/../src/ossia-max/src/client_mirror.cpp;${CMAKE_CURRENT_SOURCE_DIR}/../src/ossia-max/src/device_bundles.cpp")
