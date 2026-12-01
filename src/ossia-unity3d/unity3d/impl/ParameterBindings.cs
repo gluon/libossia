@@ -25,6 +25,9 @@ namespace Ossia
     object previousValue;
     // The values SendUpdates pushed that have not come back yet
     readonly Published published = new Published ();
+    // The frame whose bundle carries the last value published, sent at the
+    // end of it by the Controller
+    int pendingFrame = -1;
 
     public OssiaEnabledField (FieldInfo f, string attr, OssiaEnabledComponent par, ossia_type t)
     {
@@ -63,6 +66,14 @@ namespace Ossia
           return;
 
         var cur_val = field.GetValue (parent.component);
+        // A change of the script that has not left yet (its Update ran after
+        // the exposed object's), or that leaves in this frame's bundle: newer
+        // than the value received, it wins, and the device and its clients
+        // end at it. Applying the value received lost it, or left the field
+        // at it while the bundle took the device to the change, depending on
+        // the order Unity runs the scripts in.
+        if (!Published.Same (cur_val, previousValue) || pendingFrame == Time.frameCount)
+          return;
         if (!Published.Same (new_val, cur_val)) {
           field.SetValue (parent.component, new_val);
         }
@@ -81,6 +92,7 @@ namespace Ossia
       if (!Published.Same (val, previousValue)) {
         previousValue = Published.Snapshot (val);
         published.Add (Published.Snapshot (val));
+        pendingFrame = controller != null ? Time.frameCount : -1;
         if (controller != null)
           controller.Publish (ossia_parameter, new Value (val));
         else
@@ -103,6 +115,9 @@ namespace Ossia
     object previousValue;
     // The values SendUpdates pushed that have not come back yet
     readonly Published published = new Published ();
+    // The frame whose bundle carries the last value published, sent at the
+    // end of it by the Controller
+    int pendingFrame = -1;
 
     public OssiaEnabledProperty (PropertyInfo f, string attr, OssiaEnabledComponent par, ossia_type t)
     {
@@ -136,6 +151,9 @@ namespace Ossia
             return;
 
           var cur_val = field.GetValue (parent.component, null);
+          // As for a field: the script's change wins
+          if (!Published.Same (cur_val, previousValue) || pendingFrame == Time.frameCount)
+            return;
           if (!Published.Same (new_val, cur_val)) {
             field.SetValue (parent.component, new_val, null);
           }
@@ -155,6 +173,7 @@ namespace Ossia
         if (!Published.Same (val, previousValue)) {
           previousValue = Published.Snapshot (val);
           published.Add (Published.Snapshot (val));
+          pendingFrame = controller != null ? Time.frameCount : -1;
           if (controller != null)
             controller.Publish (ossia_parameter, new Value (val));
           else

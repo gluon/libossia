@@ -144,6 +144,11 @@ namespace Ossia
           return;
         published = null;
         var cur_val = Read ();
+        // A change of the script not sent yet (its Update ran after the
+        // Client's): newer, it wins, and leaves at the end of the frame;
+        // the server arbitrates. Applying the value received lost it.
+        if (previousValue != null && !Published.Same (cur_val, previousValue))
+          return;
         if (!Published.Same (new_val, cur_val))
           Write (new_val);
         // A value received is not sent back
