@@ -20,6 +20,11 @@ ossia_add_test(FilterTest   "${CMAKE_CURRENT_SOURCE_DIR}/Network/FilterTest.cpp"
 ossia_add_test(FuzzyTest    "${CMAKE_CURRENT_SOURCE_DIR}/Network/FuzzyTest.cpp")
 ossia_add_test(WSLoggerTest "${CMAKE_CURRENT_SOURCE_DIR}/Network/WSLogger.cpp")
 
+# The last value of each slot from one thread to another, and a cap per key on
+# the values sent: ossia/detail/last_value_mailbox.hpp and rate_cap.hpp
+ossia_add_test(LastValueMailboxTest "${CMAKE_CURRENT_SOURCE_DIR}/Detail/LastValueMailboxTest.cpp")
+ossia_add_test(RateCapTest          "${CMAKE_CURRENT_SOURCE_DIR}/Detail/RateCapTest.cpp")
+
 if(NOT OSSIA_CI)
   # this test is too slow to run on CI
   ossia_add_test(DeviceTest   "${CMAKE_CURRENT_SOURCE_DIR}/Network/DeviceTest.cpp")
