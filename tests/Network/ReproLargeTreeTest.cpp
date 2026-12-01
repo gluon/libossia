@@ -430,14 +430,19 @@ TEST_CASE("Mirror: the C API waits for a tree read in more than 3 s", "[large-tr
     const double took = seconds_since(t0);
     auto* tracks = ossia_node_find(ossia_device_get_root_node(dev), "/tracks");
     const int n = tracks ? int(ossia_node_child_size(tracks)) : 0;
-    // The steps wait for one reading: none asks for the tree again
+    // The steps wait for one reading: none asks for the tree again, and
+    // nothing is still being read once it came (a reading is counted when it
+    // ends)
+    std::this_thread::sleep_for(500ms);
     const int readings = s.count_if([](const reading& rd) { return rd.tree(); });
+    const int open = s.readings_open;
     std::printf("large-tree-c: tree served in 3.5 s: read %d in %.2f s, %d tracks of 16, %d "
-                "reading(s) of the tree\n",
-                r, took, n, readings);
+                "reading(s) of the tree, %d still under way\n",
+                r, took, n, readings, open);
     CHECK(r == 1);
     CHECK(n == 16);
     CHECK(readings == 1);
+    CHECK(open == 0);
     ossia_device_free(dev);
   }
 
