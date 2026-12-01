@@ -179,6 +179,21 @@ public:
   static constexpr auto tick_period = std::chrono::milliseconds{2};
 
 private:
+  // On Windows, sockets need WSAStartup, which libossia leaves to the
+  // application: a DAW has often called it, a standalone of JUCE has not.
+  // Counted by Windows, balanced by WSACleanup.
+  struct winsock
+  {
+#if defined(_WIN32)
+    winsock()
+    {
+      WSADATA data;
+      ::WSAStartup(MAKEWORD(2, 2), &data);
+    }
+    ~winsock() { ::WSACleanup(); }
+#endif
+  } m_winsock;
+
   shared_threads()
       : m_context{ossia::net::create_network_context()}
   {

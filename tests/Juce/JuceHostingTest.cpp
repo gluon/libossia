@@ -38,13 +38,19 @@ TEST_CASE("Hosting: the example's VST3 publishes its parameters", "[hosting]")
   // Not started by the scan nor by the instance
   run_for(300);
 
-  // Its state: a name and a fixed port for its server
+  // Its state: a name and a fixed port for its server. A host of JUCE keeps
+  // the state of a VST3 as <VST3PluginState>, the state of its component in
+  // base64 in <IComponent>; the plugin receives the bytes inside.
   const uint16_t port = free_tcp_port();
   juce::XmlElement state{"OssiaJuceGain"};
   state.setAttribute("oscqueryName", "hosted gain");
   state.setAttribute("oscqueryWsPort", int(port));
+  juce::MemoryBlock inner;
+  juce::AudioProcessor::copyXmlToBinary(state, inner);
+  juce::XmlElement host_state{"VST3PluginState"};
+  host_state.createNewChildElement("IComponent")->addTextElement(inner.toBase64Encoding());
   juce::MemoryBlock block;
-  juce::AudioProcessor::copyXmlToBinary(state, block);
+  juce::AudioProcessor::copyXmlToBinary(host_state, block);
   plugin->setStateInformation(block.getData(), int(block.getSize()));
   CHECK(http_get(port, "/?HOST_INFO", 300).status < 0);
 
