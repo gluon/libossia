@@ -4,7 +4,13 @@ All notable changes to **ossia-prism**, the Max package built from this reposito
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow [Semantic Versioning](https://semver.org/) as `UPSTREAM+prism.N`: the ossia version the package is built from, then the number of the ossia-prism release on top of it.
 
-## [Unreleased]
+## [2.1.0+prism.21] - 2026-12-03
+
+The findings of the OSCQuery audit of 2026-11-27 fixed in the servers, the
+client, the C API and the Max and Unity packages; the PRISM OSCQuery
+specification (`spec/`, version 1.0.0) and its frames, replayed against the
+two servers and the client of this repository; and two building blocks for
+the tools that send values faster than a network should carry them.
 
 ### Breaking
 
@@ -76,6 +82,123 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the last one replacing the others, and the last value always leaves.
   Time is given by the caller. Tests: `tests/Detail/RateCapTest.cpp`.
 - Nothing uses them yet in this library or its packages.
+- `set_apply_access()` and `get_apply_access()` on the two OSCQuery servers,
+  the API of ossia: every check they make on `ACCESS` goes behind it. On by
+  default here, so the servers behave as before; off, as in ossia, clients
+  write and read every parameter. `tests/Network/OSCQueryAccessTest.cpp`.
+- C API: `ossia_device_update_namespace_for(device, timeout_ms)` waits for
+  the tree of an OSCQuery server at most the time it is given, and a next
+  call goes on waiting for the same reading. The Unity `Client` waits 35 s
+  by default (`treeTimeoutMs`), as `ossia.client` does, in steps of 50 ms,
+  and stops waiting when it is disconnected.
+- `spec/`: the PRISM OSCQuery specification 1.0.0, the rules our OSCQuery
+  tools share (`rules.md`), the `PEERS` extension, and their frames, one
+  test case per file. `tests/Network/SpecFramesTest.cpp` replays them
+  against the two servers and the client of this repository;
+  `spec/conformance.md` gives what each of them and prism-oscquery 0.6.0 do
+  on each frame.
+- `tools/prism/`: how the PRISM products and the releases build this
+  library (`Libossia.cmake`, `submodules.sh`, `check_binary.sh`,
+  `release.sh`), checked by `test.sh`. A release build abbreviates commits
+  to 9 characters, so that a release built again gives the same binaries.
+
+### Fixed
+
+- OSCQuery servers, both of them:
+  - a value written as JSON in a text frame is no longer sent back to its
+    writer, and goes the way of an OSC message of that client;
+  - each write of a burst that crosses a value of the server is answered,
+    and a write that crosses a change of the host is always answered, also
+    when it falls between the host's set and its send;
+  - a client's UDP stream starts once the values still queued on its
+    WebSocket have left: a newer value no longer overtakes older ones;
+  - renaming a container keeps who listens under it, and renaming `/foo` no
+    longer touches `/foobar`;
+  - a query of attributes no longer writes the whole tree under the node
+    first;
+  - `START_OSC_STREAMING` with a port above 65535 opens no stream, instead
+    of sending to another port;
+  - a renamed device is announced again over mDNS under its new name,
+    without a `PATH_RENAMED` to an address that never was;
+  - JSON that is no message (`42`, `[1]`, `{"COMMAND":1}`, a `PATH_ADDED`
+    whose `DATA` is no address, an empty `RANGE`) is ignored instead of
+    being read without a look at its type, and a text nested deeper than
+    256 levels is not parsed.
+- OSCQuery server of the C API (Unity): `push_bundle` and `push_raw_bundle`
+  send their bundle (they sent nothing), each client gets the addresses it
+  listens to in OSC bundles of at most 1400 bytes, as from the asio server,
+  which no longer sends a large bundle as one datagram; the server stopped
+  withdraws its mDNS announcement, as the asio one does.
+- OSCQuery client (`ossia.client` in Max, a Unity client, the mirror of the
+  C++ API):
+  - it asks `/?HOST_INFO` as the proposal does, reads an answer without
+    `NAME`, and opens UDP streaming when `OSC_TRANSPORT` is left out (its
+    default is UDP);
+  - it reads a node whose `TYPE` is empty and whose `VALUE` is null (a map)
+    instead of crashing;
+  - it applies a value read answered with an array (`{"VALUE":[0.25]}`), the
+    form of the proposal;
+  - the answer to a read made after a crossing no longer undoes a newer
+    value;
+  - a node that `PATH_ADDED` names and that nothing describes within
+    200 ms is read;
+  - a mirror connected again after `stop()` reads its server again;
+  - a polled mirror applies the values it receives on the polling thread,
+    in the order they came: `ossia.client` no longer calls its outlets from
+    a thread that is not Max's.
+- Network: a datagram being handled no longer outlives its socket; a
+  multiplex stops its protocols outside its lock; the sends to a WebSocket
+  connection keep the order they were asked in; a WebSocket client whose
+  connection is over lets its context end, so that a mirror being destroyed
+  after its server died no longer waits for good; a WebSocket peer that
+  does not read is left once 1 GiB waits to be written to it, on the server
+  as on the client (`set_write_queue_limit`); an error of
+  `http_client_request` names the host and the request.
+- C API: the table of the C devices is locked, for devices made and freed
+  from several threads.
+- Max package (`ossia-prism`):
+  - the name reported for a device is the one asked for, not that of an
+    announcement another device left on its port;
+  - a device announced on several interfaces stays until it is withdrawn
+    from all of them, checked by a browse of its own when the system
+    reports it withdrawn more often than announced;
+  - two objects with a queue of bundles for the same device no longer
+    register over each other;
+  - a link whose server is gone asks whether it is back on a thread of its
+    own, no longer on Max's;
+  - `@feedback 0` of `ossia.client` is kept when the client connects again;
+  - a value received between a push and the bundle that carries it is no
+    longer overwritten at the peers;
+  - the end of `@hold` puts out what the parameter holds, not a value of the
+    network held at the start of the gesture;
+  - under Overdrive, the flags of an inlet (`set`, the push) are those of
+    the thread that pushes;
+  - the mDNS listeners walk the clients on the main thread;
+  - with `@deferset`, a set output deferred to an `ossia.remote` freed
+    meanwhile is dropped.
+- Unity package:
+  - values are compared as the library holds them (a double as a float, an
+    array by its elements): a value a binding published is no longer applied
+    again when it comes back, and an array changed in place is sent;
+  - a change of a script not sent yet wins over a value received in the same
+    frame, whatever the order Unity runs the scripts in;
+  - a value received is held back while a value published in this frame or
+    the one before has not come back.
+- Windows: `local.cpp` builds with MSVC (`bundle_element` seen whole).
+
+### Known issues
+
+- N5, OSCQuery servers: a write of a client that crosses a change of the
+  host can, rarely and under load, leave the writer and the server on
+  different values. `[simultaneous]` of
+  `tests/Network/ReproWebSocketTest.cpp`: 1 divergence in 150 rounds on the
+  asio server, the machine's load at 5 to 8; 10 runs out of 10 when it runs
+  alone.
+- Max package: two races found by reading, LB-5 (a client disconnected by
+  the mDNS listeners while a patch frees it) and LB-8 (a deferred set output
+  to an `ossia.remote` freed meanwhile), are fixed (see Fixed) but were not
+  reproduced before the fix, in 50 cycles and 100 closings in Max: nothing
+  proves the fix but its reading.
 
 ## [2.1.0+prism.20] - 2026-11-24
 
