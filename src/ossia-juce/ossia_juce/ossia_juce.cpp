@@ -1430,9 +1430,14 @@ struct parameter_server::impl final
         if(i < 0 || i >= int(m_entries.size()))
           continue;
         auto& e = m_entries[std::size_t(i)];
-        if(!e.writable)
-          continue;
         auto& [writer, v] = last[i];
+        if(!e.writable)
+        {
+          // A node clients may not write, pushed by a host's own code: its
+          // value goes back to the one the plugin holds
+          settle(i, writer);
+          continue;
+        }
         auto written = from_client(e, v);
         if(!written)
           continue;

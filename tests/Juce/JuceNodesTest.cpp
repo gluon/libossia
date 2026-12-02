@@ -137,6 +137,31 @@ TEST_CASE("Value nodes: declared, written on the message thread, set by the plug
   CHECK(p.writes_copy().size() == 1);
 }
 
+TEST_CASE("Value nodes: a host that pushes into a read node does not write it", "[value]")
+{
+  // The server of libossia refuses a client's write to a read node; a host
+  // of the same program may push a value into its tree by its own code: the
+  // module does not apply it either
+  juce::ScopedJuceInitialiser_GUI juce;
+  test_host host;
+  nodes_processor p{manual()};
+  REQUIRE(ossia::juce::mount(p, host.under("p")));
+  auto* label = host.param("/p/label");
+  REQUIRE(label);
+  label->push_value(std::string{"pushed"});
+  auto* hardness = host.param("/p/solid/hardness");
+  REQUIRE(hardness);
+  hardness->push_value(0.3f);
+  CHECK(run_until([&] { return !p.writes_copy().empty(); }));
+  run_for(200);
+  CHECK(std::get<std::string>(p.label.get()) == "start");
+  // The host's node goes back to the plugin's value
+  CHECK(run_until([&] { return host.string_at("/p/label") == "start"; }));
+  REQUIRE(p.writes_copy().size() == 1);
+  CHECK(std::abs(std::get<float>(p.writes_copy()[0].v) - 0.3f) < 1e-6f);
+  ossia::juce::unmount(p);
+}
+
 TEST_CASE("Triggers: each write delivered to the audio thread, in order; losses counted and published", "[trigger]")
 {
   juce::ScopedJuceInitialiser_GUI juce;

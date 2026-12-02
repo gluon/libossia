@@ -159,6 +159,9 @@ TEST_CASE("Graph: one server for the processors of a graph, each under its name"
 
 TEST_CASE("Graph: clients write and read while processors are mounted and removed", "[graph-churn]")
 {
+  // A writer and a reader of the whole tree, without pause, while the message
+  // thread mounts, removes and destroys processors: under TSan, a change of
+  // the tree made outside the network thread of the server meets the reader
   juce::ScopedJuceInitialiser_GUI juce;
   ossia::juce::graph_server server;
   server.start();
@@ -167,8 +170,8 @@ TEST_CASE("Graph: clients write and read while processors are mounted and remove
   REQUIRE(server.add(keep, "keep") == "/keep");
 
   std::atomic<bool> stop{false};
-  std::atomic<int> sent{0};
-  std::thread client([&] {
+  std::atomic<int> written{0}, read{0};
+  std::thread writer([&] {
     ws_client c;
     if(!c.connect(port))
       return;
@@ -177,28 +180,35 @@ TEST_CASE("Graph: clients write and read while processors are mounted and remove
     {
       c.write("/bol/gain", float(i % 12) - 6.f);
       c.write_floats("/bol/solid/strike", {0.1f, 0.2f, 0.3f});
+      c.write("/bol/solid/hardness", 0.5f);
       c.write("/keep/gain", float(i % 6) - 3.f);
-      if(i % 10 == 0)
-        http_get(port, "/", 500);
       c.poll();
-      sent++;
-      std::this_thread::sleep_for(std::chrono::milliseconds{1});
+      written++;
+      std::this_thread::sleep_for(std::chrono::microseconds{500});
     }
   });
+  std::thread reader([&] {
+    while(!stop)
+      if(http_get(port, "/", 500).status == 200)
+        read++;
+  });
 
-  for(int k = 0; k < 20; k++)
+  for(int k = 0; k < 40; k++)
   {
     auto p = std::make_unique<nodes_processor>();
     CHECK(server.add(*p, "bol") == "/bol");
-    run_for(30);
+    run_for(10);
     if(k % 2)
       server.remove(*p); // half removed, half destroyed while mounted
     p.reset();
-    run_for(20);
+    run_for(5);
   }
   stop = true;
-  client.join();
-  CHECK(sent > 0);
+  writer.join();
+  reader.join();
+  CHECK(written > 0);
+  CHECK(read > 0);
+  INFO("written " << written.load() << ", trees read " << read.load());
 
   auto d = tree_of(port);
   CHECK(node_at(d, "/bol") == nullptr);
