@@ -28,8 +28,15 @@ target_link_libraries(ossia_juce INTERFACE ossia)
 
 add_subdirectory(examples/gain)
 add_subdirectory(examples/graph_host)
+add_subdirectory(examples/simple_synth)
 
-# The VST3 of the example, for the hosting test of tests/Juce
+# The VST3s of the examples, for the hosting tests of tests/Juce
 set(OSSIA_JUCE_GAIN_VST3
   "$<TARGET_GENEX_EVAL:OssiaJuceGain_VST3,$<TARGET_PROPERTY:OssiaJuceGain_VST3,JUCE_PLUGIN_ARTEFACT_FILE>>"
+  CACHE INTERNAL "")
+set(OSSIA_JUCE_SYNTH_VST3
+  "$<TARGET_GENEX_EVAL:SimpleSynth_VST3,$<TARGET_PROPERTY:SimpleSynth_VST3,JUCE_PLUGIN_ARTEFACT_FILE>>"
+  CACHE INTERNAL "")
+set(OSSIA_JUCE_SYNTH_OSCQUERY_VST3
+  "$<TARGET_GENEX_EVAL:SimpleSynthOSCQuery_VST3,$<TARGET_PROPERTY:SimpleSynthOSCQuery_VST3,JUCE_PLUGIN_ARTEFACT_FILE>>"
   CACHE INTERNAL "")

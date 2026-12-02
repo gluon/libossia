@@ -169,6 +169,7 @@ Projucer: not supported in 0.1.0. A Projucer project would need libossia built b
 |---|---|
 | `ossia_juce/` | the module |
 | `examples/gain/` | a gain, VST3, AU and standalone, with its server, a trigger `/strike [x, y, v]` that plays a click, and a window that shows the publish mode and who publishes |
+| `examples/simple_synth/` | a small polyphonic synth built twice from the same sources, JUCE only and with the module: the difference fits in twelve lines, shown in its README; `/note [pitch, velocity]` plays it |
 | `examples/graph_host/` | a host of the same program as its plugins: two gains in an `AudioProcessorGraph`, under `/bol` and `/verre` of one `graph_server` |
 | `CMakeLists.txt` | the tests and the example, with `-DOSSIA_JUCE=ON`; JUCE 9.0.6 is fetched, pinned by its commit, or taken from `-DFETCHCONTENT_SOURCE_DIR_JUCE=<folder>` |
 | `../../tests/Juce/` | the tests without a DAW, the hosting of the example's VST3 included (`ossia_JuceTest`), and the server frames of `spec/frames` replayed against the module (`ossia_JuceSpecFramesTest`, macOS and Linux) |

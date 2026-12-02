@@ -77,10 +77,10 @@ configure = ["cmake", "-S", "{src}", "-B", "{build}", "-GNinja",
   "-DOSSIA_TESTING=1",
   "-DOSSIA_JUCE=1"]
 # -k 0: every error of a run, not the first one only
-compile = ["cmake", "--build", "{build}", "--target", "ossia_JuceTest", "OssiaJuceGain_VST3", "OssiaJuceGain_Standalone", "OssiaJuceGraphHost", "--", "-k", "0"]
+compile = ["cmake", "--build", "{build}", "--target", "ossia_JuceTest", "OssiaJuceGain_VST3", "OssiaJuceGain_Standalone", "OssiaJuceGraphHost", "SimpleSynth_VST3", "SimpleSynth_Standalone", "SimpleSynthOSCQuery_VST3", "SimpleSynthOSCQuery_Standalone", "--", "-k", "0"]
 test = ["ctest", "--test-dir", "{build}", "--output-on-failure", "--no-tests=error", "--timeout", "600", "-R", "^ossia_target_JuceTest$"]
-artefacts = ["{build}/src/ossia-juce/examples/gain/OssiaJuceGain_artefacts"]
+artefacts = ["{build}/src/ossia-juce/examples/gain/OssiaJuceGain_artefacts", "{build}/src/ossia-juce/examples/simple_synth/SimpleSynth_artefacts", "{build}/src/ossia-juce/examples/simple_synth/SimpleSynthOSCQuery_artefacts"]
 
 [build.override.mac]
 # a target more for Ninja, after the "--" of compile
-compile_add = ["OssiaJuceGain_AU"]
+compile_add = ["OssiaJuceGain_AU", "SimpleSynth_AU", "SimpleSynthOSCQuery_AU"]
