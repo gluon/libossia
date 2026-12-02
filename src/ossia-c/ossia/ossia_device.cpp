@@ -87,11 +87,7 @@ void ossia_device_free(ossia_device_t device)
       {
         std::lock_guard lock{devs.mutex};
         auto it = devs.devices.find(device->device->get_name());
-        if(it != devs.devices.end() && it->second == device)
-        {
-          devs.devices.erase(it);
-          known = true;
-        }
+        known = it != devs.devices.end() && it->second == device;
       }
       if(known)
       {
@@ -107,7 +103,17 @@ void ossia_device_free(ossia_device_t device)
         else if(dynamic_cast<ossia::oscquery::oscquery_server_protocol*>(&proto)
                 || dynamic_cast<ossia::net::multiplex_protocol*>(&proto))
           proto.stop();
+
+        // Still in the table while its nodes go: a binding (a Parameter of
+        // Unity) unhooks its deleting callback from the device it finds by
+        // the node of its parameter, with ossia_node_get_device, which takes
+        // the lock of the table: not held here.
         device->device->get_root_node().clear_children();
+
+        std::lock_guard lock{devs.mutex};
+        auto it = devs.devices.find(device->device->get_name());
+        if(it != devs.devices.end() && it->second == device)
+          devs.devices.erase(it);
       }
     }
 

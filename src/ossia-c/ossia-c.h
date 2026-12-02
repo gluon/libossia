@@ -260,6 +260,9 @@ ossia_device_t ossia_device_create(ossia_protocol_t protocol, const char* name);
  * calls ossia_network_context_poll: free its device from that thread, or
  * while no thread polls its context.
  *
+ * While its parameters go, ossia_node_get_device still finds it: a callback
+ * of ossia_device_add_parameter_deleting_callback can remove itself.
+ *
  * @note Multithread guarantees: Safe
  */
 OSSIA_EXPORT
