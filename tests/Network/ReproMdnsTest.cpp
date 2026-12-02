@@ -20,6 +20,14 @@
 
 #include <optional>
 
+#if defined(__APPLE__)
+#include <fcntl.h>
+#include <signal.h>
+#include <spawn.h>
+#include <sys/wait.h>
+extern char** environ;
+#endif
+
 using namespace repro;
 
 namespace
@@ -286,6 +294,142 @@ TEST_CASE("mDNS: a server withdrawn from one of its interfaces is kept", "[mdns-
   ossia::net::stop_network_context(*ctx);
   net.join();
 }
+
+#if defined(__APPLE__)
+// The same through the system's browser, nothing injected. The server
+// announces itself, and macOS reports a server of this machine on lo0 and on
+// each network interface; dns-sd -lo announces it once more, on the
+// local-only interface of mDNSResponder, which stands for a second network.
+// That registration ended, the server is withdrawn from that interface alone,
+// as when a VM stops or the Wi-Fi goes off and the cable stays. No interface
+// is cut. Hidden: it needs dns-sd and announces on the local network for a
+// few seconds; run by name.
+TEST_CASE(
+    "mDNS: a server withdrawn from one of its interfaces is kept, by the system's browser",
+    "[.][mdns-one-interface-live]")
+{
+  const std::string name = "repro_one_if_live_" + std::to_string(getpid());
+  // What the system's browser reports for that name
+  struct count final : servus::Listener
+  {
+    std::string name;
+    std::atomic_int added{}, removed{};
+    void instanceAdded(const std::string& i) override
+    {
+      if(i == name)
+        added++;
+    }
+    void instanceRemoved(const std::string& i) override
+    {
+      if(i == name)
+        removed++;
+    }
+  } seen;
+  seen.name = name;
+  servus::Servus browser{"_oscjson._tcp"};
+  browser.addListener(&seen);
+  browser.beginBrowsing(servus::Interface::IF_ALL);
+
+  auto ctx = ossia::net::create_network_context();
+  ossia::net::generic_device dev{std::make_unique<ossia::net::multiplex_protocol>(), name};
+  add_float(dev.get_root_node(), "/foo/bar", 0.f);
+  auto& multiplex = static_cast<ossia::net::multiplex_protocol&>(dev.get_protocol());
+  const auto ws = free_port(true);
+  // On every interface: announced by itself
+  auto server = std::make_unique<ossia::oscquery_asio::oscquery_server_protocol>(
+      ctx, free_port(false), ws, false);
+  auto* exposed = server.get();
+  multiplex.expose_to(std::move(server));
+  std::thread net([&] { ctx->run(); });
+
+  // dns-sd -lo -R, ended when the case ends whatever happens
+  struct child
+  {
+    pid_t pid{-1};
+    ~child() { stop(); }
+    void stop()
+    {
+      if(pid > 0)
+      {
+        ::kill(pid, SIGTERM);
+        ::waitpid(pid, nullptr, 0);
+        pid = -1;
+      }
+    }
+  } lo;
+
+  int own = 0;
+  bool mirrored = false, second = false, withdrawn = false, kept = false, gone = false;
+  std::vector<std::string> removed;
+  {
+    ossia::max_binding::oscquery_directory dir;
+    auto was_removed
+        = [&] { return std::find(removed.begin(), removed.end(), name) != removed.end(); };
+    auto poll_until = [&](int ms, const std::function<bool()>& done) {
+      for(int t = 0; t <= ms; t += 100)
+      {
+        browser.browse(0);
+        dir.request(name);
+        auto ch = dir.poll();
+        removed.insert(removed.end(), ch.removed.begin(), ch.removed.end());
+        if(done())
+          return true;
+        std::this_thread::sleep_for(100ms);
+      }
+      return false;
+    };
+
+    // Announced by itself and mirrored; every interface reported
+    mirrored = poll_until(10000, [&] { return dir.find(name) != nullptr && seen.added > 0; });
+    if(mirrored)
+    {
+      poll_until(1500, [] { return false; });
+      own = seen.added;
+      const std::string port = std::to_string(ws);
+      const char* argv[]
+          = {"dns-sd", "-lo", "-R", name.c_str(), "_oscjson._tcp", "local", port.c_str(), nullptr};
+      posix_spawn_file_actions_t out;
+      posix_spawn_file_actions_init(&out);
+      posix_spawn_file_actions_addopen(&out, 1, "/dev/null", O_WRONLY, 0);
+      posix_spawn_file_actions_addopen(&out, 2, "/dev/null", O_WRONLY, 0);
+      if(::posix_spawnp(&lo.pid, "dns-sd", &out, nullptr, const_cast<char* const*>(argv), environ)
+         != 0)
+        lo.pid = -1;
+      posix_spawn_file_actions_destroy(&out);
+      second = lo.pid > 0 && poll_until(5000, [&] { return seen.added > own; });
+    }
+    if(second)
+    {
+      // Withdrawn from the local-only interface alone
+      lo.stop();
+      withdrawn = poll_until(5000, [&] { return seen.removed > 0; });
+      poll_until(1000, [] { return false; });
+      kept = withdrawn && dir.find(name) != nullptr && !was_removed();
+
+      // The server withdraws its own announcement from the others
+      exposed->stop();
+      gone = poll_until(5000, [&] { return was_removed() && dir.find(name) == nullptr; });
+    }
+    std::printf(
+        "mdns-one-interface-live: mirrored %d; reported by the system on %d interfaces, "
+        "then on one more by dns-sd -lo: %d; withdrawn from that one: %d, kept %d; the "
+        "server stopped: gone %d\n",
+        int(mirrored), own, int(second), int(withdrawn), int(kept), int(gone));
+  }
+  lo.stop();
+  browser.removeListener(&seen);
+  browser.endBrowsing();
+  multiplex.stop_expose_to(*exposed);
+  ossia::net::stop_network_context(*ctx);
+  net.join();
+
+  REQUIRE(mirrored);
+  REQUIRE(second);
+  REQUIRE(withdrawn);
+  CHECK(kept);
+  CHECK(gone);
+}
+#endif
 
 // Builds a Minuit device and looks for its announcement for 3 s. Returns the
 // instance name seen on the network, empty when none was.
