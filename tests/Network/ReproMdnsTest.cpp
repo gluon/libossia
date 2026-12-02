@@ -251,6 +251,10 @@ TEST_CASE("mDNS: a server withdrawn from one of its interfaces is kept", "[mdns-
   std::vector<std::string> removed;
   {
     ossia::max_binding::oscquery_directory dir;
+    // What a browse of the system would say: announced while on one
+    // interface at least
+    auto announced = std::make_shared<std::atomic_bool>(true);
+    dir.set_presence_check([announced](const std::string&) { return announced->load(); });
     auto was_removed
         = [&] { return std::find(removed.begin(), removed.end(), name) != removed.end(); };
     // Polled every 100 ms as the browse clock of ossia-max polls it, the
@@ -279,6 +283,7 @@ TEST_CASE("mDNS: a server withdrawn from one of its interfaces is kept", "[mdns-
     const bool kept = dir.find(name) != nullptr && !was_removed();
 
     // Withdrawn from the other
+    *announced = false;
     dir.inject(false, name);
     const bool gone
         = poll_until(2000, [&] { return was_removed() && dir.find(name) == nullptr; });
@@ -295,6 +300,86 @@ TEST_CASE("mDNS: a server withdrawn from one of its interfaces is kept", "[mdns-
   net.join();
 }
 
+// Servus reports an announcement once per answer of its resolution, and
+// macOS gives two for the local-only interface: a server announced on lo0,
+// on en0 and on the local-only interface is reported four times, and
+// withdrawn three times. Counted only, it stayed listed once withdrawn
+// everywhere (seen through the system's browser, [mdns-one-interface-live],
+// 2026-12-02): the withdrawals that leave it counted are checked, and it goes
+// once no longer announced.
+TEST_CASE(
+    "mDNS: a server whose announcement was counted twice goes once withdrawn everywhere",
+    "[mdns-counted-twice]")
+{
+  const std::string name = "repro_twice_" + std::to_string(getpid());
+  auto ctx = ossia::net::create_network_context();
+  ossia::net::generic_device dev{std::make_unique<ossia::net::multiplex_protocol>(), name};
+  add_float(dev.get_root_node(), "/foo/bar", 0.f);
+  auto& multiplex = static_cast<ossia::net::multiplex_protocol&>(dev.get_protocol());
+  const auto ws = free_port(true);
+  // On 127.0.0.1: not announced, the test gives the announcements
+  auto server = std::make_unique<ossia::oscquery_asio::oscquery_server_protocol>(
+      ctx, free_port(false), ws, false, "127.0.0.1");
+  auto* exposed = server.get();
+  multiplex.expose_to(std::move(server));
+  std::thread net([&] { ctx->run(); });
+
+  std::vector<std::string> removed;
+  {
+    ossia::max_binding::oscquery_directory dir;
+    auto announced = std::make_shared<std::atomic_bool>(true);
+    auto asked = std::make_shared<std::atomic_int>(0);
+    dir.set_presence_check([announced, asked](const std::string&) {
+      ++*asked;
+      return announced->load();
+    });
+    auto was_removed
+        = [&] { return std::find(removed.begin(), removed.end(), name) != removed.end(); };
+    auto poll_until = [&](int ms, const std::function<bool()>& done) {
+      for(int t = 0; t <= ms; t += 100)
+      {
+        dir.request(name);
+        auto ch = dir.poll();
+        removed.insert(removed.end(), ch.removed.begin(), ch.removed.end());
+        if(done())
+          return true;
+        std::this_thread::sleep_for(100ms);
+      }
+      return false;
+    };
+
+    // lo0, en0, and the local-only interface reported twice
+    for(int i = 0; i < 4; i++)
+      dir.inject(true, name, "127.0.0.1", std::to_string(ws));
+    REQUIRE(poll_until(10000, [&] { return dir.find(name) != nullptr; }));
+
+    // Withdrawn from the local-only interface: still announced on the others
+    dir.inject(false, name);
+    poll_until(1000, [] { return false; });
+    const bool kept = dir.find(name) != nullptr && !was_removed();
+
+    // Withdrawn from lo0 and en0: counted once more, no longer announced
+    *announced = false;
+    dir.inject(false, name);
+    dir.inject(false, name);
+    const bool gone
+        = poll_until(3000, [&] { return was_removed() && dir.find(name) == nullptr; });
+    const auto names = dir.names();
+    const bool listed = std::find(names.begin(), names.end(), name) != names.end();
+    std::printf(
+        "mdns-counted-twice: withdrawn from the local-only interface: kept %d; from all: "
+        "gone %d, still listed %d; checks asked %d\n",
+        int(kept), int(gone), int(listed), asked->load());
+    CHECK(kept);
+    CHECK(gone);
+    CHECK(!listed);
+  }
+
+  multiplex.stop_expose_to(*exposed);
+  ossia::net::stop_network_context(*ctx);
+  net.join();
+}
+
 #if defined(__APPLE__)
 // The same through the system's browser, nothing injected. The server
 // announces itself, and macOS reports a server of this machine on lo0 and on
@@ -302,8 +387,9 @@ TEST_CASE("mDNS: a server withdrawn from one of its interfaces is kept", "[mdns-
 // local-only interface of mDNSResponder, which stands for a second network.
 // That registration ended, the server is withdrawn from that interface alone,
 // as when a VM stops or the Wi-Fi goes off and the cable stays. No interface
-// is cut. Hidden: it needs dns-sd and announces on the local network for a
-// few seconds; run by name.
+// is cut. Servus reports the local-only announcement twice, as
+// [mdns-counted-twice] gives it. Hidden: it needs dns-sd and announces on the
+// local network for a few seconds; run by name.
 TEST_CASE(
     "mDNS: a server withdrawn from one of its interfaces is kept, by the system's browser",
     "[.][mdns-one-interface-live]")
@@ -456,6 +542,7 @@ TEST_CASE(
   REQUIRE(withdrawn);
   CHECK(kept);
   CHECK(gone);
+  CHECK(!listed);
 }
 #endif
 
