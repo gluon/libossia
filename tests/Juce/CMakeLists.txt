@@ -13,7 +13,7 @@ string(REPLACE "-DLF_FACESIZE=32" "" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
 
 juce_add_console_app(ossia_JuceTest VERSION 0.1.0 PRODUCT_NAME "ossia_JuceTest")
 target_sources(ossia_JuceTest PRIVATE
-  JuceTest.cpp JuceQueueTest.cpp JuceNodesTest.cpp JuceGraphTest.cpp JuceHostingTest.cpp JuceSynthTest.cpp)
+  JuceTest.cpp JuceQueueTest.cpp JuceNodesTest.cpp JuceGraphTest.cpp JuceHookTest.cpp JuceHostingTest.cpp JuceSynthTest.cpp)
 # The tests run the message loop themselves; they host the example's VST3
 target_compile_definitions(ossia_JuceTest PRIVATE
   JUCE_MODAL_LOOPS_PERMITTED=1

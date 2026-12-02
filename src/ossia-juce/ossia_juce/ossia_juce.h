@@ -38,6 +38,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -94,6 +95,9 @@ struct options
   bool start_when_used = true;
   //! Whether the plugin's own server publishes it. Ignored by graph_server.
   publish publish_mode = publish::automatic;
+  //! graph_server only: how many writes of clients may wait for the hooks of
+  //! the host. A write beyond is dropped and counted (dropped_writes()).
+  int write_queue = 4096;
 };
 
 //! The value of a node the plugin declares: what its callback receives, what
@@ -111,6 +115,11 @@ struct node_info
   std::vector<std::string> values;
   std::string description;
 };
+
+//! What a host with a hub answers to a write of a client (graph_server): no
+//! value accepts it, a string refuses it and says why. The full address
+//! ("/bol/gain") and the value as written, an impulse as std::monostate.
+using write_hook = std::function<std::optional<std::string>(std::string_view address, const value& v)>;
 
 namespace detail
 {
@@ -157,7 +166,8 @@ class value_node final
 {
 public:
   //! Any thread but the audio thread: the value clients see, sent by the send
-  //! thread under the same cap as the parameters
+  //! thread under the same cap as the parameters. Not sent while a host with a
+  //! hook publishes the plugin (graph_server): the host alone writes its tree.
   void set(value v);
   //! The value: the last one set() gave or a client wrote
   value get() const;
@@ -346,6 +356,22 @@ void unmount(::juce::AudioProcessor& processor);
  * network thread of the server, which also answers clients: a client never
  * reads a node while it is removed. A processor destroyed without remove()
  * leaves the tree by itself. On the message thread.
+ *
+ * A hook is optional. Without one, a processor is published as by its own
+ * server: a value a client writes is applied to the plugin on the message
+ * thread as a gesture, the last of a burst; a trigger goes to its queue.
+ *
+ * With a hook, for a host whose hub judges every message (prism-host):
+ *  - each write of a client to the processor goes to the hook instead of the
+ *    plugin, on the message thread, one call per write, never merged, in the
+ *    order they arrived, all processors of the server together; triggers too;
+ *  - accepted, it goes to the other clients, never back to its writer (R1);
+ *    refused, no other client sees it, and the node takes back the value it
+ *    had, sent to the clients that listen to it: its writer gets it back. The
+ *    reason is logged;
+ *  - the module no longer reads the parameters nor sends what value_node::set
+ *    gives: the host writes the tree, by set();
+ *  - the plugin's own server does not run while it is mounted.
  */
 class graph_server
 {
@@ -363,9 +389,26 @@ public:
   //! Mounts processor under /<name> (a name taken gets _2, _3...). The path,
   //! or empty when the processor carries no parameter_server (a plugin loaded
   //! from a VST3 or AU file, a processor without the module) or is mounted by
-  //! another host.
-  std::string add(::juce::AudioProcessor& processor, std::string name);
+  //! another host. With a hook, what clients write to it goes to the hook (see
+  //! above). A processor mounted already keeps its path and its hook.
+  std::string add(::juce::AudioProcessor& processor, std::string name, write_hook hook = {});
   void remove(::juce::AudioProcessor& processor);
+
+  //! A node of the host itself, at path ("/host/audio"): what clients write
+  //! goes to hook, if any. Under the name of a processor ("/bol/stats/x"), it
+  //! leaves with it. Throws for a monostate or a path that has a node already.
+  void add_value(
+      std::string path, value initial, access a = access::read_write, write_hook hook = {},
+      node_info info = {});
+
+  //! What the host pushes, to every client that listens: a node of the host,
+  //! or of a processor mounted with a hook. false for any other address. Any
+  //! thread but the audio thread, the hook included; not capped. Called by a
+  //! hook on the node it judges, its value stands, whatever the verdict.
+  bool set(std::string_view address, value v);
+
+  //! Writes dropped because write_queue writes were waiting for the hooks
+  std::uint64_t dropped_writes() const noexcept;
 
   std::string name() const;
   uint16_t osc_port() const noexcept;

@@ -39,6 +39,9 @@ public:
 
   ossia::juce::parameter_server& server() noexcept { return oscquery; }
   std::uint64_t strikes_dropped() const noexcept { return m_strike.dropped(); }
+  //! A strike the host plays itself (the hub of graph_host): false when the
+  //! queue is full
+  bool strike(const float* xyv, int n) noexcept { return m_strike.push(xyv, n); }
 
 private:
   juce::AudioProcessorValueTreeState m_state;

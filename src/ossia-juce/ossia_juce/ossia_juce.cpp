@@ -10,6 +10,8 @@
 // The ossia headers come first: on Windows, Boost.Asio needs winsock2.h before
 // windows.h.
 #include <ossia/detail/rate_cap.hpp>
+#include <ossia/network/base/bundle.hpp>
+#include <ossia/network/base/message_origin_identifier.hpp>
 #include <ossia/network/base/node_attributes.hpp>
 #include <ossia/network/base/node_functions.hpp>
 #include <ossia/network/context.hpp>
@@ -39,7 +41,9 @@
 #include <optional>
 #include <set>
 #include <stdexcept>
+#include <string_view>
 #include <thread>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -351,6 +355,44 @@ int floats_of(const ossia::value& v, float* out) noexcept
   }
 }
 
+// RANGE, VALS and DESCRIPTION of a node declared with a node_info
+void describe(
+    ossia::net::node_base& node, ossia::net::parameter_base& param, ossia::val_type type,
+    const node_info& info)
+{
+  if(info.min && info.max)
+  {
+    if(type == ossia::val_type::FLOAT)
+    {
+      param.set_domain(ossia::make_domain(*info.min, *info.max));
+      param.set_bounding(ossia::bounding_mode::CLIP);
+    }
+    else if(type == ossia::val_type::INT)
+    {
+      param.set_domain(ossia::make_domain(int(*info.min), int(*info.max)));
+      param.set_bounding(ossia::bounding_mode::CLIP);
+    }
+  }
+  if(type == ossia::val_type::STRING && !info.values.empty())
+    param.set_domain(ossia::make_domain(info.values));
+  if(!info.description.empty())
+    ossia::net::set_description(node, info.description.c_str());
+}
+
+ossia::access_mode access_mode_of(access a) noexcept
+{
+  switch(a)
+  {
+    case access::read:
+      return ossia::access_mode::GET;
+    case access::write:
+      return ossia::access_mode::SET;
+    case access::read_write:
+      break;
+  }
+  return ossia::access_mode::BI;
+}
+
 const char* publisher_name(publisher p) noexcept
 {
   switch(p)
@@ -564,6 +606,14 @@ private:
   }
 };
 
+// A node of a processor mounted with a hook, as its host sees it
+struct hooked_node
+{
+  ossia::net::parameter_base* param{};
+  bool trigger{};  // its writes are triggers
+  bool writable{}; // clients may write it: their writes go to the hook
+};
+
 // Where a host's tree may change, and what the host does once a plugin left
 // it
 struct mount_host
@@ -571,6 +621,11 @@ struct mount_host
   virtual ~mount_host() = default;
   // Runs f where the tree may change, and returns once it ran
   virtual void change_tree(const std::function<void()>& f) = 0;
+  // A plugin mounted with a hook: its nodes, once built, on the thread the
+  // tree changes on, before any client can write them
+  virtual void hooked(const ::juce::AudioProcessor&, const std::vector<hooked_node>&) { }
+  // The plugin's nodes are about to leave the tree
+  virtual void leaving(const ::juce::AudioProcessor&) { }
   // The plugin's nodes are gone from under the node it was mounted on
   virtual void unmounted(const ::juce::AudioProcessor&) { }
 };
@@ -633,8 +688,9 @@ struct parameter_server::impl final
   {
     int id{};
     ossia::net::node_base* root{};
-    std::vector<ossia::net::parameter_base*> nodes; // by entry
-    std::vector<std::string> created;               // the children of root it made
+    std::vector<ossia::net::parameter_base*> nodes;    // by entry
+    std::vector<ossia::net::parameter_base*> triggers; // by published trigger
+    std::vector<std::string> created;                  // the children of root it made
   };
 
   struct incoming
@@ -670,6 +726,9 @@ struct parameter_server::impl final
   mount_host* m_host{};
   int m_mount_tree{};
   std::atomic<bool> m_mounted{};
+  // Mounted with a hook: the host alone writes the tree and judges what
+  // clients write; the send thread reads only the nodes of the module
+  std::atomic<bool> m_hooked{};
   bool m_destroying{};
 
   // The send thread, the message thread, and the thread a tree changes on
@@ -716,6 +775,9 @@ struct parameter_server::impl final
   // Whether the plugin's own server may run now
   bool may_run_own() const noexcept
   {
+    // A host with a hook judges every write: no server may bypass it
+    if(m_hooked)
+      return false;
     switch(m_options.publish_mode)
     {
       case publish::no:
@@ -944,7 +1006,7 @@ struct parameter_server::impl final
   }
 
   ossia::net::parameter_base*
-  make_parameter(ossia::net::node_base& root, const entry& e, int tree_id, int index)
+  make_parameter(ossia::net::node_base& root, const entry& e, int tree_id, int index, bool hooked)
   {
     auto& node = ossia::net::create_node(root, e.address);
     ossia::net::parameter_base* param{};
@@ -985,24 +1047,7 @@ struct parameter_server::impl final
         break;
       case kind::declared: {
         param = node.create_parameter(e.type);
-        const auto& info = access_to::info(*e.declared);
-        if(info.min && info.max)
-        {
-          if(e.type == ossia::val_type::FLOAT)
-          {
-            param->set_domain(ossia::make_domain(*info.min, *info.max));
-            param->set_bounding(ossia::bounding_mode::CLIP);
-          }
-          else if(e.type == ossia::val_type::INT)
-          {
-            param->set_domain(ossia::make_domain(int(*info.min), int(*info.max)));
-            param->set_bounding(ossia::bounding_mode::CLIP);
-          }
-        }
-        if(e.type == ossia::val_type::STRING && !info.values.empty())
-          param->set_domain(ossia::make_domain(info.values));
-        if(!info.description.empty())
-          ossia::net::set_description(node, info.description.c_str());
+        describe(node, *param, e.type, access_to::info(*e.declared));
         break;
       }
       case kind::meta_instance:
@@ -1046,14 +1091,15 @@ struct parameter_server::impl final
     }
     param->set_value_quiet(to_published(e, e.offered));
 
-    // A value a client wrote, applied by the server on the network thread
-    if(!is_meta(e.k))
+    // A value a client wrote, applied by the server on the network thread. In
+    // a tree with a hook, it goes to the hook of the host instead
+    if(!is_meta(e.k) && !hooked)
       param->add_callback([this, tree_id, index](const ossia::value& v) { on_client_value(tree_id, index, v); });
     return param;
   }
 
-  static void
-  make_trigger(ossia::net::node_base& root, detail::trigger_base& t, const std::string& address)
+  static ossia::net::parameter_base* make_trigger(
+      ossia::net::node_base& root, detail::trigger_base& t, const std::string& address, bool hooked)
   {
     auto& node = ossia::net::create_node(root, address);
     ossia::val_type type{};
@@ -1078,16 +1124,21 @@ struct parameter_server::impl final
     auto* param = node.create_parameter(type);
     param->set_access(ossia::access_mode::SET);
     // Each message written is a trigger, pushed by the network thread that
-    // received it: nothing waits, nothing is merged
-    param->add_callback([&t](const ossia::value& v) {
-      float f[4]{};
-      const int n = floats_of(v, f);
-      t.push(f, n);
-    });
+    // received it: nothing waits, nothing is merged. In a tree with a hook,
+    // it goes to the hook of the host instead
+    if(!hooked)
+    {
+      param->add_callback([&t](const ossia::value& v) {
+        float f[4]{};
+        const int n = floats_of(v, f);
+        t.push(f, n);
+      });
+    }
+    return param;
   }
 
   // A tree of the processor under root. On the thread the tree changes on.
-  int create_tree(ossia::net::node_base& root)
+  int create_tree(ossia::net::node_base& root, bool hooked = false)
   {
     std::lock_guard lock{m_mutex};
     tree t;
@@ -1101,12 +1152,13 @@ struct parameter_server::impl final
       {
         auto& e = m_entries[std::size_t(i)];
         tops.insert(top_of(e.address));
-        t.nodes.push_back(make_parameter(root, e, t.id, i));
+        t.nodes.push_back(make_parameter(root, e, t.id, i, hooked));
       }
       for(std::size_t i = 0; i < m_published_triggers.size(); i++)
       {
         tops.insert(top_of(m_trigger_addresses[i]));
-        make_trigger(root, *m_published_triggers[i], m_trigger_addresses[i]);
+        t.triggers.push_back(
+            make_trigger(root, *m_published_triggers[i], m_trigger_addresses[i], hooked));
       }
     }
     catch(...)
@@ -1142,6 +1194,23 @@ struct parameter_server::impl final
       if(t.id == id)
         return &t;
     return nullptr;
+  }
+
+  // The nodes of a tree a host with a hook judges and writes: all but those
+  // of the module
+  std::vector<hooked_node> hooked_nodes(int id)
+  {
+    std::lock_guard lock{m_mutex};
+    std::vector<hooked_node> r;
+    auto* t = find_tree(id);
+    if(!t)
+      return r;
+    for(std::size_t i = 0; i < m_entries.size(); i++)
+      if(!is_meta(m_entries[i].k))
+        r.push_back({t->nodes[i], false, m_entries[i].writable});
+    for(auto* p : t->triggers)
+      r.push_back({p, true, true});
+    return r;
   }
 
   // Under m_mutex
@@ -1286,27 +1355,43 @@ struct parameter_server::impl final
       refresh_now();
   }
 
-  bool mount(ossia::net::node_base& under, mount_host& host)
+  bool mount(ossia::net::node_base& under, mount_host& host, bool hooked = false)
   {
     JUCE_ASSERT_MESSAGE_THREAD
     if(m_host)
       return false;
+    // Before the tree exists: the send thread never reads into it what the
+    // host alone writes
+    m_hooked = hooked;
     prepare_publish();
     int id{};
     try
     {
-      host.change_tree([&] { id = create_tree(under); });
+      host.change_tree([&] {
+        id = create_tree(under, hooked);
+        if(hooked)
+          host.hooked(m_processor, hooked_nodes(id));
+      });
     }
     catch(...)
     {
+      m_hooked = false;
       release_if_unpublished();
       throw;
     }
     m_host = &host;
     m_mount_tree = id;
     m_mounted = true;
-    // Auto: the host publishes the plugin, its own server does not
-    if(m_options.publish_mode == publish::automatic)
+    if(hooked)
+    {
+      // A value read before the mount and held by the cap is not sent
+      std::lock_guard lock{m_mutex};
+      for(int i = 0; i < int(m_entries.size()); i++)
+        if(!is_meta(m_entries[std::size_t(i)].k))
+          m_cap.reset(i);
+    }
+    // Auto, or a hook: the host publishes the plugin, its own server does not
+    if(m_options.publish_mode == publish::automatic || hooked)
     {
       stopTimer();
       stop();
@@ -1319,6 +1404,7 @@ struct parameter_server::impl final
   {
     if(!m_host)
       return;
+    m_host->leaving(m_processor);
     std::optional<tree> t;
     {
       std::lock_guard lock{m_mutex};
@@ -1328,6 +1414,7 @@ struct parameter_server::impl final
     m_host = nullptr;
     m_mount_tree = 0;
     m_mounted = false;
+    m_hooked = false;
     if(t)
     {
       host->change_tree([&] {
@@ -1351,9 +1438,13 @@ struct parameter_server::impl final
   {
     std::lock_guard lock{m_mutex};
     auto send = [this](int i, const ossia::value& v) { send_all(i, v); };
+    // A host with a hook writes the tree: only the nodes of the module are read
+    const bool hooked = m_hooked;
     for(int i = 0; i < int(m_entries.size()); i++)
     {
       auto& e = m_entries[std::size_t(i)];
+      if(hooked && !is_meta(e.k))
+        continue;
       auto v = read(e);
       if(v != e.offered)
       {
@@ -1627,9 +1718,160 @@ void unmount(::juce::AudioProcessor& processor)
     s->unmount();
 }
 
-struct graph_server::impl final : mount_host
+namespace
 {
+// What graph_server does with a value a client wrote, before the server sends
+// it to its other clients
+struct echo_interceptor
+{
+  virtual ~echo_interceptor() = default;
+  // The network thread, once the device applied the value: true when the
+  // module takes it, and the other clients do not get it now
+  virtual bool intercept(
+      const ossia::net::message_origin_identifier& id, const ossia::net::parameter_base& p,
+      const ossia::value& v)
+      = 0;
+};
+
+// The protocol of the device of graph_server: the multiplex of libossia, which
+// is final, wrapped. Everything goes through to it but the echo of a value a
+// client wrote, which the interceptor may take: the one place where libossia
+// says which client wrote it. Without a hook, it takes nothing.
+class echo_gate final : public ossia::net::protocol_base
+{
+public:
+  echo_gate(std::unique_ptr<ossia::net::multiplex_protocol> inner, echo_interceptor& owner)
+      : m_inner{std::move(inner)}
+      , m_owner{owner}
+  {
+  }
+
+  bool echo_incoming_message(
+      const ossia::net::message_origin_identifier& id, const ossia::net::parameter_base& p,
+      const ossia::value& v) override
+  {
+    if(m_owner.intercept(id, p, v))
+      return true;
+    return m_inner->echo_incoming_message(id, p, v);
+  }
+
+  bool pull(ossia::net::parameter_base& p) override { return m_inner->pull(p); }
+  std::future<void> pull_async(ossia::net::parameter_base& p) override
+  {
+    return m_inner->pull_async(p);
+  }
+  void request(ossia::net::parameter_base& p) override { m_inner->request(p); }
+  bool push(const ossia::net::parameter_base& p, const ossia::value& v) override
+  {
+    return m_inner->push(p, v);
+  }
+  // Through the base: the overloads multiplex_protocol does not override are
+  // hidden by those it does
+  bool push(const ossia::net::parameter_base& p, ossia::value&& v) override
+  {
+    return base().push(p, std::move(v));
+  }
+  bool push_bundle(const std::vector<const ossia::net::parameter_base*>& b) override
+  {
+    return m_inner->push_bundle(b);
+  }
+  bool push_bundle(std::span<ossia::bundle_element> b) override { return base().push_bundle(b); }
+  bool push_bundle_bounded(std::span<ossia::bundle_element> b) override
+  {
+    return m_inner->push_bundle_bounded(b);
+  }
+  bool push_raw(const ossia::net::full_parameter_data& d) override { return m_inner->push_raw(d); }
+  bool push_raw_bundle(const std::vector<ossia::net::full_parameter_data>& d) override
+  {
+    return m_inner->push_raw_bundle(d);
+  }
+  bool observe(ossia::net::parameter_base& p, bool b) override { return m_inner->observe(p, b); }
+  bool observe_quietly(ossia::net::parameter_base& p, bool b) override
+  {
+    return m_inner->observe_quietly(p, b);
+  }
+  bool publish(const ossia::net::parameter_base& p) override { return m_inner->publish(p); }
+  bool unpublish(const ossia::net::parameter_base& p) override { return m_inner->unpublish(p); }
+  std::future<void> update_async(ossia::net::node_base& n) override
+  {
+    return m_inner->update_async(n);
+  }
+  bool update(ossia::net::node_base& n) override { return m_inner->update(n); }
+  void set_device(ossia::net::device_base& d) override { m_inner->set_device(d); }
+  void set_logger(const ossia::net::network_logger& l) override { m_inner->set_logger(l); }
+  const ossia::net::network_logger& get_logger() const noexcept override
+  {
+    return m_inner->get_logger();
+  }
+  bool connected() const noexcept override { return m_inner->connected(); }
+  void connect() override { m_inner->connect(); }
+  void start_execution() override { m_inner->start_execution(); }
+  void stop_execution() override { m_inner->stop_execution(); }
+  void stop() override { m_inner->stop(); }
+  void pre_tick(std::size_t n) override { m_inner->pre_tick(n); }
+  void set_feedback(bool f) override { m_inner->set_feedback(f); }
+
+private:
+  ossia::net::protocol_base& base() noexcept { return *m_inner; }
+
+  std::unique_ptr<ossia::net::multiplex_protocol> m_inner;
+  echo_interceptor& m_owner;
+};
+}
+
+struct graph_server::impl final
+    : mount_host
+    , echo_interceptor
+    , ::juce::AsyncUpdater
+{
+  // A processor it mounted: the name of its node, its hook if any
+  struct mounted
+  {
+    std::string name;
+    std::shared_ptr<const write_hook> hook;
+  };
+
+  // A node whose writes go to a hook
+  struct target
+  {
+    ossia::net::parameter_base* param{};
+    // Tells this node from one built later at the same place in memory
+    std::uint64_t serial{};
+    const ::juce::AudioProcessor* processor{}; // none: a node of the host
+    std::shared_ptr<const write_hook> hook;
+    bool trigger{};
+    std::string address;
+    ossia::val_type type{};
+    // The value of the node for every client: the last one the module sent
+    // to all, or a client wrote and the hook accepted
+    ossia::value mirror;
+    // How many times the module sent the node to all
+    std::uint64_t sent{};
+  };
+
+  // A node the host writes by set()
+  struct settable
+  {
+    ossia::net::parameter_base* param{};
+    const ::juce::AudioProcessor* processor{}; // none: a node of the host
+  };
+
+  // A write that waits for its hook
+  struct pending
+  {
+    const ossia::net::parameter_base* param{};
+    std::uint64_t serial{};
+    ossia::value v;
+    // Who wrote it: a client of a server, while that server runs
+    ossia::net::protocol_base* protocol{};
+    uintptr_t origin{};
+    std::uint64_t generation{};
+    // target::sent when it arrived
+    std::uint64_t sent{};
+  };
+
   options m_options;
+  std::size_t m_capacity{};
   std::unique_ptr<ossia::net::generic_device> m_device;
   ossia::net::multiplex_protocol* m_mp{};
   std::shared_ptr<shared_threads> m_threads;
@@ -1638,26 +1880,42 @@ struct graph_server::impl final : mount_host
   std::atomic<uint16_t> m_osc_port{};
   std::atomic<uint16_t> m_ws_port{};
   std::atomic<bool> m_running{};
-  // What it mounted: the name of the node of each processor
-  std::map<const ::juce::AudioProcessor*, std::string> m_mounted;
+  // What it mounted. The message thread; the network thread too, while the
+  // message thread waits for it in change_tree
+  std::map<const ::juce::AudioProcessor*, mounted> m_mounted;
+
+  // The hooks: the network thread queues the writes, the message thread
+  // drains them, set() writes from any thread
+  std::mutex m_hook_mutex;
+  std::unordered_map<const ossia::net::parameter_base*, target> m_targets;
+  std::map<std::string, settable, std::less<>> m_settable;
+  std::vector<pending> m_pending;
+  std::set<const ossia::net::parameter_base*> m_restore; // writes dropped: their nodes go back
+  std::map<std::string, std::chrono::steady_clock::time_point> m_logged;
+  std::uint64_t m_serial{};
+  std::uint64_t m_generation{1}; // of the server: one more at each stop
+  std::atomic<std::uint64_t> m_dropped{};
 
   explicit impl(options o)
       : m_options{std::move(o)}
+      , m_capacity{std::size_t(std::max(1, m_options.write_queue))}
   {
     auto multiplex = std::make_unique<ossia::net::multiplex_protocol>();
     m_mp = multiplex.get();
-    m_device = std::make_unique<ossia::net::generic_device>(std::move(multiplex), base_name());
+    m_device = std::make_unique<ossia::net::generic_device>(
+        std::make_unique<echo_gate>(std::move(multiplex), *this), base_name());
     m_device->set_echo(true);
   }
 
   ~impl() override
   {
     std::vector<const ::juce::AudioProcessor*> mounted;
-    for(auto& [p, name] : m_mounted)
+    for(auto& [p, m] : m_mounted)
       mounted.push_back(p);
     for(auto* p : mounted)
       remove(*p);
     stop();
+    cancelPendingUpdate();
     m_device.reset();
   }
 
@@ -1676,29 +1934,100 @@ struct graph_server::impl final : mount_host
       f();
   }
 
+  // A processor mounted with a hook: its nodes go to the hook and to set()
+  void hooked(const ::juce::AudioProcessor& p, const std::vector<hooked_node>& nodes) override
+  {
+    auto it = m_mounted.find(&p);
+    if(it == m_mounted.end() || !it->second.hook)
+      return;
+    std::lock_guard lock{m_hook_mutex};
+    for(const auto& n : nodes)
+    {
+      const auto& address = n.param->get_node().osc_address();
+      if(!n.trigger)
+        m_settable[address] = {n.param, &p};
+      if(n.writable)
+      {
+        target t;
+        t.param = n.param;
+        t.serial = ++m_serial;
+        t.processor = &p;
+        t.hook = it->second.hook;
+        t.trigger = n.trigger;
+        t.address = address;
+        t.type = n.param->get_value_type();
+        t.mirror = n.param->value();
+        m_targets[n.param] = std::move(t);
+      }
+    }
+  }
+
+  // Under m_hook_mutex: the nodes of p, and those of the host under its name,
+  // leave the hooks and set(), with the writes that wait for them
+  void forget(const ::juce::AudioProcessor& p, const std::string& name)
+  {
+    const std::string prefix = "/" + name + "/";
+    auto under_name = [&](const std::string& a) { return a.rfind(prefix, 0) == 0; };
+    std::set<const ossia::net::parameter_base*> gone;
+    for(auto it = m_targets.begin(); it != m_targets.end();)
+    {
+      if(it->second.processor == &p || under_name(it->second.address))
+      {
+        gone.insert(it->first);
+        it = m_targets.erase(it);
+      }
+      else
+        ++it;
+    }
+    for(auto it = m_settable.begin(); it != m_settable.end();)
+    {
+      if(it->second.processor == &p || under_name(it->first))
+        it = m_settable.erase(it);
+      else
+        ++it;
+    }
+    std::erase_if(m_pending, [&](const pending& w) { return gone.count(w.param) != 0; });
+    for(auto* g : gone)
+      m_restore.erase(g);
+  }
+
+  // Before the nodes of p leave the tree: set() no longer finds them
+  void leaving(const ::juce::AudioProcessor& p) override
+  {
+    auto it = m_mounted.find(&p);
+    if(it == m_mounted.end())
+      return;
+    std::lock_guard lock{m_hook_mutex};
+    forget(p, it->second.name);
+  }
+
   void unmounted(const ::juce::AudioProcessor& p) override
   {
     auto it = m_mounted.find(&p);
     if(it == m_mounted.end())
       return;
-    const auto name = it->second;
+    const auto name = it->second.name;
+    {
+      std::lock_guard lock{m_hook_mutex};
+      forget(p, name);
+    }
     m_mounted.erase(it);
     change_tree([&] { m_device->get_root_node().remove_child(name); });
   }
 
   bool taken(const std::string& name) const
   {
-    for(auto& [p, n] : m_mounted)
-      if(n == name)
+    for(auto& [p, m] : m_mounted)
+      if(m.name == name)
         return true;
     return false;
   }
 
-  std::string add(::juce::AudioProcessor& p, std::string name)
+  std::string add(::juce::AudioProcessor& p, std::string name, write_hook hook)
   {
     JUCE_ASSERT_MESSAGE_THREAD
     if(auto it = m_mounted.find(&p); it != m_mounted.end())
-      return "/" + it->second;
+      return "/" + it->second.name;
     auto* s = find_registered(p);
     if(!s)
       return {};
@@ -1714,11 +2043,14 @@ struct graph_server::impl final : mount_host
     ossia::net::node_base* under{};
     change_tree([&] { under = &ossia::net::create_node(m_device->get_root_node(), n); });
     n = under->get_name();
-    m_mounted[&p] = n;
+    auto& m = m_mounted[&p];
+    m.name = n;
+    if(hook)
+      m.hook = std::make_shared<const write_hook>(std::move(hook));
     bool ok = false;
     try
     {
-      ok = s->mount(*under, *this);
+      ok = s->mount(*under, *this, m.hook != nullptr);
     }
     catch(...)
     {
@@ -1726,6 +2058,10 @@ struct graph_server::impl final : mount_host
     }
     if(!ok)
     {
+      {
+        std::lock_guard lock{m_hook_mutex};
+        forget(p, n);
+      }
       m_mounted.erase(&p);
       change_tree([&] { m_device->get_root_node().remove_child(n); });
       return {};
@@ -1739,9 +2075,201 @@ struct graph_server::impl final : mount_host
     if(!m_mounted.count(&p))
       return;
     if(auto* s = find_registered(p); s && s->m_host == this)
-      s->unmount(); // calls unmounted()
+      s->unmount(); // calls leaving() and unmounted()
     else
       unmounted(p);
+  }
+
+  void add_value(std::string path, value initial, access a, write_hook hook, node_info info)
+  {
+    JUCE_ASSERT_MESSAGE_THREAD
+    const auto type = type_of(initial);
+    const std::string relative = address_of(::juce::String{path});
+    if(relative.empty())
+      throw std::invalid_argument{"ossia-juce: add_value needs a path"};
+    std::shared_ptr<const write_hook> shared;
+    if(hook && a != access::read)
+      shared = std::make_shared<const write_hook>(std::move(hook));
+    const auto v = to_ossia(initial, type);
+    change_tree([&] {
+      auto& root = m_device->get_root_node();
+      if(auto* n = ossia::net::find_node(root, "/" + relative); n && n->get_parameter())
+        throw std::invalid_argument{"ossia-juce: a node is at " + path + " already"};
+      auto& node = ossia::net::find_or_create_node(root, relative);
+      auto* param = node.create_parameter(type);
+      describe(node, *param, type, info);
+      param->set_access(access_mode_of(a));
+      param->set_value_quiet(v);
+      const auto& address = node.osc_address();
+      std::lock_guard lock{m_hook_mutex};
+      m_settable[address] = {param, nullptr};
+      if(shared)
+      {
+        target t;
+        t.param = param;
+        t.serial = ++m_serial;
+        t.hook = shared;
+        t.address = address;
+        t.type = type;
+        t.mirror = v;
+        m_targets[param] = std::move(t);
+      }
+    });
+  }
+
+  // The network thread: a value a client wrote to a node with a hook waits
+  // for the hook; the other clients get it once the hook accepts it
+  bool intercept(
+      const ossia::net::message_origin_identifier& id, const ossia::net::parameter_base& p,
+      const ossia::value& v) override
+  {
+    {
+      std::lock_guard lock{m_hook_mutex};
+      auto it = m_targets.find(&p);
+      if(it == m_targets.end())
+        return false;
+      auto& t = it->second;
+      if(m_pending.size() >= m_capacity)
+      {
+        m_dropped.fetch_add(1, std::memory_order_relaxed);
+        if(!t.trigger)
+          m_restore.insert(&p);
+        log_once("/", "a write dropped: " + std::to_string(m_capacity) + " wait for the host");
+      }
+      else
+        m_pending.push_back({&p, t.serial, v, &id.protocol, id.identifier, m_generation, t.sent});
+    }
+    triggerAsyncUpdate();
+    return true;
+  }
+
+  // Under m_hook_mutex: at most a line a second for an address
+  void log_once(const std::string& address, const std::string& what)
+  {
+    const auto now = std::chrono::steady_clock::now();
+    auto [it, first] = m_logged.try_emplace(address, now);
+    if(!first && now - it->second < std::chrono::seconds{1})
+      return;
+    it->second = now;
+    ::juce::Logger::writeToLog(::juce::String{"ossia-juce: "} + address + ": " + what);
+  }
+
+  // Under m_hook_mutex: every client that listens gets the node again, at the
+  // value it had for them; its writer too
+  static void send_back(target& t)
+  {
+    t.param->set_value_quiet(t.mirror);
+    t.param->push_value();
+    t.sent++;
+  }
+
+  // The message thread: each write that waits goes to its hook, in order
+  void handleAsyncUpdate() override
+  {
+    std::vector<pending> writes;
+    std::set<const ossia::net::parameter_base*> restore;
+    {
+      std::lock_guard lock{m_hook_mutex};
+      writes.swap(m_pending);
+      restore.swap(m_restore);
+    }
+
+    for(auto& w : writes)
+    {
+      std::shared_ptr<const write_hook> hook;
+      std::string address;
+      ossia::val_type type{};
+      std::uint64_t before{}; // target::sent when the hook is called
+      {
+        std::lock_guard lock{m_hook_mutex};
+        auto it = m_targets.find(w.param);
+        if(it == m_targets.end() || it->second.serial != w.serial)
+          continue;
+        hook = it->second.hook;
+        address = it->second.address;
+        type = it->second.type;
+        before = it->second.sent;
+      }
+
+      // Outside the lock: the hook may call set(), add() or remove()
+      std::optional<std::string> refused;
+      try
+      {
+        refused = (*hook)(address, from_ossia(w.v, type));
+      }
+      catch(const std::exception& e)
+      {
+        refused = std::string{"the hook threw: "} + e.what();
+      }
+      catch(...)
+      {
+        refused = std::string{"the hook threw"};
+      }
+
+      std::lock_guard lock{m_hook_mutex};
+      auto it = m_targets.find(w.param);
+      if(it == m_targets.end() || it->second.serial != w.serial)
+        continue; // the hook removed it
+      auto& t = it->second;
+      if(refused)
+        log_once(address, "refused by the host: " + *refused);
+      // The hook wrote the node by set(): the value of the host stands, and
+      // every client that listens has it already
+      if(!t.trigger && t.sent != before)
+        continue;
+      if(refused)
+      {
+        // No other client saw it; the node takes back the value it had
+        if(!t.trigger)
+          send_back(t);
+        continue;
+      }
+      if(!t.trigger)
+      {
+        t.mirror = w.v;
+        t.param->set_value_quiet(w.v);
+        if(t.sent != w.sent)
+        {
+          // The module sent the node to all after this write arrived, its
+          // writer included: this value goes to all as well
+          t.param->push_value();
+          t.sent++;
+          continue;
+        }
+      }
+      // Accepted: to the other clients, as the server would have sent it (R1)
+      if(w.generation == m_generation && m_server)
+      {
+        const ossia::net::message_origin_identifier id{*w.protocol, w.origin};
+        m_mp->echo_incoming_message(id, *t.param, w.v);
+      }
+    }
+
+    // The writes dropped came after those that waited
+    std::lock_guard lock{m_hook_mutex};
+    for(auto* p : restore)
+      if(auto it = m_targets.find(p); it != m_targets.end())
+        send_back(it->second);
+  }
+
+  bool set(std::string_view address, const value& v)
+  {
+    std::lock_guard lock{m_hook_mutex};
+    auto it = m_settable.find(address);
+    if(it == m_settable.end())
+      return false;
+    auto* param = it->second.param;
+    auto ov = to_ossia(v, param->get_value_type());
+    if(!ov.valid())
+      return false;
+    param->set_value_quiet(ov);
+    param->push_value();
+    if(auto t = m_targets.find(param); t != m_targets.end())
+    {
+      t->second.mirror = ov;
+      t->second.sent++;
+    }
+    return true;
   }
 
   void start()
@@ -1781,6 +2309,20 @@ struct graph_server::impl final : mount_host
     m_mp->stop_expose_to(*m_server);
     m_server = nullptr;
     m_threads->run_on_network([] { });
+    {
+      // The writes that wait came from clients of that server: dropped, their
+      // nodes back to the values they had, with no one to send them to
+      std::lock_guard lock{m_hook_mutex};
+      m_generation++;
+      for(auto& w : m_pending)
+        if(auto it = m_targets.find(w.param); it != m_targets.end() && !it->second.trigger)
+          it->second.param->set_value_quiet(it->second.mirror);
+      for(auto* p : m_restore)
+        if(auto it = m_targets.find(p); it != m_targets.end())
+          it->second.param->set_value_quiet(it->second.mirror);
+      m_pending.clear();
+      m_restore.clear();
+    }
     m_running = false;
     names_in_use::give_back(m_name);
     m_name.clear();
@@ -1812,14 +2354,30 @@ bool graph_server::running() const noexcept
   return m_impl->m_running;
 }
 
-std::string graph_server::add(::juce::AudioProcessor& processor, std::string name)
+std::string graph_server::add(::juce::AudioProcessor& processor, std::string name, write_hook hook)
 {
-  return m_impl->add(processor, std::move(name));
+  return m_impl->add(processor, std::move(name), std::move(hook));
 }
 
 void graph_server::remove(::juce::AudioProcessor& processor)
 {
   m_impl->remove(processor);
+}
+
+void graph_server::add_value(
+    std::string path, value initial, access a, write_hook hook, node_info info)
+{
+  m_impl->add_value(std::move(path), std::move(initial), a, std::move(hook), std::move(info));
+}
+
+bool graph_server::set(std::string_view address, value v)
+{
+  return m_impl->set(address, v);
+}
+
+std::uint64_t graph_server::dropped_writes() const noexcept
+{
+  return m_impl->m_dropped.load(std::memory_order_relaxed);
 }
 
 std::string graph_server::name() const

@@ -8,6 +8,7 @@
 
 #include <catch2/catch_all.hpp>
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <thread>
@@ -155,6 +156,38 @@ TEST_CASE("Graph: one server for the processors of a graph, each under its name"
   }, 3000));
 
   graph.releaseResources();
+}
+
+TEST_CASE("Graph without a hook: writes reach the plugin as in a DAW, the last one in one gesture", "[graph-burst]")
+{
+  // A host without a hub: graph_server as before D-0137, the write applied to
+  // the plugin as a gesture, a burst merged as [burst] does in a DAW
+  juce::ScopedJuceInitialiser_GUI juce;
+  ossia::juce::graph_server server;
+  test_processor p;
+  REQUIRE(server.add(p, "bol") == "/bol");
+  server.start();
+  ws_client a, b;
+  REQUIRE(a.connect(server.ws_port()));
+  REQUIRE(b.connect(server.ws_port()));
+  b.listen("/bol/gain");
+  run_until({&a, &b}, [] { return false; }, 100);
+
+  for(float v : {-10.f, -20.f, -30.f})
+    a.write("/bol/gain", v);
+  std::this_thread::sleep_for(std::chrono::milliseconds{300});
+  CHECK(std::abs(p.gain->get()) < 1e-3f);
+  REQUIRE(run_until({&a, &b}, [&] { return std::abs(p.gain->get() + 30.f) < 1e-3f; }));
+  run_until({&a, &b}, [] { return false; }, 300);
+  CHECK(std::abs(p.gain->get() + 30.f) < 1e-3f);
+  const auto ev = p.events_of(p.gain->getParameterIndex());
+  CHECK(std::count_if(ev.begin(), ev.end(), [](const auto& e) { return e.what == 'b'; }) == 1);
+  // R1 as before: the other client, never the writer
+  CHECK(a.messages_for("/bol/gain").empty());
+  auto last = b.last_for("/bol/gain");
+  REQUIRE(last);
+  CHECK(std::abs(ossia::convert<float>(*last) + 30.f) < 1e-3f);
+  CHECK(server.dropped_writes() == 0);
 }
 
 TEST_CASE("Graph: clients write and read while processors are mounted and removed", "[graph-churn]")

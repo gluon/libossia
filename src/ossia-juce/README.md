@@ -104,10 +104,38 @@ server.remove(*node->getProcessor());           // or destroy the processor: it 
 - Each processor is mounted under its name; a name taken gets `_2`, `_3`. `add` returns the path, or an empty string for a processor that carries no `parameter_server`.
 - Mounted before its first `prepareToPlay` (or in the same pass of the message thread as its creation), a plugin in `automatic` never starts its own server.
 - The tree changes on the network thread of the server, which also answers clients.
-- A value written by a client goes to the plugin as from its own server: a parameter as a gesture, a value node to its callback, a trigger into its queue.
+- Without a hook, a value written by a client goes to the plugin as from its own server: a parameter as a gesture (of a burst, the last value), a value node to its callback, a trigger into its queue.
 - A host that has a libossia device of its own calls the brick below, `mount(processor, node)` and `unmount(processor)`. They change the host's tree on the calling thread.
 
 `examples/graph_host` does it with two instances of the example's gain.
+
+### A host with a hub: the hook
+
+The hook is optional. Without it, `graph_server` behaves as above, and a plugin in a DAW never sees one. Each of the three uses keeps its tests:
+
+| Use | A value a client writes | Tests |
+|---|---|---|
+| A plugin alone in a DAW | applied by the plugin, as a gesture; of a burst, the last value | `[write]`, `[burst]`, `[r1]`, `[r2]` |
+| A host without a hub: `add(processor, name)` | applied by the plugin, as from its own server | `[graph]`, `[graph-burst]` |
+| A host with a hub: `add(processor, name, hook)` | given to the hub, which applies it by its own means | `[hook]`, `[hook-r1]`, `[hook-refuse]`, `[hook-readback]`, `[hook-queue]`, `[hook-churn]` |
+
+```cpp
+auto hook = [&](std::string_view address, const ossia::juce::value& v) -> std::optional<std::string> {
+  return hub.handle(address, v);              // nullopt: accepted; a string: refused, and why
+};
+server.add(*node->getProcessor(), "bol", hook);
+server.add_value("/host/audio", std::string{"start"}, ossia::juce::access::read_write, hook);
+server.set("/bol/gain", -6.f);                // the host writes the tree; every client gets it
+```
+
+- Every value a client writes to a node with a hook goes to the hook instead of the plugin, triggers included: one call per message, never merged, in the order the server received them across all nodes, on the message thread.
+- Accepted: the node keeps the value, and the other clients that listen get it, not its writer (R1). Refused: no other client sees it, and the node takes back the value it had, which goes to every client that listens, its writer included. The reason goes to the JUCE log, at most once a second per address. A hook that throws refuses.
+- The module no longer reads the parameters and nodes of a plugin mounted with a hook: the host writes them with `set(address, value)`, which sends to every client that listens. The nodes of the module (`/ossia-juce/...`) are still read. `set()` runs on any thread but the audio thread, with no 10 ms cap: the host decides how often.
+- The plugin's own server does not run while a host with a hook publishes it, whatever its publish mode.
+- `add_value(path, initial, access, hook, info)` adds a node of the host, with or without a hook.
+- The writes wait in a queue of `options::write_queue` values (4096 by default). Beyond it, a write is dropped, counted by `dropped_writes()`, and its node goes back to its value. Stopping the server drops the writes that wait.
+
+`examples/graph_host --hub` refuses a gain above 0 dB, applies the rest to the processors, sends their meters by `set()` and counts its refusals under `/host/refused`.
 
 ### When it starts
 
@@ -162,6 +190,7 @@ Projucer: not supported in 0.1.0. A Projucer project would need libossia built b
 - The parameters and the declared nodes are read when the processor is published (its server starts, or a host mounts it): one added later is published at the next start. Parameter groups are not levels of the tree.
 - A host mounts only the processors of its own program. `graph_server` does not follow a graph by itself: the host calls `add` and `remove`.
 - Server side only: no client, no bindings between servers.
+- With a hook, what a client sees of a plugin is what the host sends by `set()`: a change made in the plugin's own window reaches no client unless the host sends it.
 
 ## This folder
 
@@ -170,7 +199,7 @@ Projucer: not supported in 0.1.0. A Projucer project would need libossia built b
 | `ossia_juce/` | the module |
 | `examples/gain/` | a gain, VST3, AU and standalone, with its server, a trigger `/strike [x, y, v]` that plays a click, and a window that shows the publish mode and who publishes |
 | `examples/simple_synth/` | a small polyphonic synth built twice from the same sources, JUCE only and with the module: the difference fits in twelve lines, shown in its README; `/note [pitch, velocity]` plays it |
-| `examples/graph_host/` | a host of the same program as its plugins: two gains in an `AudioProcessorGraph`, under `/bol` and `/verre` of one `graph_server` |
+| `examples/graph_host/` | a host of the same program as its plugins: two gains in an `AudioProcessorGraph`, under `/bol` and `/verre` of one `graph_server`; `--hub` with a hub |
 | `CMakeLists.txt` | the tests and the example, with `-DOSSIA_JUCE=ON`; JUCE 9.0.6 is fetched, pinned by its commit, or taken from `-DFETCHCONTENT_SOURCE_DIR_JUCE=<folder>` |
 | `../../tests/Juce/` | the tests without a DAW, the hosting of the example's VST3 included (`ossia_JuceTest`), and the server frames of `spec/frames` replayed against the module (`ossia_JuceSpecFramesTest`, macOS and Linux) |
 
