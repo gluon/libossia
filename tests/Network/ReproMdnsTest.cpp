@@ -309,20 +309,36 @@ TEST_CASE(
     "[.][mdns-one-interface-live]")
 {
   const std::string name = "repro_one_if_live_" + std::to_string(getpid());
-  // What the system's browser reports for that name
+  // What the system's browser reports for that name, and when (ms)
   struct count final : servus::Listener
   {
     std::string name;
+    std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
     std::atomic_int added{}, removed{};
+    std::string events;
+    void note(char c)
+    {
+      events += c;
+      events += std::to_string(
+          std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0)
+              .count());
+      events += ' ';
+    }
     void instanceAdded(const std::string& i) override
     {
       if(i == name)
+      {
         added++;
+        note('+');
+      }
     }
     void instanceRemoved(const std::string& i) override
     {
       if(i == name)
+      {
         removed++;
+        note('-');
+      }
     }
   } seen;
   seen.name = name;
@@ -358,8 +374,9 @@ TEST_CASE(
     }
   } lo;
 
-  int own = 0;
-  bool mirrored = false, second = false, withdrawn = false, kept = false, gone = false;
+  int own = 0, gone_ms = -1;
+  bool mirrored = false, second = false, withdrawn = false, kept = false, gone = false,
+       listed = false;
   std::vector<std::string> removed;
   {
     ossia::max_binding::oscquery_directory dir;
@@ -407,14 +424,25 @@ TEST_CASE(
       kept = withdrawn && dir.find(name) != nullptr && !was_removed();
 
       // The server withdraws its own announcement from the others
+      const auto stopped = std::chrono::steady_clock::now();
       exposed->stop();
-      gone = poll_until(5000, [&] { return was_removed() && dir.find(name) == nullptr; });
+      gone = poll_until(15000, [&] { return was_removed() && dir.find(name) == nullptr; });
+      if(gone)
+        gone_ms = int(std::chrono::duration_cast<std::chrono::milliseconds>(
+                          std::chrono::steady_clock::now() - stopped)
+                          .count());
+      // What comes after
+      poll_until(1000, [] { return false; });
+      const auto names = dir.names();
+      listed = std::find(names.begin(), names.end(), name) != names.end();
     }
     std::printf(
         "mdns-one-interface-live: mirrored %d; reported by the system on %d interfaces, "
         "then on one more by dns-sd -lo: %d; withdrawn from that one: %d, kept %d; the "
-        "server stopped: gone %d\n",
-        int(mirrored), own, int(second), int(withdrawn), int(kept), int(gone));
+        "server stopped: gone %d (%d ms), still listed %d; system's browser: %d added, %d "
+        "removed: %s\n",
+        int(mirrored), own, int(second), int(withdrawn), int(kept), int(gone), gone_ms,
+        int(listed), int(seen.added), int(seen.removed), seen.events.c_str());
   }
   lo.stop();
   browser.removeListener(&seen);
