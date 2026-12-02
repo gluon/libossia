@@ -178,6 +178,21 @@ def main():
     check('@hold 500: held, then out', during != 0.9 and abs((after or 0) - 0.9) < 1e-6,
           f'{during!r} at 250 ms, {after!r} at 1050 ms')
 
+    # @hold 500, the gesture going on after a value of the network: the
+    # value held does not come out at the end, the gesture's last one does
+    time.sleep(0.5)
+    send_udp(7417, osc('/go'))
+    time.sleep(0.001)
+    send_udp(7417, osc('/lvl', 'f', 0.9))
+    time.sleep(0.1)
+    send_udp(7417, osc('/go2'))
+    time.sleep(0.7)
+    out = get(7418, '/lvl_out?VALUE').get('VALUE')
+    held = get(7418, '/lvl?VALUE').get('VALUE')
+    check('@hold 500, the gesture going on: the outlet ends where the device is',
+          out is not None and held is not None and abs(out - held) < 1e-6 and abs(held - 0.2) < 1e-6,
+          f'outlet {out!r}, device {held!r}')
+
     # [ossia] @bundle 1: ba and bb set in one tick arrive in one frame
     try:
         out = subprocess.run(['node', '-e', BUNDLE_JS], capture_output=True, text=True, timeout=10).stdout

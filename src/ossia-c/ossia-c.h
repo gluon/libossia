@@ -287,6 +287,28 @@ OSSIA_EXPORT
 int ossia_device_update_namespace(ossia_device_t device);
 
 /**
+ * @brief Request the nodes of a server, and wait for them timeout_ms at most.
+ * @param device The device which must be updated.
+ * @param timeout_ms How long this call waits for the tree.
+ * @return 1 once the tree is read, 0 when it could not be read, -1 while it
+ * is still on its way: a next call goes on waiting for the same reading.
+ *
+ * ossia_device_update_namespace waits 3 s for the tree of an OSCQuery server,
+ * and a server of a large tree may take longer to send it. This function
+ * lets the caller choose how long it waits, in steps short enough to give up
+ * between two of them: to give up, free the device.
+ *
+ * Other protocols than the OSCQuery client: as ossia_device_update_namespace,
+ * 1 or 0, never -1.
+ *
+ * @see ossia::net::protocol_base::update_async
+ * @note Multithread guarantees: one thread at a time per device.
+ */
+OSSIA_EXPORT
+int ossia_device_update_namespace_for(ossia_device_t device, int timeout_ms);
+#define OSSIA_C_HAS_UPDATE_NAMESPACE_FOR 1
+
+/**
  * @brief Whether the device is connected to its server.
  * @return 1 while the WebSocket of an OSCQuery mirror is up, 0 once it went
  * down (the server stopped); 1 for the protocols that do not connect.

@@ -20,6 +20,8 @@
 
 #include "include_catch.hpp"
 
+#include "../../src/ossia-max/src/input_flags.hpp"
+
 #include <atomic>
 #include <chrono>
 #include <string>
@@ -214,5 +216,48 @@ TEST_CASE("oscquery_concurrent_push", "oscquery_concurrent_push")
 
   std::this_thread::sleep_for(std::chrono::milliseconds(200));
   REQUIRE(true);
+}
+
+// ossia-max (parameter_base.cpp, matcher.cpp): a value pushed from the inlet
+// of a parameter or a remote, with "set" or not, is told from one of the
+// network by flags its callbacks read. Under Overdrive, Max feeds an inlet on
+// its scheduler thread as well as on its main thread, and the network calls
+// back on either: a flag set by one thread made the other take a value of the
+// network for the inlet's own, dropped (after "set") or not held (@hold).
+TEST_CASE("ossia-max: the flags of an inlet are those of the thread that pushes", "[max-input-flags]")
+{
+  using ossia::max_binding::input_flags;
+  input_flags flags;
+  std::atomic_bool pushing{false}, done{false};
+  // The inlet pushes "set 0.5" on a thread, its callbacks under way
+  std::thread inlet([&] {
+    input_flags::scope s{flags, true};
+    pushing = true;
+    while(!done)
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  });
+  spin_until([&] { return pushing.load(); });
+  // A value of the network, called back on another thread meanwhile
+  const bool network_set = flags.setting();
+  const bool network_input = flags.inputting();
+  // A push of the inlet on this thread, without "set"
+  bool own_set{}, own_input{};
+  {
+    input_flags::scope s{flags, false};
+    own_set = flags.setting();
+    own_input = flags.inputting();
+  }
+  done = true;
+  inlet.join();
+  std::printf(
+      "max-input-flags: while another thread pushes \"set\": seen here as set %d, as input %d; "
+      "this thread's own push: set %d, input %d\n",
+      int(network_set), int(network_input), int(own_set), int(own_input));
+  CHECK(!network_set);
+  CHECK(!network_input);
+  CHECK(!own_set);
+  CHECK(own_input);
+  CHECK(!flags.inputting());
+  CHECK(!flags.setting());
 }
 #endif

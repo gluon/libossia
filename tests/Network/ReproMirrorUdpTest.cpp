@@ -217,6 +217,76 @@ TEST_CASE("Mirror: one UDP socket receives and sends", "[mirror-one-socket]")
   CHECK(peers.senders == 0);
 }
 
+// A polled mirror, as ossia.client's, applies what its server sends on the
+// thread that polls it: the callbacks of its parameters, ossia.client's
+// outlets, run there, never on the thread of its socket ("ossia osc") nor on
+// the one of its WebSocket. A critical parameter comes by the WebSocket.
+TEST_CASE("Mirror: a polled mirror calls back on the polling thread", "[mirror-polled-thread]")
+{
+  const bool critical = GENERATE(false, true);
+  server_under_test s{true, "polled_thread"};
+  s.param()->set_critical(critical);
+  auto proto
+      = std::make_unique<ossia::oscquery::oscquery_mirror_protocol>(s.url(), free_port(false));
+  auto* mirror = proto.get();
+  ossia::net::generic_device client{std::move(proto), "polled_thread_client"};
+  REQUIRE(mirror->update(client.get_root_node()));
+  wait_host_info(*mirror);
+  mirror->set_polled(true);
+  auto* node = ossia::net::find_node(client.get_root_node(), "/f");
+  REQUIRE(node);
+  auto* p = node->get_parameter();
+  REQUIRE(p);
+
+  std::mutex m;
+  std::vector<std::thread::id> threads;
+  p->add_callback([&](const ossia::value&) {
+    std::lock_guard lock{m};
+    threads.push_back(std::this_thread::get_id());
+  });
+  auto calls = [&] {
+    std::lock_guard lock{m};
+    return threads.size();
+  };
+  // The LISTEN, and the value read again after it, applied
+  for(int t = 0; t < 50; t++)
+  {
+    mirror->run_commands();
+    std::this_thread::sleep_for(10ms);
+  }
+  const auto polling = std::this_thread::get_id();
+  const auto first = calls();
+
+  for(int i = 1; i <= 10; i++)
+  {
+    s.param()->push_value(float(i));
+    std::this_thread::sleep_for(10ms);
+  }
+  std::this_thread::sleep_for(300ms);
+  // Nothing polls meanwhile: nothing is applied
+  const auto unpolled = calls() - first;
+  for(int t = 0; t < 200 && as_float(p->value()) != 10.f; t++)
+  {
+    mirror->run_commands();
+    std::this_thread::sleep_for(10ms);
+  }
+  std::size_t elsewhere = 0, total = 0;
+  {
+    std::lock_guard lock{m};
+    total = threads.size();
+    for(auto id : threads)
+      elsewhere += id != polling;
+  }
+  std::printf(
+      "mirror-polled-thread: %s: 10 values pushed: %zu called back before any poll; "
+      "%zu callback(s) in all, %zu not on the polling thread; client at %g\n",
+      critical ? "critical, WebSocket" : "UDP", unpolled, total, elsewhere,
+      as_float(p->value()));
+  CHECK(unpolled == 0);
+  CHECK(elsewhere == 0);
+  CHECK(as_float(p->value()) == 10.f);
+}
+
 // Port 0 asks the system for a free port. The client declares the port it
 // got, so the values it follows arrive, and destroying it stops its receiving
 // thread before the socket goes. A hundred clients, one after the other.

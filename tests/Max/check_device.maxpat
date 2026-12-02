@@ -333,6 +333,43 @@
      ],
      "text": "thispatcher"
     }
+   },
+   {
+    "box": {
+     "id": "pg2",
+     "maxclass": "newobj",
+     "numinlets": 1,
+     "numoutlets": 2,
+     "outlettype": [
+      "",
+      ""
+     ],
+     "patching_rect": [
+      350,
+      310,
+      300,
+      22
+     ],
+     "text": "ossia.parameter go2 @type impulse"
+    }
+   },
+   {
+    "box": {
+     "id": "m02",
+     "maxclass": "message",
+     "numinlets": 2,
+     "numoutlets": 1,
+     "outlettype": [
+      ""
+     ],
+     "patching_rect": [
+      350,
+      340,
+      300,
+      22
+     ],
+     "text": "0.2"
+    }
    }
   ],
   "lines": [
@@ -464,6 +501,30 @@
      ],
      "destination": [
       "tp",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "pg2",
+      0
+     ],
+     "destination": [
+      "m02",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "m02",
+      0
+     ],
+     "destination": [
+      "pl",
       0
      ]
     }

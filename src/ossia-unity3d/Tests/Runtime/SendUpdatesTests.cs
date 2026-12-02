@@ -12,6 +12,12 @@ namespace Ossia.Tests
     public bool flag = true;
     [Ossia.Expose("speed")]
     public float speed = 45;
+    // The library holds floats: a double comes back as the float it became,
+    // an array as another array
+    [Ossia.Expose("ratio")]
+    public double ratio = 0.5;
+    [Ossia.Expose("levels")]
+    public float[] levels = { 0.5f, 0.5f };
   }
 
   // Send Updates on: what ExposeAttributes publishes comes back through the
@@ -153,6 +159,66 @@ namespace Ossia.Tests
       speed.PushValue(10f);   // back to the value published before
       ControllerUpdate();
       Assert.AreEqual(10f, fields.speed);
+    }
+
+    // What a double and an array published come back as is recognized, and
+    // not set back into the field: the double the script set, not the float
+    // it became; the array the script set, not another one.
+    [UnityTest]
+    public IEnumerator DoubleAndArrayPublishedAreNotSetBack()
+    {
+      yield return Setup();
+      var levels = new float[] { 0.1f, 0.2f };
+      fields.ratio = 0.1;
+      fields.levels = levels;
+      Publish();
+      ControllerUpdate();     // receives what was published
+      Assert.AreEqual(0.1, fields.ratio, "the double the script set");
+      Assert.AreSame(levels, fields.levels, "the array the script set");
+    }
+
+    // The order Unity runs the scripts in is not fixed. A script changes the
+    // field after the object published, and a client writes in the same
+    // frame: the change of the script is newer, it is kept and leaves.
+    [UnityTest]
+    public IEnumerator ChangeNotSentYetWinsOverAValueReceived()
+    {
+      yield return Setup();
+      var speed = Find("speed");
+      fields.speed = 10;
+      Publish();
+      ControllerUpdate();     // 10 everywhere
+
+      fields.speed = 20;      // the script, after the object published
+      speed.PushValue(30f);   // a client, in the same frame
+      ControllerUpdate();     // receives 30
+      Assert.AreEqual(20f, fields.speed, "field once the value of the client is received");
+      Publish();
+      ControllerUpdate();
+      Assert.AreEqual(20f, fields.speed, "field");
+      Assert.AreEqual(20f, speed.GetValue().GetFloat(), "parameter");
+    }
+
+    // The object publishes, a client writes before the Controller's Update,
+    // and the bundle of the frame leaves at its end: the field and the
+    // parameter end at the same value.
+    [UnityTest]
+    public IEnumerator ValueReceivedWhileTheBundleWaitsKeepsFieldAndParameterTogether()
+    {
+      yield return Setup();
+      var speed = Find("speed");
+      fields.speed = 10;
+      Publish();
+      ControllerUpdate();     // 10 everywhere
+
+      fields.speed = 20;
+      expose.SendUpdates();   // 20, in the bundle of the frame
+      speed.PushValue(30f);   // a client
+      ControllerUpdate();     // receives 30
+      typeof(Controller).GetMethod("LateUpdate", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(controller, null);
+      ControllerUpdate();     // 20 comes back
+      Assert.AreEqual(speed.GetValue().GetFloat(), fields.speed, "field and parameter");
+      Assert.AreEqual(20f, fields.speed, "the change of the script");
     }
   }
 }

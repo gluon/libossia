@@ -143,6 +143,37 @@ int ossia_device_update_namespace(ossia_device_t device)
   });
 }
 
+int ossia_device_update_namespace_for(ossia_device_t device, int timeout_ms)
+{
+  return safe_function(__func__, [=]() -> int {
+    if(!device || !device->device)
+      return 0;
+    auto& root = device->device->get_root_node();
+    auto* mirror
+        = dynamic_cast<ossia::oscquery::oscquery_mirror_protocol*>(&device->device->get_protocol());
+    if(!mirror)
+      return device->device->get_protocol().update(root) ? 1 : 0;
+    // A call that follows one that returned -1 waits for the same reading
+    if(!device->update)
+      device->update = mirror->update_async(root);
+    if(device->update->wait_for(std::chrono::milliseconds(std::max(timeout_ms, 0)))
+       != std::future_status::ready)
+      return -1;
+    auto fut = std::move(*device->update);
+    device->update.reset();
+    try
+    {
+      fut.get();
+      return 1;
+    }
+    catch(...)
+    {
+      // The namespace could not be read
+      return 0;
+    }
+  });
+}
+
 int ossia_device_connected(ossia_device_t device)
 {
   return safe_function(__func__, [=]() -> int {

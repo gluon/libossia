@@ -183,6 +183,19 @@ public:
   // host:port, or its withdrawal. Applied at the next poll, as Servus's own.
   void inject(bool added, std::string name, std::string host = {}, std::string port = {});
 
+  // An instance is counted once per announcement Servus reports, and
+  // withdrawn from as many: one announced on two interfaces and withdrawn
+  // from one is still there. But Servus reports one announcement per answer
+  // of its resolution, and the system may give two for one interface (the
+  // local-only one of macOS): the count then stays above zero once the
+  // instance is withdrawn everywhere. So a withdrawal that leaves it above
+  // zero is checked: whether the instance is announced now, asked on a
+  // thread of its own, the device kept only if it is. By default, a browse
+  // of its own lasting check_ms at least; given here for the tests. Any
+  // thread.
+  void set_presence_check(std::function<bool(const std::string& name)> announced);
+  static constexpr int check_ms = 1000;
+
   // Any thread. The mirror of the device announced under that name, nullptr
   // while it is not built. Asks for nothing.
   std::shared_ptr<ossia::net::generic_device> find(const std::string& name) const;

@@ -416,6 +416,50 @@ namespace Ossia.Tests
       Assert.AreEqual (0.9f, server.Level.GetValue ().GetFloat (), "field sent to the new server");
     }
 
+    // A device whose tree takes more than 3 s to come, as a Live set of 64
+    // tracks: ossia_LargeTreeBench serve (tests/Network), started by the
+    // script that runs these tests, at OSSIA_TEST_LARGE_TREE_URL; ignored
+    // without it.
+    IEnumerator ConnectToLargeTree ()
+    {
+      var url = Environment.GetEnvironmentVariable ("OSSIA_TEST_LARGE_TREE_URL");
+      if (string.IsNullOrEmpty (url))
+        Assert.Ignore ("OSSIA_TEST_LARGE_TREE_URL is not set");
+      clientObject = new GameObject ("OssiaClient");
+      created.Add (clientObject);
+      clientObject.SetActive (false);
+      client = clientObject.AddComponent<Client> ();
+      client.server = url;
+      clientObject.SetActive (true);
+      yield return null;
+    }
+
+    // The client waited 3 s for the tree, failed and tried again without end
+    [UnityTest]
+    public IEnumerator LargeTreeIsWaitedFor ()
+    {
+      yield return ConnectToLargeTree ();
+      float t0 = Time.realtimeSinceStartup;
+      yield return Until (() => client.Status == ClientStatus.Connected, 30);
+      Debug.Log ("CLIENT large tree: " + client.Status + " after " + (Time.realtimeSinceStartup - t0) + " s " + client.LastError);
+      Assert.AreEqual (ClientStatus.Connected, client.Status, client.LastError);
+    }
+
+    // Disconnected (Play stops, the object is disabled) while the tree is on
+    // its way: the main thread is not held until the wait for the tree ends
+    [UnityTest]
+    public IEnumerator DisconnectWhileTheTreeComesDoesNotHold ()
+    {
+      yield return ConnectToLargeTree ();
+      yield return new WaitForSecondsRealtime (1);
+      Assert.AreEqual (ClientStatus.Connecting, client.Status, "the tree is on its way");
+      var held = System.Diagnostics.Stopwatch.StartNew ();
+      client.Disconnect ();
+      held.Stop ();
+      Debug.Log ("CLIENT large tree: Disconnect held the main thread " + held.ElapsedMilliseconds + " ms");
+      Assert.Less (held.ElapsedMilliseconds, 500, "Disconnect held the main thread");
+    }
+
     [UnityTest]
     public IEnumerator ConnectsByName ()
     {

@@ -33,6 +33,7 @@
 using namespace ossia::max_binding;
 
 void* ossia_max::s_browse_clock;
+void* ossia_max::s_browse_qelem;
 ZeroconfOscqueryListener ossia_max::s_zeroconf_oscq_listener;
 ZeroconfMinuitListener ossia_max::s_zeroconf_minuit_listener;
 ossia::hash_map<ossia::net::node_base*, ossia::safe_set<matcher*>>
@@ -131,6 +132,7 @@ ossia_max::ossia_max()
   clients.reserve(8);
 
   s_browse_clock = clock_new(this, (method)ossia_max::discover_network_devices);
+  s_browse_qelem = qelem_new(this, (method)ossia_max::browse_network_devices);
   clock_delay(ossia_max::s_browse_clock, 100.);
   quittask_install((method)ossia_max::quit, this);
 
@@ -391,6 +393,7 @@ void ossia_max::quit(ossia_max* x)
   // stop now, and so do the devices of the clients: a client connected by
   // name shares the directory's.
   clock_unset(s_browse_clock);
+  qelem_unset(s_browse_qelem);
   s_zeroconf_oscq_listener.shutdown();
   for(auto* c : x->clients.reference())
     if(c->m_device)
@@ -399,11 +402,20 @@ void ossia_max::quit(ossia_max* x)
   join_released_devices();
 }
 
+// A clock: on the scheduler thread when Overdrive is on. The listeners walk
+// the clients and disconnect those whose device went, while the main thread
+// may free one of them (a patch closed): they run on the main thread, by the
+// qelem, as the clients are freed.
 void ossia_max::discover_network_devices(ossia_max*)
+{
+  qelem_set(ossia_max::s_browse_qelem);
+  clock_delay(ossia_max::s_browse_clock, 100.);
+}
+
+void ossia_max::browse_network_devices(ossia_max*)
 {
   ossia_max::s_zeroconf_oscq_listener.browse();
   ossia_max::s_zeroconf_minuit_listener.browse();
-  clock_delay(ossia_max::s_browse_clock, 100.);
 }
 
 } // max namespace

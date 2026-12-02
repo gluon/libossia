@@ -11,45 +11,6 @@ namespace Ossia
     void ReceiveUpdates (Ossia.Value value);
   }
 
-  //! The values a binding pushed, in order, until each one comes back
-  //! through the Controller's message queue
-  internal class Published
-  {
-    // A value comes back at the latest a frame after it left: more than
-    // that is a value whose message was lost, kept no longer
-    const int Kept = 16;
-    readonly List<object> values = new List<object> ();
-
-    public void Add (object v)
-    {
-      values.Add (v);
-      if (values.Count > Kept)
-        values.RemoveAt (0);
-    }
-
-    public void Clear ()
-    {
-      values.Clear ();
-    }
-
-    //! v is a value pushed here: it and the ones pushed before it are back
-    public bool CameBack (object v)
-    {
-      int i = values.FindIndex (p => v.Equals (p));
-      if (i < 0)
-        return false;
-      values.RemoveRange (0, i + 1);
-      return true;
-    }
-
-    //! A value of the queue that is not the parameter's any more: what
-    //! replaced it left after it, and has its own message
-    public static bool Replaced (object v, object current)
-    {
-      return !System.Collections.StructuralComparisons.StructuralEqualityComparer.Equals (v, current);
-    }
-  }
-
   //! Used to register C# fields to Ossia
   internal class OssiaEnabledField : OssiaEnabledElement
   {
@@ -64,6 +25,16 @@ namespace Ossia
     object previousValue;
     // The values SendUpdates pushed that have not come back yet
     readonly Published published = new Published ();
+    // The frame whose bundle carries the last value published, sent at the
+    // end of it by the Controller
+    int pendingFrame = -1;
+    // A value published that has not come back yet, published in this frame
+    // or the one before: still in the bundle, or not back from it. Older, it
+    // is a value whose message was lost, and holds nothing.
+    bool Pending ()
+    {
+      return published.Any && Time.frameCount - pendingFrame <= 1;
+    }
 
     public OssiaEnabledField (FieldInfo f, string attr, OssiaEnabledComponent par, ossia_type t)
     {
@@ -102,7 +73,15 @@ namespace Ossia
           return;
 
         var cur_val = field.GetValue (parent.component);
-        if (!new_val.Equals (cur_val)) {
+        // A change of the script that has not left yet (its Update ran after
+        // the exposed object's), or that leaves in this frame's bundle: newer
+        // than the value received, it wins, and the device and its clients
+        // end at it. Applying the value received lost it, or left the field
+        // at it while the bundle took the device to the change, depending on
+        // the order Unity runs the scripts in.
+        if (!Published.Same (cur_val, previousValue) || Pending ())
+          return;
+        if (!Published.Same (new_val, cur_val)) {
           field.SetValue (parent.component, new_val);
         }
         // A value received does not leave again: SendUpdates sees no change
@@ -117,9 +96,10 @@ namespace Ossia
     public void SendUpdates (Controller controller)
     {
       var val = field.GetValue (parent.component);
-      if (!val.Equals (previousValue)) {
-        previousValue = val;
-        published.Add (val);
+      if (!Published.Same (val, previousValue)) {
+        previousValue = Published.Snapshot (val);
+        published.Add (Published.Snapshot (val));
+        pendingFrame = controller != null ? Time.frameCount : -1;
         if (controller != null)
           controller.Publish (ossia_parameter, new Value (val));
         else
@@ -142,6 +122,16 @@ namespace Ossia
     object previousValue;
     // The values SendUpdates pushed that have not come back yet
     readonly Published published = new Published ();
+    // The frame whose bundle carries the last value published, sent at the
+    // end of it by the Controller
+    int pendingFrame = -1;
+    // A value published that has not come back yet, published in this frame
+    // or the one before: still in the bundle, or not back from it. Older, it
+    // is a value whose message was lost, and holds nothing.
+    bool Pending ()
+    {
+      return published.Any && Time.frameCount - pendingFrame <= 1;
+    }
 
     public OssiaEnabledProperty (PropertyInfo f, string attr, OssiaEnabledComponent par, ossia_type t)
     {
@@ -175,7 +165,10 @@ namespace Ossia
             return;
 
           var cur_val = field.GetValue (parent.component, null);
-          if (!new_val.Equals (cur_val)) {
+          // As for a field: the script's change wins
+          if (!Published.Same (cur_val, previousValue) || Pending ())
+            return;
+          if (!Published.Same (new_val, cur_val)) {
             field.SetValue (parent.component, new_val, null);
           }
           previousValue = new_val;
@@ -191,9 +184,10 @@ namespace Ossia
     {
       if (field.CanRead) {
         var val = field.GetValue (parent.component, null);
-        if (!val.Equals (previousValue)) {
-          previousValue = val;
-          published.Add (val);
+        if (!Published.Same (val, previousValue)) {
+          previousValue = Published.Snapshot (val);
+          published.Add (Published.Snapshot (val));
+          pendingFrame = controller != null ? Time.frameCount : -1;
           if (controller != null)
             controller.Publish (ossia_parameter, new Value (val));
           else
