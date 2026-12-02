@@ -213,3 +213,74 @@ TEST_CASE("C API: a device is freed while its network threads apply values", "[n
     }
   }
 }
+
+namespace
+{
+// What a binding of the C API does, as a Parameter of Unity: when its
+// parameter goes, it finds the device by the node of the parameter, unhooks
+// its callback, and frees what the context points to
+struct deleting_hook
+{
+  ossia_parameter_t parameter{};
+  ossia_parameter_callback_idx_t index{};
+  bool freed{};
+  int device_not_found{};
+  int called_after_free{};
+};
+
+void on_parameter_deleting(void* ctx, ossia_parameter_t gone)
+{
+  auto& hook = *static_cast<deleting_hook*>(ctx);
+  if(hook.freed)
+  {
+    hook.called_after_free++;
+    return;
+  }
+  if(gone != hook.parameter)
+    return;
+  if(auto dev = ossia_node_get_device(ossia_parameter_get_node(gone)))
+    ossia_device_remove_parameter_deleting_callback(dev, hook.index);
+  else
+    hook.device_not_found++;
+  hook.freed = true;
+}
+}
+
+TEST_CASE(
+    "C API: a device freed lets each parameter unhook its deleting callback",
+    "[deleting-callback]")
+{
+  // While the device is freed its parameters go one after the other: the
+  // device is still found by their nodes, so that each callback is unhooked
+  // and none is called on a context already freed
+  auto proto = ossia_protocol_multiplex_create();
+  auto dev = ossia_device_create(proto, "c_deleting_callback");
+  REQUIRE(dev);
+  deleting_hook hooks[3];
+  const char* names[3] = {"/a", "/b", "/c"};
+  for(int i = 0; i < 3; i++)
+  {
+    hooks[i].parameter = ossia_node_create_parameter(
+        ossia_node_create(ossia_device_get_root_node(dev), names[i]), FLOAT_T);
+    REQUIRE(hooks[i].parameter);
+    hooks[i].index = ossia_device_add_parameter_deleting_callback(
+        dev, on_parameter_deleting, &hooks[i]);
+    REQUIRE(hooks[i].index);
+  }
+
+  ossia_device_free(dev);
+  ossia_protocol_free(proto);
+
+  int freed = 0, not_found = 0, after_free = 0;
+  for(auto& hook : hooks)
+  {
+    freed += hook.freed;
+    not_found += hook.device_not_found;
+    after_free += hook.called_after_free;
+  }
+  std::cout << "deleting-callback: " << freed << " of 3 called for their parameter, device not found "
+            << not_found << ", called after free " << after_free << std::endl;
+  CHECK(freed == 3);
+  CHECK(not_found == 0);
+  CHECK(after_free == 0);
+}
