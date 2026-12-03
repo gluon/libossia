@@ -13,6 +13,7 @@
 #include <ossia/protocols/oscquery/oscquery_server_asio.hpp>
 
 #include <map>
+#include <vector>
 
 global_devices& static_devices()
 {
@@ -87,11 +88,7 @@ void ossia_device_free(ossia_device_t device)
       {
         std::lock_guard lock{devs.mutex};
         auto it = devs.devices.find(device->device->get_name());
-        if(it != devs.devices.end() && it->second == device)
-        {
-          devs.devices.erase(it);
-          known = true;
-        }
+        known = it != devs.devices.end() && it->second == device;
       }
       if(known)
       {
@@ -107,7 +104,17 @@ void ossia_device_free(ossia_device_t device)
         else if(dynamic_cast<ossia::oscquery::oscquery_server_protocol*>(&proto)
                 || dynamic_cast<ossia::net::multiplex_protocol*>(&proto))
           proto.stop();
+
+        // Still in the table while its nodes go: a binding (a Parameter of
+        // Unity) unhooks its deleting callback from the device it finds by
+        // the node of its parameter, with ossia_node_get_device, which takes
+        // the lock of the table: not held here.
         device->device->get_root_node().clear_children();
+
+        std::lock_guard lock{devs.mutex};
+        auto it = devs.devices.find(device->device->get_name());
+        if(it != devs.devices.end() && it->second == device)
+          devs.devices.erase(it);
       }
     }
 
@@ -118,13 +125,21 @@ void ossia_device_free(ossia_device_t device)
 void ossia_device_reset_static()
 {
   return safe_function(__func__, [=] {
+    // Each device is freed as ossia_device_free frees it, out of the lock of
+    // the table: while its parameters go, a binding finds it by their nodes
+    // with ossia_node_get_device, which takes that lock (a Parameter of Unity
+    // when Play stops with a device left to Controller.Let). Deleted under
+    // the lock, the first of them blocked for good on the thread that holds it.
     auto& devs = static_devices();
-    std::lock_guard lock{devs.mutex};
-    for(auto& dev : devs.devices)
+    std::vector<ossia_device_t> all;
     {
-      delete dev.second;
+      std::lock_guard lock{devs.mutex};
+      all.reserve(devs.devices.size());
+      for(auto& dev : devs.devices)
+        all.push_back(dev.second);
     }
-    devs.devices.clear();
+    for(auto dev : all)
+      ossia_device_free(dev);
   });
 }
 
@@ -139,6 +154,37 @@ int ossia_device_update_namespace(ossia_device_t device)
     else
     {
       return false;
+    }
+  });
+}
+
+int ossia_device_update_namespace_for(ossia_device_t device, int timeout_ms)
+{
+  return safe_function(__func__, [=]() -> int {
+    if(!device || !device->device)
+      return 0;
+    auto& root = device->device->get_root_node();
+    auto* mirror
+        = dynamic_cast<ossia::oscquery::oscquery_mirror_protocol*>(&device->device->get_protocol());
+    if(!mirror)
+      return device->device->get_protocol().update(root) ? 1 : 0;
+    // A call that follows one that returned -1 waits for the same reading
+    if(!device->update)
+      device->update = mirror->update_async(root);
+    if(device->update->wait_for(std::chrono::milliseconds(std::max(timeout_ms, 0)))
+       != std::future_status::ready)
+      return -1;
+    auto fut = std::move(*device->update);
+    device->update.reset();
+    try
+    {
+      fut.get();
+      return 1;
+    }
+    catch(...)
+    {
+      // The namespace could not be read
+      return 0;
     }
   });
 }

@@ -12,7 +12,7 @@ Replayed on 2026-11-29 on macOS 15.7.7 arm64, frames of spec 1.0.0, both runners
 
 - **asio**, **classic**, **mirror**: the two servers and the client of this repository, with the sources of branch `prism/prism.21-correctifs2` at `92ba67e`, replayed by `tests/Network/SpecFramesTest.cpp`. asio is the server of the Max and Unity packages, classic the server of the C API.
 - **ossia-juce**: the JUCE module of this repository (`src/ossia-juce`), replayed on 2026-12-02 on macOS 15.7.7 arm64 with the sources of branch `prism/ossia-juce` at `b19e6a63020`. The runner is `tests/Network/SpecFramesTest.cpp` built again with the adapter `tests/Juce/JuceSpecAdapter.hpp` (`ossia_JuceSpecFramesTest`). The tree of each frame becomes the JUCE parameters of a processor; "host set" is a host changing a parameter from its own thread, and the writes of clients are applied later on the message thread, which the adapter can hold (host.deferred_writes). JUCE has no write-only parameter: the adapter makes a write-only number a value node of the module (`add_value` with `access::write`). An impulse a client and the host both send has no equivalent (a trigger of the module goes from clients to the audio thread only): those frames are n/a, as are those that need host.set_many, host.touch, host.rename or host.remove, which the adapter does not offer.
-- **prism-oscquery**: prism-oscquery 0.6 (branch `prism/0.6` at `3e0410e` merged with branch `prism/spec` at `db0ba17`, frames of `c28c145`), its server `OscQueryServer` and its client `OscQueryClient`, Python 3.12, on 2026-11-28, before the frames of R16, `server/r04-peers-with-unknown-attribute` and `server/r04-html-with-unknown-attribute` were written (they are not replayed in this column), replayed by its `tests/spec/`.
+- **prism-oscquery**: prism-oscquery 0.6.0 (branch `prism/spec` at `b753e27`, on `main` at `915941c`, frames of `d68cadab`, which are those of `prism/prism.21` at `ed87ff7`), its server `OscQueryServer` and its client `OscQueryClient`, Python 3.11, 3.12, 3.13 and 3.14 with the same results, on 2026-12-01, replayed by its `tests/spec/`.
 
 `pass`: every step passed. **fail**: a step failed; the reason is under [What fails](#what-fails). `pass or` **fail**: a race makes the frame fail on some runs only. `n/a`: the adapter of that implementation cannot give what the frame needs, named after the colon. `manual`: a procedure followed by hand, replayed by no runner. `observed: yes` or `no`: an observation, which judges nothing. A frame marked *case* checks one situation in which implementations were found to differ; where its expected result is proposed and not decided, the frame says so in its `note`, and a failure there is a difference to settle, not yet a fault.
 
@@ -33,11 +33,11 @@ This table is the record of one replay; the lists the runners check on every run
 | R4 | `r04-attribute-absent-from-node` |  | pass | pass | pass | pass |
 | R4 | `r04-attribute-not-served-204` |  | pass | pass | pass | pass |
 | R4 | `r04-host-info-with-unknown-attribute` | case | pass | pass | pass | pass |
-| R4 | `r04-html-with-unknown-attribute` | case | pass | pass | not replayed | pass |
+| R4 | `r04-html-with-unknown-attribute` | case | pass | pass | pass | pass |
 | R4 | `r04-lower-case-attribute` | case | pass | pass | pass | pass |
 | R4 | `r04-missing-path-404` |  | pass | pass | pass | pass |
 | R4 | `r04-one-unknown-attribute-400` |  | pass | pass | pass | pass |
-| R4 | `r04-peers-with-unknown-attribute` | case | pass | pass | not replayed | pass |
+| R4 | `r04-peers-with-unknown-attribute` | case | pass | pass | pass | pass |
 | R4 | `r04-unknown-attribute-400` |  | pass | pass | pass | pass |
 | R5 | `r05-read-only-not-written` |  | pass | pass | pass | pass |
 | R5 | `r05-write-only-not-in-tree` | case | pass | pass | pass | pass |
@@ -99,9 +99,9 @@ This table is the record of one replay; the lists the runners check on every run
 | R13 | `r13-path-added` | case | pass | pass |
 | R13 | `r13-reply-not-closed` |  | pass | pass |
 | R15 | `r15-empty-type-is-read` | case | pass | pass |
-| R16 | `r16-any-frame-answers-the-ping` |  | pass | not replayed |
-| R16 | `r16-device-at-rest-is-kept` |  | pass | not replayed |
-| R16 | `r16-silent-device-is-left` |  | pass | not replayed |
+| R16 | `r16-any-frame-answers-the-ping` |  | pass | pass |
+| R16 | `r16-device-at-rest-is-kept` |  | pass | pass |
+| R16 | `r16-silent-device-is-left` |  | pass | pass |
 
 ## Totals
 
@@ -110,7 +110,7 @@ This table is the record of one replay; the lists the runners check on every run
 | asio | 39 | 0 | 3 | 4 | 1 |
 | classic | 39 | 0 | 3 | 4 | 1 |
 | mirror | 28 | 0 | 0 | 0 | 0 |
-| prism-oscquery | 64 | 0 | 1 | 4 | 1 |
+| prism-oscquery | 69 | 0 | 1 | 4 | 1 |
 | ossia-juce | 33 | 0 | 9 | 4 | 1 |
 
 ## What fails

@@ -7,8 +7,8 @@ Julien Bayle, PRISM (CNRS), https://www.prism.cnrs.fr/
 
 | Package | Latest version | Documentation | Changes | Binaries |
 |---|---|---|---|---|
-| ossia-prism (Max) | `2.1.0+prism.20` | [this README](#ossia-prism-for-max) | [CHANGELOG](CHANGELOG.md) | [Release `v2.1.0+prism.20`](https://gitlab.prism.cnrs.fr/labo/outils/libossia/-/releases/v2.1.0%2Bprism.20) |
-| ossia (PRISM), `io.ossia.ossia-unity` (Unity) | `2.1.0+prism.20` | [README](src/ossia-unity3d/README.md) | [CHANGELOG](CHANGELOG.md) | [Release `v2.1.0+prism.20`](https://gitlab.prism.cnrs.fr/labo/outils/libossia/-/releases/v2.1.0%2Bprism.20) |
+| ossia-prism (Max) | `2.1.0+prism.21` | [this README](#ossia-prism-for-max) | [CHANGELOG](CHANGELOG.md) | [Release `v2.1.0+prism.21`](https://gitlab.prism.cnrs.fr/labo/outils/libossia/-/releases/v2.1.0%2Bprism.21) |
+| ossia (PRISM), `io.ossia.ossia-unity` (Unity) | `2.1.0+prism.21` | [README](src/ossia-unity3d/README.md) | [CHANGELOG](CHANGELOG.md) | [Release `v2.1.0+prism.21`](https://gitlab.prism.cnrs.fr/labo/outils/libossia/-/releases/v2.1.0%2Bprism.21) |
 
 Both are published for macOS universal (Apple Silicon and Intel); Windows x64 to come, same version, added to the Release later. Every version is on the [Releases](https://gitlab.prism.cnrs.fr/labo/outils/libossia/-/releases) page. Questions and defects: the [issues](https://gitlab.prism.cnrs.fr/labo/outils/libossia/-/issues) of this repository.
 
@@ -242,7 +242,7 @@ The help patcher (right click on the object, Open Help) has three tabs: Basic, S
 
 ### What PRISM adds to ossia 2.1.0
 
-Everything `2.1.0+prism.1` to `2.1.0+prism.20` add to ossia 2.1.0, one line per function: the fixes are here too, since a function that now works is what they add. **Since** is the version that brought it, from the [CHANGELOG](CHANGELOG.md) (`.N` for `2.1.0+prism.N`). `.N (unreleased)` marks what the sources hold and no Release has yet; its section of the CHANGELOG is `[Unreleased]`. **Documentation**: a section of this README or of the [Unity README](src/ossia-unity3d/README.md), or the help or the reference page of the object in Max (`src/ossia-max/help`, `src/ossia-max/docs/refpages`). **Proven by**: a test of this repository: a name in `tests/C/unit-tests/unit-tests-c-network.cpp` (`C API: ...`), `tests/Network/V8ConnectorTest.cpp`, `tests/Network/OSCQueryTest.cpp` or `tests/Network/OSCQueryColorTest.cpp`, a line of `tests/Max/check_max.py`, or `Class.Method` under `src/ossia-unity3d/Tests`. "No automated test" says so where a function has none.
+Everything `2.1.0+prism.1` to `2.1.0+prism.21` add to ossia 2.1.0, one line per function: the fixes are here too, since a function that now works is what they add. **Since** is the version that brought it, from the [CHANGELOG](CHANGELOG.md) (`.N` for `2.1.0+prism.N`). `.N (unreleased)` marks what the sources hold and no Release has yet; its section of the CHANGELOG is `[Unreleased]`. **Documentation**: a section of this README or of the [Unity README](src/ossia-unity3d/README.md), or the help or the reference page of the object in Max (`src/ossia-max/help`, `src/ossia-max/docs/refpages`). **Proven by**: a test of this repository: a name in `tests/C/unit-tests/unit-tests-c-network.cpp` (`C API: ...`), `tests/Network/V8ConnectorTest.cpp`, `tests/Network/OSCQueryTest.cpp` or `tests/Network/OSCQueryColorTest.cpp`, a line of `tests/Max/check_max.py`, or `Class.Method` under `src/ossia-unity3d/Tests`. "No automated test" says so where a function has none.
 
 #### Max package
 
@@ -312,6 +312,13 @@ Everything `2.1.0+prism.1` to `2.1.0+prism.20` add to ossia 2.1.0, one line per 
 | A client whose Live-sized server reloads does not hold Max: the device let go is destroyed on a thread of its own | `client_mirror.cpp`: `release_device`; `client::disconnect` | .15 | CHANGELOG, `[2.1.0+prism.15]` | `[device-released]`; in Max, the large tree bench restarted under a client: 148 to 184 ms before, under 9 ms after |
 | `namespace` on a large tree sent in slices of 10 ms of the main thread, ended by `namespace_done` | `node_base.cpp`: `get_namespace`, `output_namespace_slice` | .15 | [Large trees](#large-trees); reference of `ossia.client` | in Max, 342,992 parameters: the main thread held 5.5 s before, 0.25 to 0.28 s after; no test outside Max |
 | The load example of `ossia.v8connector` connects by itself when it opens | `examples/ossia.v8connector.load.maxpat` (`[deferlow]`) | .15 | its comments | in Max 9.2, 3 openings of 3 without a line in the console (3 of 3 with `Could not connect` before) |
+| A device announced on several interfaces stays until it is withdrawn from all of them | `client_mirror.cpp` | .21 | CHANGELOG, `[2.1.0+prism.21]` | `[mdns-one-interface]`, `[mdns-counted-twice]` of `tests/Network/ReproMdnsTest.cpp` |
+| `expose oscquery` on a WebSocket port already taken fails, the `expose` of the dumpout outlet gives 0, and nothing is announced | `ossia.device` | .21 | CHANGELOG, `[2.1.0+prism.21]`, Behavior changes | `[listen-taken]` (the server under it) |
+| The end of `@hold` puts out what the parameter holds, the gesture going on | `@hold` of `ossia.parameter` | .21 | CHANGELOG, `[2.1.0+prism.21]` | `tests/Max/check_max.py` (`@hold 500, the gesture going on`) |
+| Under Overdrive, the flags of an inlet (`set`, the push) are those of the thread that pushes | the inlets of `ossia.parameter` and `ossia.remote` | .21 | CHANGELOG, `[2.1.0+prism.21]` | `[max-input-flags]` |
+| `ossia.client` calls its outlets on Max's threads only; a client freed while the mDNS listeners disconnect it, and a set output deferred to an `ossia.remote` freed meanwhile, do not crash | `client_mirror.cpp`, `@deferset` | .21 | CHANGELOG, `[2.1.0+prism.21]`; its Known issues (LB-5, LB-8) | `[mirror-polled-thread]`; `tests/Max/check_threads.py` (`osc`, `client`, `remote`) |
+| The name reported for a device is the one asked for; two queues of bundles for one device both serve; a lost server is probed off Max's main thread; a value received between a push and its bundle is not overwritten | `client_mirror.cpp`, `device_bundles.cpp` | .21 | CHANGELOG, `[2.1.0+prism.21]` | `oscquery_directory_announced_name_not_a_stale_one`, `device_bundles_two_queues`, `oscquery_link_probe_off_the_tick`, `device_bundles_crossing`, `[bundle-crossing]` |
+| `@feedback 0` of `ossia.client` is kept when the client connects again | `ossia.client` | .21 | CHANGELOG, `[2.1.0+prism.21]` | no test |
 
 #### Unity package
 
@@ -350,6 +357,11 @@ Everything `2.1.0+prism.1` to `2.1.0+prism.20` add to ossia 2.1.0, one line per 
 | A Remote gets the value of a node the device adds once, then once for each change | `Ossia.Remote`, `oscquery_mirror.cpp` | .11 | [Unity README, Following a device](src/ossia-unity3d/README.md#following-a-device); [Known defects](#differences-from-ossia-210) | `ClientTests.AddressAddedLaterGetsItsValueOnce` |
 | A Client gets only the addresses its Remotes listen to | `Ossia.Client`, `Ossia.Remote` | .12 | [Unity README, What happens](src/ossia-unity3d/README.md#what-happens) | `ClientTests.ClientGetsOnlyWhatItsRemotesListenTo`; `tests/Unity/cross/cross_run.py` (TouchDesigner server) |
 | `Parameter.GetValue()` of a parameter no Remote follows does not wait for the device | `Ossia.Parameter`, `ossia_parameter_get_value` | .12 | [Unity README, What happens](src/ossia-unity3d/README.md#what-happens) | `C API: reading a mirrored parameter nothing follows asks the server` |
+| A value a binding published is not applied again when it comes back; an array changed in place is sent | `impl/Published.cs` | .21 | CHANGELOG, `[2.1.0+prism.21]` | `SendUpdatesTests.DoubleAndArrayPublishedAreNotSetBack`, `tests/Unity/PublishedTest.cs` |
+| A change of a script not sent yet wins over a value received in the same frame | `impl/ParameterBindings.cs` | .21 | CHANGELOG, `[2.1.0+prism.21]` | `SendUpdatesTests.ChangeNotSentYetWinsOverAValueReceived` |
+| A value received in the frame whose bundle still carries a value published is held back until the bundle has left, then applied if newer, whatever order it and the echo come out in | `impl/ParameterBindings.cs`, `impl/Published.cs` | .21 | CHANGELOG, `[2.1.0+prism.21]` | `SendUpdatesTests.ValueReceivedWhileTheBundleWaitsKeepsFieldAndParameterTogether`, `ForwardTests.ClientValueQueuedWithTheEchoIsApplied`, `ForwardTests.ClientValueQueuedWithTheEchoIsAppliedWithoutBundles`, `ForwardTests.CrossedWritesConverge` |
+| The Client waits for a large tree up to 35 s, and stops waiting when disconnected | `Client.treeTimeoutMs` | .21 | CHANGELOG, `[2.1.0+prism.21]` | `ClientTests.LargeTreeIsWaitedFor`, `ClientTests.DisconnectWhileTheTreeComesDoesNotHold`, `[large-tree-c]` |
+| The device sends its bundles, and withdraws its announcement when Play stops | the server of the C API | .21 | CHANGELOG, `[2.1.0+prism.21]` | `[server-bundles]`, `[server-bundle-split]`, `[zeroconf-stop]` |
 
 #### The core, the C API and the tools
 
@@ -407,13 +419,43 @@ Everything `2.1.0+prism.1` to `2.1.0+prism.20` add to ossia 2.1.0, one line per 
 | A UDP receiver receives on a socket numbered 1024 (`FD_SETSIZE`) or more, for OSC, Minuit and OSCQuery | `poll_multiplexer.hpp`: `poll_receive_multiplexer`; `osc::receiver` | .18 | CHANGELOG, `[2.1.0+prism.18]` | `[fdsetsize]` (a receiver, an OSC device, an OSCQuery mirror, 1029 descriptors held) |
 | A receive loop that keeps failing waits, logs and gives up after 8 failures, and its receiver stops at once | `receiver.hpp`: `osc::receiver::run_impl` | .18 | CHANGELOG, `[2.1.0+prism.18]` | `OSC receiver: a receive loop that keeps failing gives up` |
 | `HOST_INFO` asked over HTTP gives in `WS_IP` the address the server is reached on, and leaves `WS_IP` out rather than empty | `websocket_server_beast.cpp`: `get_local_ip`; `json_writer_detail.cpp`: `query_host_info` | .19 | CHANGELOG, `[2.1.0+prism.19]` | `[hostinfo-ws-ip]` (asio server and server of the C API) |
+| A node removed takes the `LISTEN` of its clients with it; the client of this library listens again on `PATH_ADDED` | `oscquery_server_asio.cpp`, `oscquery_server.cpp`; `oscquery_mirror.cpp` | .21 | CHANGELOG, `[2.1.0+prism.21]`, Breaking; [Differences from ossia 2.1.0](#differences-from-ossia-210) | `[removed-listen]`, `[listen-again]`; the frames `server/r06-*` and `client/r06-*` of `spec/` |
+| A WebSocket port already taken is an error, and nothing is announced | both servers | .21 | CHANGELOG, `[2.1.0+prism.21]`, Behavior changes | `[listen-taken]` |
+| A write-only parameter gives its value to no client; every check of `ACCESS` can be turned off, as in ossia | `set_apply_access()`, `get_apply_access()` | .21 | CHANGELOG, `[2.1.0+prism.21]` | `[access-write-only]`, `test_oscquery_access_applied`, `test_oscquery_access_off`; the frames `server/r05-write-only-*` |
+| The client pings its server every 5 s and leaves it after 15 s without a frame | `websocket_client_beast.cpp` | .21 | CHANGELOG, `[2.1.0+prism.21]`, Behavior changes; `spec/rules.md`, R16 | `[ws-client-idle]`; the frames `client/r16-*` |
+| `HOST_INFO`, `PEERS` and `HTML` asked with an unknown attribute answer 400 | `get_query_parser.hpp` | .21 | CHANGELOG, `[2.1.0+prism.21]`, Behavior changes; `spec/rules.md`, R4 | the frames `server/r04-*` |
+| A value written as JSON is not sent back to its writer; each write that crosses a value of the server is answered | both servers | .21 | CHANGELOG, `[2.1.0+prism.21]` | `[json-write]`, `[crossing-burst]`, `[simultaneous]` (but see Known issues of the CHANGELOG, N5) |
+| A client's UDP stream starts once what waits on its WebSocket has left | both servers | .21 | CHANGELOG, `[2.1.0+prism.21]` | `[stream-order]` |
+| Renaming a container keeps who listens under it; an attribute query does not write the tree under the node; a stream port above 65535 opens nothing | both servers | .21 | CHANGELOG, `[2.1.0+prism.21]` | `[rename-listen]`, `[attribute-container]`, `[streaming-port]` |
+| A renamed device is announced again under its new name | both servers | .21 | CHANGELOG, `[2.1.0+prism.21]` | `[device-renamed]` |
+| JSON that is no message is ignored, and a text nested deeper than 256 levels is not parsed | servers and client | .21 | CHANGELOG, `[2.1.0+prism.21]` | `[hostile-json]` |
+| The server of the C API sends its bundles, split under 1400 bytes as from the asio server, and withdraws its announcement when stopped | `oscquery_server.cpp` | .21 | CHANGELOG, `[2.1.0+prism.21]` | `[server-bundles]`, `[server-bundle-split]`, `[zeroconf-stop]` |
+| The client asks `/?HOST_INFO`, takes it without `NAME`, and streams over UDP when `OSC_TRANSPORT` is left out | `oscquery_mirror.cpp` | .21 | CHANGELOG, `[2.1.0+prism.21]` | `[host-info-plain]`, `[host-info-no-name]`, `[host-info-no-transport]`, `[host-info-race]` |
+| The client reads a node with an empty `TYPE`, a value answered as an array, and a node named by `PATH_ADDED` alone | `oscquery_mirror.cpp` | .21 | CHANGELOG, `[2.1.0+prism.21]` | `[json-map-mirror]`, `[value-array]`, `[path-added]` |
+| The answer to a read made after a crossing does not undo a newer value | `oscquery_mirror.cpp` | .21 | CHANGELOG, `[2.1.0+prism.21]` | `[late-answer]`, `[bundle-crossing]` |
+| A mirror connected again after `stop()` reads its server again; a polled mirror calls back on the polling thread | `oscquery_mirror.cpp` | .21 | CHANGELOG, `[2.1.0+prism.21]` | `[mirror-reconnect]`, `[mirror-polled-thread]` |
+| A WebSocket peer that does not read is left once 1 GiB waits for it, on the server and the client | `set_write_queue_limit` | .21 | CHANGELOG, `[2.1.0+prism.21]` | `[ws-queue-limit]` |
+| The devices of the C API made and freed from several threads; the reset of the library frees each one as `ossia_device_free` does | the table of the C devices; `ossia_device_reset_static` | .21 | CHANGELOG, `[2.1.0+prism.21]`, and its Known issues (F1 to F4) | `C API: devices made and freed from several threads`, `C API: a device is freed while its network threads apply values`, `C API: the reset of the library lets each parameter unhook its deleting callback` (`[reset-static]`, run apart) |
+| Waits for the tree of a server for a time given, and goes on waiting at the next call | `ossia_device_update_namespace_for` | .21 | `src/ossia-c/ossia-c.h`; CHANGELOG, `[2.1.0+prism.21]` | `[large-tree-c]` |
+| The PRISM OSCQuery specification 1.0.0, its frames, and what each implementation gives on them | `spec/` | .21 | `spec/rules.md`, `spec/conformance.md` | `[spec]` of `tests/Network/SpecFramesTest.cpp` |
+| The last value of each slot handed from one thread to another, without allocating, locking or waiting | `ossia::last_value_mailbox<T>` | .21 | CHANGELOG, `[2.1.0+prism.21]` | `tests/Detail/LastValueMailboxTest.cpp` |
+| At most one value per key per interval, the last one always leaving | `ossia::rate_cap<Value>` | .21 | CHANGELOG, `[2.1.0+prism.21]` | `tests/Detail/RateCapTest.cpp` |
+| How the PRISM products and the releases build this library | `tools/prism/` | .21 | [`tools/prism/README.md`](tools/prism/README.md) | `tools/prism/test.sh` |
 
 
 ### Differences from ossia 2.1.0
 
-State on 2026-11-24, `2.1.0+prism.20`; the changes of the Unity package and of the C API are in the [CHANGELOG](CHANGELOG.md). "Fixed" means fixed in ossia-prism, not in ossia.
+State on 2026-12-03, `2.1.0+prism.21`; the changes of the Unity package and of the C API are in the [CHANGELOG](CHANGELOG.md). "Fixed" means fixed in ossia-prism, not in ossia.
 
 Since `2.1.0+prism.14` the base is not ossia 2.1.0 as released but its pull request [ossia#876](https://github.com/ossia/libossia/pull/876): the WebSocket server and client are Boost.Beast, `websocket_server.hpp` and `websocket_client.hpp` are gone, and the sockets speak IPv6, except the OSCQuery server, which listens on IPv4 as in ossia 2.1.0 (a client that came over IPv6 got no values, the OSC side being IPv4; the dual stack stays behind `set_dual_stack`, which nothing of the packages sets). Every difference below is a difference from ossia, not from that branch, and each one is on it with its test; the CHANGELOG, `[2.1.0+prism.14]`, says which of them had to be written again for it.
+
+Changed in `2.1.0+prism.21` (details, measures and what stops working: the CHANGELOG, `[2.1.0+prism.21]`; tests: the table above):
+
+- **A node removed takes the `LISTEN` of its clients with it** (`oscquery_server_asio.cpp`, `oscquery_server.cpp`): a node created again at its address is followed only once the client sends `LISTEN` again, which `ossia.client` and the Unity client do on `PATH_ADDED` (`oscquery_mirror.cpp`). A client that does not handle `PATH_ADDED` stops receiving it. ossia's server sends every value to every client, `LISTEN` or not.
+- **A WebSocket port already taken is an error** (both servers): `expose oscquery` prints "can't connect, port might be already in use" and the `expose` of the dumpout outlet gives 0, and the device is announced over mDNS only once it listens. Until `2.1.0+prism.20` the server listened nowhere without a word, and the device was announced at the port of the program that held it.
+- **A write-only parameter (`ACCESS` 2) gives its value to no client**: its `VALUE` is left out of the tree, and what is written to it is not sent to who listens. `set_apply_access(false)` turns every check of `ACCESS` off, as in ossia, where clients read and write every parameter.
+- **The client pings its server every 5 s and leaves it after 15 s without any frame** (`websocket_client_beast.cpp`): a server gone without closing (machine off, cable out) is seen, which it never was until `2.1.0+prism.20`.
+- **`HOST_INFO`, `PEERS` and `HTML` asked with an attribute the server does not know answer 400** (`get_query_parser.hpp`), as a node attribute already did.
 
 Changed in `2.1.0+prism.20` (details, measures and what stops working: the CHANGELOG, `[2.1.0+prism.20]`; tests: the table above):
 

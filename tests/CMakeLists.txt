@@ -262,6 +262,8 @@ endif()
 if(OSSIA_C)
   ossia_add_test(devices_c  "${CMAKE_CURRENT_SOURCE_DIR}/C/unit-tests/unit-tests-devices.cpp")
   ossia_add_test(api_c      "${CMAKE_CURRENT_SOURCE_DIR}/C/unit-tests/unit-tests-c-api.cpp")
+  # Apart: the reset frees every device of the C API, those the other cases leave too
+  add_test(NAME ossia_target_api_c_reset_static COMMAND ossia_api_c "[reset-static]")
   ossia_add_test(presets_c  "${CMAKE_CURRENT_SOURCE_DIR}/C/unit-tests/unit-tests-presets.cpp")
   if(OSSIA_PROTOCOL_OSCQUERY)
     ossia_add_test(network_c "${CMAKE_CURRENT_SOURCE_DIR}/C/unit-tests/unit-tests-c-network.cpp")

@@ -242,9 +242,76 @@ std::shared_ptr<ossia::net::generic_device> oscquery_connect_attempt::take()
   return std::move(m_state->device);
 }
 
+namespace
+{
+// Whether the instance is announced now, on any interface: a browse of its
+// own, ended after check_ms with nothing new
+bool announced_now(const std::string& name)
+{
+  try
+  {
+    servus::Servus browser{"_oscjson._tcp"};
+    const auto names
+        = browser.discover(servus::Interface::IF_ALL, oscquery_directory::check_ms);
+    return std::find(names.begin(), names.end(), name) != names.end();
+  }
+  catch(...)
+  {
+    // Not known: kept, as before the check
+    return true;
+  }
+}
+}
+
 struct oscquery_directory::impl final : servus::Listener
 {
   using clock = std::chrono::steady_clock;
+  // Whether an instance is announced now, asked on a thread of its own: the
+  // thread that polls does not wait for it
+  struct presence_check
+  {
+    struct state
+    {
+      std::atomic_bool done{false};
+      bool present{true};
+    };
+    std::shared_ptr<state> st = std::make_shared<state>();
+    std::thread thread;
+    // The events of the entry when it was asked: a later one makes it stale
+    unsigned gen{};
+
+    presence_check(
+        std::function<bool(const std::string&)> announced, std::string name,
+        unsigned asked_at)
+        : gen{asked_at}
+    {
+      thread = std::thread([s = st, f = std::move(announced), n = std::move(name)] {
+        bool present = true;
+        try
+        {
+          present = f(n);
+        }
+        catch(...)
+        {
+        }
+        s->present = present;
+        s->done = true;
+      });
+    }
+    bool done() const { return st->done; }
+    bool present() const { return st->present; }
+    // A check not done is left to end on its own: it holds its state
+    ~presence_check()
+    {
+      if(!thread.joinable())
+        return;
+      if(st->done)
+        thread.join();
+      else
+        thread.detach();
+    }
+  };
+
   struct entry
   {
     std::string host;
@@ -258,6 +325,17 @@ struct oscquery_directory::impl final : servus::Listener
     bool wanted{};
     // The last build failed
     bool failed{};
+    // The interfaces it is announced on: the system's browser reports an
+    // instance once per interface, its addition as its withdrawal. A server
+    // withdrawn from one (a VM stopped, the Wi-Fi off) and still announced
+    // on another is still there.
+    int interfaces{};
+    // Withdrawn while still counted on some interface: Servus may have
+    // counted one announcement twice, so it is checked (set_presence_check)
+    bool suspect{};
+    // Announcements and withdrawals seen
+    unsigned gen{};
+    std::unique_ptr<presence_check> check;
   };
 
   servus::Servus service{"_oscjson._tcp"};
@@ -278,6 +356,10 @@ struct oscquery_directory::impl final : servus::Listener
   // Builds that ended their use (device removed or announced elsewhere):
   // released once their thread is done.
   std::vector<std::pair<std::string, std::unique_ptr<oscquery_connect_attempt>>> abandoned;
+  // Whether an instance is announced now (set_presence_check)
+  std::function<bool(const std::string&)> presence = announced_now;
+  // Checks whose entry went: released once done, never waited for by poll
+  std::vector<std::unique_ptr<presence_check>> abandoned_checks;
   // Set by shutdown: no build starts or ends any more.
   bool stopped{};
 
@@ -325,6 +407,8 @@ struct oscquery_directory::impl final : servus::Listener
   {
     if(e.attempt)
       abandoned.emplace_back(e.url, std::move(e.attempt));
+    if(e.check)
+      abandoned_checks.push_back(std::move(e.check));
   }
 };
 
@@ -397,14 +481,54 @@ oscquery_directory::changes oscquery_directory::poll()
         e.next_try = now;
         e.attempt = d.take_abandoned(url);
       }
+      e.interfaces++;
+      e.gen++;
     }
     else if(auto it = d.entries.find(name); it != d.entries.end())
     {
-      d.abandon(it->second);
-      released.devices.push_back(std::move(it->second.device));
+      // Gone once withdrawn from every interface it was announced on; still
+      // counted on one, checked
+      auto& e = it->second;
+      e.gen++;
+      if(--e.interfaces > 0)
+      {
+        e.suspect = true;
+        continue;
+      }
+      d.abandon(e);
+      released.devices.push_back(std::move(e.device));
       d.entries.erase(it);
       out.removed.push_back(name);
     }
+  }
+
+  // The withdrawals checked: a device no longer announced anywhere goes. A
+  // check asked before the last event of its entry is asked again.
+  std::vector<std::string> absent;
+  for(auto& [name, e] : d.entries)
+  {
+    if(e.check && e.check->done())
+    {
+      const bool current = e.check->gen == e.gen;
+      const bool present = e.check->present();
+      e.check.reset();
+      if(current)
+      {
+        e.suspect = false;
+        if(!present)
+          absent.push_back(name);
+      }
+    }
+    if(e.suspect && !e.check)
+      e.check = std::make_unique<impl::presence_check>(d.presence, name, e.gen);
+  }
+  for(const auto& name : absent)
+  {
+    auto it = d.entries.find(name);
+    d.abandon(it->second);
+    released.devices.push_back(std::move(it->second.device));
+    d.entries.erase(it);
+    out.removed.push_back(name);
   }
 
   for(auto& [name, e] : d.entries)
@@ -446,6 +570,7 @@ oscquery_directory::changes oscquery_directory::poll()
   }
 
   std::erase_if(d.abandoned, [](const auto& a) { return a.second->done(); });
+  std::erase_if(d.abandoned_checks, [](const auto& c) { return c->done(); });
   return out;
 }
 
@@ -454,6 +579,7 @@ void oscquery_directory::shutdown()
   auto& d = *m_impl;
   std::vector<std::unique_ptr<oscquery_connect_attempt>> attempts;
   std::vector<std::shared_ptr<ossia::net::generic_device>> devices;
+  std::vector<std::unique_ptr<impl::presence_check>> checks;
   {
     std::lock_guard lock{d.mutex};
     if(d.stopped)
@@ -465,10 +591,15 @@ void oscquery_directory::shutdown()
         attempts.push_back(std::move(e.attempt));
       if(e.device)
         devices.push_back(e.device);
+      if(e.check)
+        checks.push_back(std::move(e.check));
     }
     for(auto& a : d.abandoned)
       attempts.push_back(std::move(a.second));
     d.abandoned.clear();
+    for(auto& c : d.abandoned_checks)
+      checks.push_back(std::move(c));
+    d.abandoned_checks.clear();
   }
   // The builds stop while the devices do; given up after abandon_after
   // together, not each in turn
@@ -485,6 +616,17 @@ void oscquery_directory::shutdown()
     a->abandon();
   }
   attempts.clear();
+  // The checks of withdrawals too: one not done by then is left to end on its own
+  for(auto& c : checks)
+    while(!c->done() && std::chrono::steady_clock::now() < deadline)
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  checks.clear();
+}
+
+void oscquery_directory::set_presence_check(std::function<bool(const std::string&)> announced)
+{
+  std::lock_guard lock{m_impl->mutex};
+  m_impl->presence = std::move(announced);
 }
 
 void oscquery_directory::inject(bool added, std::string name, std::string host, std::string port)

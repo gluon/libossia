@@ -107,6 +107,10 @@ namespace Ossia
       IntPtr device);
 
     [DllImport ("ossia")]
+    public static extern int ossia_device_update_namespace_for (
+      IntPtr device, int timeout_ms);
+
+    [DllImport ("ossia")]
     public static extern int ossia_device_connected (
       IntPtr device);
 

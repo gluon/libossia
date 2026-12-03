@@ -16,7 +16,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <future>
 #include <mutex>
+#include <optional>
 
 struct ossia_protocol
 {
@@ -30,6 +32,8 @@ struct ossia_protocol
 struct ossia_device
 {
   std::shared_ptr<ossia::net::device_base> device;
+  // The reading of the tree ossia_device_update_namespace_for waits for
+  std::optional<std::future<void>> update;
 };
 
 struct ossia_domain

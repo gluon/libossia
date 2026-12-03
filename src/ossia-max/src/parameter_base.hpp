@@ -1,5 +1,6 @@
 #pragma once
 #include <chrono>
+#include <ossia-max/src/input_flags.hpp>
 #include <ossia-max/src/object_base.hpp>
 
 namespace ossia
@@ -72,7 +73,8 @@ public:
   long m_min_size{};
   long m_max_size{};
 
-  bool m_set_flag{};
+  // A value of the inlet being pushed, with "set" or not
+  input_flags m_input;
 
   /**
    * @brief t_obj_base::push : push a value to a node
@@ -103,8 +105,6 @@ public:
   long m_hold{};
   std::chrono::steady_clock::time_point m_last_input{};
   void* m_hold_clock{};
-  // During a push from the inlet: its own value is not held
-  bool m_inputting{};
   bool holding(std::chrono::steady_clock::time_point now) const
   {
     return m_hold > 0 && now - m_last_input < std::chrono::milliseconds(m_hold);

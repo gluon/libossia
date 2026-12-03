@@ -146,6 +146,7 @@ public:
 
   // static void register_nodes(ossia_max* x);
   static void discover_network_devices(ossia_max* x);
+  static void browse_network_devices(ossia_max* x);
   // Max quits (quittask): the network threads stop before exit() destroys
   // the statics of the library
   static void quit(ossia_max* x);
@@ -243,6 +244,7 @@ public:
 
   void* m_reg_clock{};
   static void* s_browse_clock;
+  static void* s_browse_qelem;
 
   static ZeroconfOscqueryListener s_zeroconf_oscq_listener;
   static ZeroconfMinuitListener s_zeroconf_minuit_listener;

@@ -260,6 +260,9 @@ ossia_device_t ossia_device_create(ossia_protocol_t protocol, const char* name);
  * calls ossia_network_context_poll: free its device from that thread, or
  * while no thread polls its context.
  *
+ * While its parameters go, ossia_node_get_device still finds it: a callback
+ * of ossia_device_add_parameter_deleting_callback can remove itself.
+ *
  * @note Multithread guarantees: Safe
  */
 OSSIA_EXPORT
@@ -269,7 +272,11 @@ void ossia_device_free(ossia_device_t device);
  * @brief Free the global device table.
  *
  * The devices are automatically registered in a table.
- * This function frees and removes all the registered devices.
+ * This function frees and removes all the registered devices, each one as
+ * ossia_device_free does: a callback of
+ * ossia_device_add_parameter_deleting_callback can find its device with
+ * ossia_node_get_device and remove itself. A device it frees must not be
+ * freed by another thread at the same time.
  *
  * @note Multithread guarantees: Safe
  */
@@ -285,6 +292,28 @@ void ossia_device_reset_static();
  */
 OSSIA_EXPORT
 int ossia_device_update_namespace(ossia_device_t device);
+
+/**
+ * @brief Request the nodes of a server, and wait for them timeout_ms at most.
+ * @param device The device which must be updated.
+ * @param timeout_ms How long this call waits for the tree.
+ * @return 1 once the tree is read, 0 when it could not be read, -1 while it
+ * is still on its way: a next call goes on waiting for the same reading.
+ *
+ * ossia_device_update_namespace waits 3 s for the tree of an OSCQuery server,
+ * and a server of a large tree may take longer to send it. This function
+ * lets the caller choose how long it waits, in steps short enough to give up
+ * between two of them: to give up, free the device.
+ *
+ * Other protocols than the OSCQuery client: as ossia_device_update_namespace,
+ * 1 or 0, never -1.
+ *
+ * @see ossia::net::protocol_base::update_async
+ * @note Multithread guarantees: one thread at a time per device.
+ */
+OSSIA_EXPORT
+int ossia_device_update_namespace_for(ossia_device_t device, int timeout_ms);
+#define OSSIA_C_HAS_UPDATE_NAMESPACE_FOR 1
 
 /**
  * @brief Whether the device is connected to its server.
