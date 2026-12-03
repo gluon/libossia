@@ -22,7 +22,9 @@
 #include <boost/beast/http.hpp>
 #include <boost/beast/websocket.hpp>
 
+#if !defined(_WIN32)
 #include <unistd.h>
+#endif
 
 #include <algorithm>
 #include <atomic>
@@ -796,8 +798,13 @@ inline void bench_server::path_changed(const std::string& path)
 // ---------------------------------------------------------------------------
 // The client's established TCP connections to the server, counted by lsof
 // on this process: the connections whose remote end is the server's port.
+// -1 under Windows, which has no lsof: the sampler then records nothing.
 inline int lsof_client_connections(uint16_t port)
 {
+#if defined(_WIN32)
+  (void)port;
+  return -1;
+#else
   const std::string cmd = "lsof -nP -a -p " + std::to_string(getpid()) + " -iTCP:"
                           + std::to_string(port) + " -sTCP:ESTABLISHED 2>/dev/null";
   FILE* f = popen(cmd.c_str(), "r");
@@ -811,6 +818,7 @@ inline int lsof_client_connections(uint16_t port)
       n++;
   pclose(f);
   return n;
+#endif
 }
 
 struct sampler
