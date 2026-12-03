@@ -26,14 +26,21 @@ namespace Ossia
     // The values SendUpdates pushed that have not come back yet
     readonly Published published = new Published ();
     // The frame whose bundle carries the last value published, sent at the
-    // end of it by the Controller
+    // end of it by the Controller; -1 when the value left at once (no
+    // bundles, or no Controller)
     int pendingFrame = -1;
-    // A value published that has not come back yet, published in this frame
-    // or the one before: still in the bundle, or not back from it. Older, it
-    // is a value whose message was lost, and holds nothing.
+    // A value published that is still in the bundle of this frame: newer
+    // than a value received now, it wins. Once the bundle has left, the
+    // parameter holds the newest value: a value received older than the
+    // bundle is no longer the parameter's (Replaced), a newer one is applied.
+    // Whether the echo of the bundle has come back tells nothing then: the
+    // Controller's queue keeps the order of each thread, not the order
+    // between them, and gives a value a client sent after the bundle, put
+    // there by the network thread of the server, before the echo, put there
+    // by the main thread when the bundle left.
     bool Pending ()
     {
-      return published.Any && Time.frameCount - pendingFrame <= 1;
+      return published.Any && pendingFrame == Time.frameCount;
     }
 
     public OssiaEnabledField (FieldInfo f, string attr, OssiaEnabledComponent par, ossia_type t)
@@ -99,7 +106,7 @@ namespace Ossia
       if (!Published.Same (val, previousValue)) {
         previousValue = Published.Snapshot (val);
         published.Add (Published.Snapshot (val));
-        pendingFrame = controller != null ? Time.frameCount : -1;
+        pendingFrame = controller != null && controller.bundles ? Time.frameCount : -1;
         if (controller != null)
           controller.Publish (ossia_parameter, new Value (val));
         else
@@ -122,15 +129,13 @@ namespace Ossia
     object previousValue;
     // The values SendUpdates pushed that have not come back yet
     readonly Published published = new Published ();
-    // The frame whose bundle carries the last value published, sent at the
-    // end of it by the Controller
+    // As for a field: the frame whose bundle carries the last value
+    // published, -1 when it left at once
     int pendingFrame = -1;
-    // A value published that has not come back yet, published in this frame
-    // or the one before: still in the bundle, or not back from it. Older, it
-    // is a value whose message was lost, and holds nothing.
+    // As for a field: a value published still in the bundle of this frame
     bool Pending ()
     {
-      return published.Any && Time.frameCount - pendingFrame <= 1;
+      return published.Any && pendingFrame == Time.frameCount;
     }
 
     public OssiaEnabledProperty (PropertyInfo f, string attr, OssiaEnabledComponent par, ossia_type t)
@@ -187,7 +192,7 @@ namespace Ossia
         if (!Published.Same (val, previousValue)) {
           previousValue = Published.Snapshot (val);
           published.Add (Published.Snapshot (val));
-          pendingFrame = controller != null ? Time.frameCount : -1;
+          pendingFrame = controller != null && controller.bundles ? Time.frameCount : -1;
           if (controller != null)
             controller.Publish (ossia_parameter, new Value (val));
           else
