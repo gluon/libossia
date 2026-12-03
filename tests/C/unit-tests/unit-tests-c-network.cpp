@@ -27,14 +27,7 @@
 #include <spdlog/sinks/ostream_sink.h>
 #include <boost/beast/websocket/detail/hybi13.hpp>
 
-#include <arpa/inet.h>
-#include <fcntl.h>
-#include <ifaddrs.h>
-#include <net/if.h>
-#include <netinet/in.h>
-#include <sys/select.h>
-#include <sys/socket.h>
-#include <unistd.h>
+#include "../../Network/TestSockets.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -69,13 +62,13 @@ uint16_t free_port_in_range(bool tcp)
   for(int i = 0; i <= last - first; i++)
   {
     const int port = first + (next++ % (last - first + 1));
-    int fd = ::socket(AF_INET, tcp ? SOCK_STREAM : SOCK_DGRAM, 0);
+    int fd = int(::socket(AF_INET, tcp ? SOCK_STREAM : SOCK_DGRAM, 0));
     sockaddr_in addr{};
     addr.sin_family = AF_INET;
     addr.sin_addr.s_addr = htonl(INADDR_ANY);
     addr.sin_port = htons(port);
     const bool ok = ::bind(fd, (sockaddr*)&addr, sizeof(addr)) == 0;
-    ::close(fd);
+    test_sockets::close_socket(fd);
     if(ok)
       return static_cast<uint16_t>(port);
   }
@@ -86,7 +79,7 @@ uint16_t free_port(bool tcp)
 {
   if(const auto port = free_port_in_range(tcp))
     return port;
-  int fd = ::socket(AF_INET, tcp ? SOCK_STREAM : SOCK_DGRAM, 0);
+  int fd = int(::socket(AF_INET, tcp ? SOCK_STREAM : SOCK_DGRAM, 0));
   sockaddr_in addr{};
   addr.sin_family = AF_INET;
   addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
@@ -94,7 +87,7 @@ uint16_t free_port(bool tcp)
   ::bind(fd, (sockaddr*)&addr, sizeof(addr));
   socklen_t len = sizeof(addr);
   ::getsockname(fd, (sockaddr*)&addr, &len);
-  ::close(fd);
+  test_sockets::close_socket(fd);
   return ntohs(addr.sin_port);
 }
 
@@ -133,25 +126,12 @@ ossia_parameter_t find_parameter(ossia_device_t dev, const char* path)
 // empty if it has none
 std::string other_ipv4()
 {
-  std::string found;
   if(std::getenv("OSSIA_TEST_NO_OTHER_INTERFACE"))
-    return found;
-  ifaddrs* addrs{};
-  if(::getifaddrs(&addrs) != 0)
-    return found;
-  for(auto a = addrs; a && found.empty(); a = a->ifa_next)
-  {
-    if(!a->ifa_addr || a->ifa_addr->sa_family != AF_INET || !(a->ifa_flags & IFF_UP))
-      continue;
-    auto in = reinterpret_cast<sockaddr_in*>(a->ifa_addr)->sin_addr;
-    if((ntohl(in.s_addr) >> 24) == 127)
-      continue;
-    char buf[INET_ADDRSTRLEN];
-    ::inet_ntop(AF_INET, &in, buf, sizeof(buf));
-    found = buf;
-  }
-  ::freeifaddrs(addrs);
-  return found;
+    return {};
+  for(const auto& i : test_sockets::ipv4_interfaces())
+    if(i.up && (i.host_order >> 24) != 127)
+      return i.address;
+  return {};
 }
 
 // How long the warm-up waits for its datagram
@@ -168,7 +148,7 @@ constexpr int warm_up_ms = 10000;
 // not held. Returns whether the warm-up arrived.
 bool warm_up_from(const std::string& other, int timeout_ms)
 {
-  int in = ::socket(AF_INET, SOCK_DGRAM, 0);
+  int in = int(::socket(AF_INET, SOCK_DGRAM, 0));
   sockaddr_in addr{};
   addr.sin_family = AF_INET;
   addr.sin_addr.s_addr = htonl(INADDR_ANY);
@@ -176,10 +156,10 @@ bool warm_up_from(const std::string& other, int timeout_ms)
   if(::bind(in, (sockaddr*)&addr, sizeof(addr)) != 0
      || ::getsockname(in, (sockaddr*)&addr, &len) != 0)
   {
-    ::close(in);
+    test_sockets::close_socket(in);
     return false;
   }
-  ::fcntl(in, F_SETFL, O_NONBLOCK);
+  test_sockets::set_nonblocking(in);
   sockaddr_in to{}, from{};
   to.sin_family = from.sin_family = AF_INET;
   to.sin_port = addr.sin_port;
@@ -190,10 +170,10 @@ bool warm_up_from(const std::string& other, int timeout_ms)
   while(!received
         && std::chrono::steady_clock::now() - start < std::chrono::milliseconds(timeout_ms))
   {
-    int out = ::socket(AF_INET, SOCK_DGRAM, 0);
+    int out = int(::socket(AF_INET, SOCK_DGRAM, 0));
     if(::bind(out, (sockaddr*)&from, sizeof(from)) == 0)
       ::sendto(out, "warm-up", 7, 0, (sockaddr*)&to, sizeof(to));
-    ::close(out);
+    test_sockets::close_socket(out);
     for(int i = 0; i < 20 && !received; i++)
     {
       char buf[64];
@@ -202,7 +182,7 @@ bool warm_up_from(const std::string& other, int timeout_ms)
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
   }
-  ::close(in);
+  test_sockets::close_socket(in);
   return received;
 }
 
@@ -210,53 +190,16 @@ bool warm_up_from(const std::string& other, int timeout_ms)
 // message of a failed test
 std::string interface_of(const std::string& ip)
 {
-  std::string found = "no interface";
-  ifaddrs* addrs{};
-  if(::getifaddrs(&addrs) != 0)
-    return found;
-  for(auto a = addrs; a; a = a->ifa_next)
-  {
-    if(!a->ifa_addr || a->ifa_addr->sa_family != AF_INET)
-      continue;
-    char buf[INET_ADDRSTRLEN];
-    ::inet_ntop(AF_INET, &reinterpret_cast<sockaddr_in*>(a->ifa_addr)->sin_addr, buf, sizeof(buf));
-    if(ip == buf)
-    {
-      found = std::string(a->ifa_name) + ((a->ifa_flags & IFF_UP) ? " up" : " down")
-              + ((a->ifa_flags & IFF_RUNNING) ? " running" : " not running");
-      break;
-    }
-  }
-  ::freeifaddrs(addrs);
-  return found;
+  for(const auto& i : test_sockets::ipv4_interfaces())
+    if(i.address == ip)
+      return i.name + (i.up ? " up" : " down") + (i.running ? " running" : " not running");
+  return "no interface";
 }
 
 // Whether a TCP connection to ip:port is accepted within 500 ms
 bool tcp_connects(const std::string& ip, uint16_t port)
 {
-  int fd = ::socket(AF_INET, SOCK_STREAM, 0);
-  ::fcntl(fd, F_SETFL, O_NONBLOCK);
-  sockaddr_in addr{};
-  addr.sin_family = AF_INET;
-  addr.sin_port = htons(port);
-  ::inet_pton(AF_INET, ip.c_str(), &addr.sin_addr);
-  bool ok = ::connect(fd, (sockaddr*)&addr, sizeof(addr)) == 0;
-  if(!ok && errno == EINPROGRESS)
-  {
-    fd_set w;
-    FD_ZERO(&w);
-    FD_SET(fd, &w);
-    timeval tv{0, 500000};
-    if(::select(fd + 1, nullptr, &w, nullptr, &tv) == 1)
-    {
-      int err = 0;
-      socklen_t len = sizeof(err);
-      ::getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &len);
-      ok = err == 0;
-    }
-  }
-  ::close(fd);
-  return ok;
+  return test_sockets::connects_within(ip, port, 500);
 }
 
 // Sends "<address> <f>" in one datagram to ip:port
@@ -273,13 +216,14 @@ std::string osc_float_message(const std::string& address, float f)
   return m;
 }
 
-// 0 when the datagram left, the errno of sendto otherwise
+// 0 when the datagram left, the error of sendto otherwise (errno, or
+// WSAGetLastError() on Windows)
 int send_osc_float(
     const std::string& ip, uint16_t port, const std::string& address, float f,
     const std::string& from_ip = {}, uint16_t from_port = 0)
 {
   const auto m = osc_float_message(address, f);
-  int fd = ::socket(AF_INET, SOCK_DGRAM, 0);
+  int fd = int(::socket(AF_INET, SOCK_DGRAM, 0));
   sockaddr_in addr{};
   addr.sin_family = AF_INET;
   addr.sin_port = htons(port);
@@ -293,33 +237,32 @@ int send_osc_float(
     REQUIRE(::bind(fd, (sockaddr*)&from, sizeof(from)) == 0);
   }
   const auto n = ::sendto(fd, m.data(), m.size(), 0, (sockaddr*)&addr, sizeof(addr));
-  const int error = n < 0 ? errno : 0;
-  ::close(fd);
+  const int error = n < 0 ? test_sockets::last_error() : 0;
+  test_sockets::close_socket(fd);
   return error;
 }
 
 // The body of the reply to GET <resource> on 127.0.0.1:port, empty on failure
 std::string http_get(uint16_t port, const std::string& resource)
 {
-  int fd = ::socket(AF_INET, SOCK_STREAM, 0);
+  int fd = int(::socket(AF_INET, SOCK_STREAM, 0));
   sockaddr_in addr{};
   addr.sin_family = AF_INET;
   addr.sin_port = htons(port);
   addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
   if(::connect(fd, (sockaddr*)&addr, sizeof(addr)) != 0)
   {
-    ::close(fd);
+    test_sockets::close_socket(fd);
     return {};
   }
-  timeval tv{2, 0};
-  ::setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+  test_sockets::set_timeout(fd, SO_RCVTIMEO, 2000);
   const std::string req = "GET " + resource + " HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n";
   ::send(fd, req.data(), req.size(), 0);
   std::string reply;
   char buf[4096];
-  for(ssize_t n; (n = ::recv(fd, buf, sizeof(buf), 0)) > 0;)
-    reply.append(buf, n);
-  ::close(fd);
+  for(long long n; (n = ::recv(fd, buf, sizeof(buf), 0)) > 0;)
+    reply.append(buf, std::size_t(n));
+  test_sockets::close_socket(fd);
   auto body = reply.find("\r\n\r\n");
   return body == std::string::npos ? std::string{} : reply.substr(body + 4);
 }
@@ -934,7 +877,7 @@ TEST_CASE("C API: ?PEERS gives each client and sender in full", "[network_c]")
   ossia_parameter_push_f(pa, 0.5f);
 
   // A sender that is not a client, from a port of its own
-  int fd = ::socket(AF_INET, SOCK_DGRAM, 0);
+  int fd = int(::socket(AF_INET, SOCK_DGRAM, 0));
   sockaddr_in local{};
   local.sin_family = AF_INET;
   local.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
@@ -959,7 +902,7 @@ TEST_CASE("C API: ?PEERS gives each client and sender in full", "[network_c]")
     for(int i = 0; i < 2; i++)
       ::sendto(fd, m.data(), m.size(), 0, (sockaddr*)&to, sizeof(to));
   }
-  ::close(fd);
+  test_sockets::close_socket(fd);
   REQUIRE(wait_for([&] { return value_of(find_parameter(s.dev, "/other")) == 0.25f; }, 2000));
   std::this_thread::sleep_for(std::chrono::milliseconds(200));
 
@@ -1030,7 +973,7 @@ TEST_CASE("C API: ?PEERS keeps the last 256 senders", "[network_c]")
   };
   auto received = [&] { return wait_for([&] { return value_of(other) == last; }, 2000); };
   auto open_sender = [](int& port) {
-    int fd = ::socket(AF_INET, SOCK_DGRAM, 0);
+    int fd = int(::socket(AF_INET, SOCK_DGRAM, 0));
     sockaddr_in local{};
     local.sin_family = AF_INET;
     local.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
@@ -1054,7 +997,7 @@ TEST_CASE("C API: ?PEERS keeps the last 256 senders", "[network_c]")
         REQUIRE(received());
         i++;
       }
-      ::close(fd);
+      test_sockets::close_socket(fd);
     }
   };
 
@@ -1073,8 +1016,8 @@ TEST_CASE("C API: ?PEERS keeps the last 256 senders", "[network_c]")
   REQUIRE(received());
   others(1);
   const int newest_port = ports.back();
-  ::close(kept);
-  ::close(gone);
+  test_sockets::close_socket(kept);
+  test_sockets::close_socket(gone);
 
   const auto json = http_get(s.ws, "/?PEERS");
   rapidjson::Document doc;
@@ -1365,24 +1308,23 @@ namespace
 // The status code of the reply to GET <resource> on 127.0.0.1:port, 0 on failure
 int http_status(uint16_t port, const std::string& resource)
 {
-  int fd = ::socket(AF_INET, SOCK_STREAM, 0);
+  int fd = int(::socket(AF_INET, SOCK_STREAM, 0));
   sockaddr_in addr{};
   addr.sin_family = AF_INET;
   addr.sin_port = htons(port);
   addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
   if(::connect(fd, (sockaddr*)&addr, sizeof(addr)) != 0)
   {
-    ::close(fd);
+    test_sockets::close_socket(fd);
     return 0;
   }
-  timeval tv{2, 0};
-  ::setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+  test_sockets::set_timeout(fd, SO_RCVTIMEO, 2000);
   const std::string req
       = "GET " + resource + " HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n";
   ::send(fd, req.data(), req.size(), 0);
   char buf[64]{};
   const auto n = ::recv(fd, buf, sizeof(buf) - 1, 0);
-  ::close(fd);
+  test_sockets::close_socket(fd);
   int code = 0;
   return n > 0 && std::sscanf(buf, "HTTP/1.1 %d", &code) == 1 ? code : 0;
 }
@@ -2367,7 +2309,7 @@ namespace
 // read_answer, once the server has answered the handshake
 void open_and_reset(uint16_t port, bool read_answer)
 {
-  int fd = ::socket(AF_INET, SOCK_STREAM, 0);
+  int fd = int(::socket(AF_INET, SOCK_STREAM, 0));
   REQUIRE(fd >= 0);
   sockaddr_in addr{};
   addr.sin_family = AF_INET;
@@ -2378,7 +2320,7 @@ void open_and_reset(uint16_t port, bool read_answer)
       = "GET / HTTP/1.1\r\nHost: 127.0.0.1:" + std::to_string(port)
         + "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
           "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n";
-  REQUIRE(::send(fd, handshake.data(), handshake.size(), 0) == (ssize_t)handshake.size());
+  REQUIRE(::send(fd, handshake.data(), handshake.size(), 0) == (long long)handshake.size());
   if(read_answer)
   {
     std::string answer;
@@ -2393,8 +2335,8 @@ void open_and_reset(uint16_t port, bool read_answer)
     REQUIRE(answer.find(" 101 ") != std::string::npos);
   }
   linger l{1, 0};
-  ::setsockopt(fd, SOL_SOCKET, SO_LINGER, &l, sizeof(l));
-  ::close(fd);
+  test_sockets::set_option(fd, SOL_SOCKET, SO_LINGER, l);
+  test_sockets::close_socket(fd);
 }
 }
 
@@ -2460,7 +2402,7 @@ namespace
 // close frame and keeps the connection, as a server that is slow to end it
 struct closing_server
 {
-  int listener = ::socket(AF_INET, SOCK_STREAM, 0);
+  int listener = int(::socket(AF_INET, SOCK_STREAM, 0));
   int client = -1;
   uint16_t port{};
   std::atomic_bool done{false};
@@ -2477,7 +2419,7 @@ struct closing_server
     port = ntohs(addr.sin_port);
     REQUIRE(::listen(listener, 4) == 0);
     thread = std::thread([this] {
-      client = ::accept(listener, nullptr, nullptr);
+      client = int(::accept(listener, nullptr, nullptr));
       if(client < 0)
         return;
       std::string request;
@@ -2502,7 +2444,7 @@ struct closing_server
       std::this_thread::sleep_for(std::chrono::milliseconds(100));
       // Close, 1001: going away
       const unsigned char close_frame[] = {0x88, 0x02, 0x03, 0xE9};
-      ::send(client, close_frame, sizeof(close_frame), 0);
+      ::send(client, reinterpret_cast<const char*>(close_frame), sizeof(close_frame), 0);
       while(!done)
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
     });
@@ -2510,11 +2452,11 @@ struct closing_server
   ~closing_server()
   {
     done = true;
-    ::shutdown(listener, SHUT_RDWR);
-    ::close(listener);
+    test_sockets::shutdown_socket(listener);
+    test_sockets::close_socket(listener);
     thread.join();
     if(client >= 0)
-      ::close(client);
+      test_sockets::close_socket(client);
   }
   std::string url() const { return "ws://127.0.0.1:" + std::to_string(port); }
 };
