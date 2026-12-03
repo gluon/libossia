@@ -34,3 +34,5 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A host mounts only a processor of its own program: a plugin it loads from a VST3 or AU file has its own copy of the module, and publishes itself. `graph_server` publishes no processor without the module, and does not follow a graph by itself: the host calls `add` and `remove`.
 - The instance ID of a duplicated track is told apart within one plugin binary only: the VST3 and the AU of a plugin do not see each other.
 - A parameter that is not one of JUCE's classes is read by its `getValue()`, from the send thread: it must be safe to call from another thread.
+- With a hook, the messages of an OSC bundle reach the hook one by one, as separate writes. Planned for 0.1.1 (D-0143 of PRISM): a bundle received over OSC reaches the hook as one batch, all or nothing.
+- With a hook, the reason of a refusal goes to the JUCE log only. Planned for 0.1.1 (D-0143 of PRISM): it goes to its writer only, as the message `/host/refused <error> <address>`.

@@ -191,6 +191,15 @@ Projucer: not supported in 0.1.0. A Projucer project would need libossia built b
 - A host mounts only the processors of its own program. `graph_server` does not follow a graph by itself: the host calls `add` and `remove`.
 - Server side only: no client, no bindings between servers.
 - With a hook, what a client sees of a plugin is what the host sends by `set()`: a change made in the plugin's own window reaches no client unless the host sends it.
+- With a hook, the messages of an OSC bundle a client sends reach the hook one by one, as separate writes: the hook cannot accept or refuse them together. Planned for 0.1.1.
+- With a hook, the reason of a refusal goes to the JUCE log only: its writer sees its node take back its value, not why. Planned for 0.1.1.
+
+## Planned for 0.1.1
+
+Asked by prism-host, the first host with a hub (D-0143 of PRISM). Nothing changes for it in 0.1.0.
+
+- A bundle received over OSC reaches the hook as one batch, all or nothing: accepted, all its values are taken; refused, none is, and each of its nodes takes back its value.
+- The reason of a refusal goes to its writer only, as the message `/host/refused <error> <address>`, as the OSC of prism-host does.
 
 ## This folder
 
