@@ -186,6 +186,60 @@ namespace Ossia.Tests
       Assert.AreEqual(0, divergences);
     }
 
+    // The crossing above, when the value of the client reaches the server
+    // before the Controller reads its queue: the queue then holds the echo
+    // of the value published, put there on the main thread, and the value
+    // of the client, put there on the network thread of the server. The
+    // queue keeps the order of each thread, not the order between them: the
+    // value of the client may come out first. It is newer than the value
+    // published and is applied, and Unity and the client end at it.
+    // With bundles, the Controller reads its queue in the next frame.
+    [UnityTest]
+    public IEnumerator ClientValueQueuedWithTheEchoIsApplied()
+    {
+      return QueuedWithTheEcho(true);
+    }
+
+    // Without bundles the value published leaves at once, and the
+    // Controller may read its queue later in the same frame: Unity runs the
+    // scripts in an order of its own.
+    [UnityTest]
+    public IEnumerator ClientValueQueuedWithTheEchoIsAppliedWithoutBundles()
+    {
+      return QueuedWithTheEcho(false);
+    }
+
+    IEnumerator QueuedWithTheEcho(bool bundles)
+    {
+      yield return Setup(true);
+      controller.bundles = bundles;
+      var atServer = Node.FindNode(expose.child_node, typeof(ForwardFields).ToString() + "/value").GetParameter();
+      for (int i = 0; i < 5; i++) {
+        fields.value = 100 + i;
+        expose.SendUpdates();
+        typeof(Controller).GetMethod("LateUpdate", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).Invoke(controller, null);
+        ossia_parameter_push_f(parameters[0], 200 + i);
+        // Still in this frame: the value of the client at the server
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        while (atServer.GetValue().GetFloat() != 200 + i && clock.ElapsedMilliseconds < 2000)
+          Thread.Sleep(1);
+        Assert.AreEqual(200f + i, atServer.GetValue().GetFloat(), "crossing " + i + ": the value of the client at the server before the Controller reads its queue");
+        if (bundles)
+          yield return null;    // the Update of the Controller, in the next frame
+        else
+          typeof(Controller).GetMethod("Update", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).Invoke(controller, null);
+        yield return new WaitForSecondsRealtime(0.3f);
+        var v = ossia_parameter_get_value(parameters[0]);
+        float atClient = ossia_value_to_float(v);
+        ossia_value_free(v);
+        Debug.Log("FORWARD queued with the echo, " + (bundles ? "bundles" : "no bundles") + ", crossing " + i + ": Unity " + fields.value
+          + ", server " + atServer.GetValue().GetFloat() + ", client " + atClient + ", client received [" + string.Join(" ", Drain(0)) + "]");
+        Drain(1);
+        Assert.AreEqual(200f + i, fields.value, "crossing " + i + ": Unity applies the value of the client");
+        Assert.AreEqual(fields.value, atClient, "crossing " + i + ": Unity and the client end at the same value");
+      }
+    }
+
     [UnityTest]
     public IEnumerator ForwardingOff()
     {
