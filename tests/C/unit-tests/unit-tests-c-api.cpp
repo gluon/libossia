@@ -13,7 +13,9 @@
 
 #include <atomic>
 #include <chrono>
+#include <future>
 #include <iostream>
+#include <memory>
 #include <thread>
 
 TEST_CASE("C API: Read JSON", "[read]")
@@ -279,6 +281,66 @@ TEST_CASE(
     after_free += hook.called_after_free;
   }
   std::cout << "deleting-callback: " << freed << " of 3 called for their parameter, device not found "
+            << not_found << ", called after free " << after_free << std::endl;
+  CHECK(freed == 3);
+  CHECK(not_found == 0);
+  CHECK(after_free == 0);
+}
+
+TEST_CASE(
+    "C API: the reset of the library lets each parameter unhook its deleting callback",
+    "[.][reset-static]")
+{
+  // ossia_device_reset_static frees every device of the table, as Unity does
+  // when Play stops with a device left to Controller.Let (CustomDevice). Each
+  // parameter that goes calls back its binding, which finds the device with
+  // ossia_node_get_device, which takes the lock of the table. The reset runs
+  // on a thread of its own: if it has not returned after 10 s, the test fails
+  // instead of freezing, and that thread stays blocked until the process
+  // ends. Hidden ([.]): the reset also frees the devices the other cases
+  // leave; ctest runs it apart (ossia_target_api_c_reset_static).
+  struct reset_state
+  {
+    deleting_hook hooks[3];
+    std::promise<void> returned;
+  };
+  auto state = std::make_shared<reset_state>();
+  auto proto = ossia_protocol_multiplex_create();
+  auto dev = ossia_device_create(proto, "c_reset_static");
+  REQUIRE(dev);
+  const char* names[3] = {"/a", "/b", "/c"};
+  for(int i = 0; i < 3; i++)
+  {
+    auto& hook = state->hooks[i];
+    hook.parameter = ossia_node_create_parameter(
+        ossia_node_create(ossia_device_get_root_node(dev), names[i]), FLOAT_T);
+    REQUIRE(hook.parameter);
+    hook.index = ossia_device_add_parameter_deleting_callback(
+        dev, on_parameter_deleting, &hook);
+    REQUIRE(hook.index);
+  }
+
+  auto returned = state->returned.get_future();
+  std::thread{[state] {
+    ossia_device_reset_static();
+    state->returned.set_value();
+  }}.detach();
+  const bool in_time
+      = returned.wait_for(std::chrono::seconds(10)) == std::future_status::ready;
+  if(!in_time)
+    std::cout << "reset-static: ossia_device_reset_static has not returned after 10 s"
+              << std::endl;
+  REQUIRE(in_time);
+  ossia_protocol_free(proto);
+
+  int freed = 0, not_found = 0, after_free = 0;
+  for(auto& hook : state->hooks)
+  {
+    freed += hook.freed;
+    not_found += hook.device_not_found;
+    after_free += hook.called_after_free;
+  }
+  std::cout << "reset-static: " << freed << " of 3 called for their parameter, device not found "
             << not_found << ", called after free " << after_free << std::endl;
   CHECK(freed == 3);
   CHECK(not_found == 0);

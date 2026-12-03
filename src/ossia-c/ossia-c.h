@@ -272,7 +272,11 @@ void ossia_device_free(ossia_device_t device);
  * @brief Free the global device table.
  *
  * The devices are automatically registered in a table.
- * This function frees and removes all the registered devices.
+ * This function frees and removes all the registered devices, each one as
+ * ossia_device_free does: a callback of
+ * ossia_device_add_parameter_deleting_callback can find its device with
+ * ossia_node_get_device and remove itself. A device it frees must not be
+ * freed by another thread at the same time.
  *
  * @note Multithread guarantees: Safe
  */

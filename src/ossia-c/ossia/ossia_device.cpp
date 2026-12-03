@@ -13,6 +13,7 @@
 #include <ossia/protocols/oscquery/oscquery_server_asio.hpp>
 
 #include <map>
+#include <vector>
 
 global_devices& static_devices()
 {
@@ -124,13 +125,21 @@ void ossia_device_free(ossia_device_t device)
 void ossia_device_reset_static()
 {
   return safe_function(__func__, [=] {
+    // Each device is freed as ossia_device_free frees it, out of the lock of
+    // the table: while its parameters go, a binding finds it by their nodes
+    // with ossia_node_get_device, which takes that lock (a Parameter of Unity
+    // when Play stops with a device left to Controller.Let). Deleted under
+    // the lock, the first of them blocked for good on the thread that holds it.
     auto& devs = static_devices();
-    std::lock_guard lock{devs.mutex};
-    for(auto& dev : devs.devices)
+    std::vector<ossia_device_t> all;
     {
-      delete dev.second;
+      std::lock_guard lock{devs.mutex};
+      all.reserve(devs.devices.size());
+      for(auto& dev : devs.devices)
+        all.push_back(dev.second);
     }
-    devs.devices.clear();
+    for(auto dev : all)
+      ossia_device_free(dev);
   });
 }
 
