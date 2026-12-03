@@ -182,8 +182,10 @@ the tools that send values faster than a network should carry them.
     again when it comes back, and an array changed in place is sent;
   - a change of a script not sent yet wins over a value received in the same
     frame, whatever the order Unity runs the scripts in;
-  - a value received is held back while a value published in this frame or
-    the one before has not come back.
+  - a value received in the frame whose bundle still carries a value
+    published is held back until the bundle has left, then applied if it is
+    newer, whatever order the Controller's queue gives it and the echo in;
+    without bundles it is never held back.
 - Windows: `local.cpp` builds with MSVC (`bundle_element` seen whole).
 
 ### Known issues
@@ -199,6 +201,16 @@ the tools that send values faster than a network should carry them.
   to an `ossia.remote` freed meanwhile), are fixed (see Fixed) but were not
   reproduced before the fix, in 50 cycles and 100 closings in Max: nothing
   proves the fix but its reading.
+- C API: the table of the C devices is locked, but it is released in four
+  places, F1 to F4, to be closed in prism.22. A device created from one
+  thread under the name of a device being freed on another, or two devices
+  created under the same name at once, can give the caller a freed device or
+  the other device, and `ossia_node_get_device` finds a device by its name
+  only; `ossia_device_reset_static` and an `ossia_device_free` of the same
+  device at once, on two threads, free it twice. The Unity `Client` creates
+  each mirror under a name of its own and waits for its thread before
+  freeing it: it reaches none of them. The other users of the C API are not
+  checked.
 
 ## [2.1.0+prism.20] - 2026-11-24
 
