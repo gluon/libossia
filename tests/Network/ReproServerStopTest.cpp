@@ -552,6 +552,24 @@ TEST_CASE("Server: a device renamed is announced under its new name", "[device-r
   const uint16_t ws = free_port(true);
   std::unique_ptr<ossia::net::generic_device> dev;
   std::thread net;
+  // On every way out, a REQUIRE that fails included: the device goes, then the
+  // thread of the context stops and is joined. A std::thread left joinable
+  // ends the process (std::terminate).
+  struct release
+  {
+    std::unique_ptr<ossia::net::generic_device>& dev;
+    std::thread& net;
+    ossia::net::network_context_ptr& ctx;
+    ~release()
+    {
+      dev.reset();
+      if(net.joinable())
+      {
+        ossia::net::stop_network_context(*ctx);
+        net.join();
+      }
+    }
+  } released{dev, net, ctx};
   if(use_asio)
   {
     dev = std::make_unique<ossia::net::generic_device>(

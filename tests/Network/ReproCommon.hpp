@@ -427,6 +427,11 @@ struct udp_sink
   explicit udp_sink(uint16_t port)
   {
     socket.open(boost::asio::ip::udp::v4());
+    // Room for a burst while the thread sleeps: 64 KiB by default under
+    // Windows, where the sleep below lasts a tick of about 15.6 ms, and the
+    // 3000 values of [mirror-push-bundle] come in some 70 KiB
+    boost::system::error_code ignored;
+    socket.set_option(boost::asio::socket_base::receive_buffer_size(1 << 20), ignored);
     socket.bind({boost::asio::ip::make_address("127.0.0.1"), port});
     socket.non_blocking(true);
     thread = std::thread([this] {

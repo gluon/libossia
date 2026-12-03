@@ -415,6 +415,10 @@ struct udp_sink
     // On 127.0.0.1, a port a server may have opened on 0.0.0.0: the
     // datagrams sent to 127.0.0.1 then reach the sink
     socket.set_option(boost::asio::ip::udp::socket::reuse_address(true));
+    // Room for a burst while the thread sleeps: 64 KiB by default under
+    // Windows, where the sleep below lasts a tick of about 15.6 ms
+    boost::system::error_code ignored;
+    socket.set_option(boost::asio::socket_base::receive_buffer_size(1 << 20), ignored);
     socket.bind({boost::asio::ip::make_address("127.0.0.1"), port});
     socket.non_blocking(true);
     thread = std::thread([this] {
@@ -2879,8 +2883,12 @@ TEST_CASE("a value read for a new parameter comes once however late the second c
   } f{&mutex, &received};
   client->on_parameter_created.connect<&follower::on_created>(f);
 
+  // By the clock, not by rounds of 5 ms: under Windows a sleep of 5 ms lasts a
+  // tick of about 15.6 ms, and 1.8 s would become 5.6 s, past the 5 s after
+  // which the mirror takes a reading as a first one
   auto poll = [&](int ms) {
-    for(int t = 0; t < ms; t += 5)
+    const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
+    while(std::chrono::steady_clock::now() < end)
     {
       proto.run_commands();
       std::this_thread::sleep_for(std::chrono::milliseconds(5));
