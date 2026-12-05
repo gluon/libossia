@@ -14,9 +14,6 @@
 
 #include "include_catch.hpp"
 
-#include <ifaddrs.h>
-#include <net/if.h>
-
 using namespace repro;
 
 namespace
@@ -24,36 +21,22 @@ namespace
 // An IPv4 address of this machine that is not the loopback; empty if none
 std::string other_address()
 {
-  std::string found;
-  ifaddrs* addrs{};
-  if(::getifaddrs(&addrs) != 0)
-    return found;
-  for(auto a = addrs; a; a = a->ifa_next)
-  {
-    if(!a->ifa_addr || a->ifa_addr->sa_family != AF_INET)
-      continue;
-    if((a->ifa_flags & IFF_LOOPBACK) || !(a->ifa_flags & IFF_UP)
-       || !(a->ifa_flags & IFF_RUNNING))
-      continue;
-    char buf[INET_ADDRSTRLEN];
-    ::inet_ntop(AF_INET, &reinterpret_cast<sockaddr_in*>(a->ifa_addr)->sin_addr, buf, sizeof(buf));
-    found = buf;
-    break;
-  }
-  ::freeifaddrs(addrs);
-  return found;
+  for(const auto& i : test_sockets::ipv4_interfaces())
+    if(!i.loopback && i.up && i.running)
+      return i.address;
+  return {};
 }
 
 void send_float(const std::string& ip, uint16_t port, const std::string& address, float v)
 {
-  int fd = ::socket(AF_INET, SOCK_DGRAM, 0);
+  int fd = int(::socket(AF_INET, SOCK_DGRAM, 0));
   sockaddr_in to{};
   to.sin_family = AF_INET;
   to.sin_port = htons(port);
   ::inet_pton(AF_INET, ip.c_str(), &to.sin_addr);
   const auto m = osc_float(address, v);
   ::sendto(fd, m.data(), m.size(), 0, (sockaddr*)&to, sizeof(to));
-  ::close(fd);
+  close_socket(fd);
 }
 
 struct listening_client

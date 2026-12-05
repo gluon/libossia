@@ -223,7 +223,7 @@ TEST_CASE("Server: a WebSocket port already taken is an error, and nothing is an
 {
   const bool use_asio = GENERATE(false, true);
   // The other program: it listens on every interface
-  const int taken = ::socket(AF_INET, SOCK_STREAM, 0);
+  const int taken = int(::socket(AF_INET, SOCK_STREAM, 0));
   sockaddr_in addr{};
   addr.sin_family = AF_INET;
   addr.sin_addr.s_addr = htonl(INADDR_ANY);
@@ -269,7 +269,7 @@ TEST_CASE("Server: a WebSocket port already taken is an error, and nothing is an
   }
   if(!made)
     browse();
-  ::close(taken);
+  close_socket(taken);
   std::printf("listen-taken: %s: port %d held by another socket: device made %d (%s), announced as %s: %d\n",
               use_asio ? "asio server" : "C API server", int(port), int(made), error.c_str(),
               name.c_str(), int(announced));
@@ -327,8 +327,10 @@ TEST_CASE("Server: a server given another device leaves the first one", "[set-de
 // there over 1600 rounds, and the test stays as a watch.
 TEST_CASE("Server stop: while a client sends LISTEN", "[stop-listen]")
 {
-  // The clients write to a server that closes on them
+  // The clients write to a server that closes on them. Windows has no SIGPIPE
+#if defined(SIGPIPE)
   ::signal(SIGPIPE, SIG_IGN);
+#endif
   int connected = 0;
   // OSSIA_TEST_ROUNDS: more rounds, to look for a race that is seldom lost
   const char* asked = std::getenv("OSSIA_TEST_ROUNDS");
@@ -389,7 +391,7 @@ TEST_CASE("Server stop: while datagrams arrive", "[stop-udp]")
   std::atomic_bool flood{true};
   std::atomic<int> target{0};
   std::thread sender([&] {
-    int fd = ::socket(AF_INET, SOCK_DGRAM, 0);
+    int fd = int(::socket(AF_INET, SOCK_DGRAM, 0));
     const std::string m = osc_float("/p", 0.5f);
     while(flood)
     {
@@ -400,7 +402,7 @@ TEST_CASE("Server stop: while datagrams arrive", "[stop-udp]")
       if(a.sin_port)
         ::sendto(fd, m.data(), m.size(), 0, (sockaddr*)&a, sizeof(a));
     }
-    ::close(fd);
+    close_socket(fd);
   });
   const int rounds = 150;
   for(int round = 0; round < rounds; round++)
@@ -503,7 +505,7 @@ TEST_CASE("Server: a client that does not read its tree holds nobody", "[slow-ht
   CHECK(listens);
   CHECK(stopped);
   // Lets a server still writing end, so that the process can
-  ::close(slow);
+  close_socket(slow);
   if(!stopped)
     std::this_thread::sleep_for(2s);
 }
@@ -523,7 +525,7 @@ TEST_CASE("Server: a connection that sends nothing does not keep the server from
   std::printf("mute-connection: %s: stops within 2 s with a connection that sent nothing: %d\n",
               name, int(stopped));
   CHECK(stopped);
-  ::close(mute);
+  close_socket(mute);
   if(!stopped)
     std::this_thread::sleep_for(2s);
 }
@@ -550,6 +552,24 @@ TEST_CASE("Server: a device renamed is announced under its new name", "[device-r
   const uint16_t ws = free_port(true);
   std::unique_ptr<ossia::net::generic_device> dev;
   std::thread net;
+  // On every way out, a REQUIRE that fails included: the device goes, then the
+  // thread of the context stops and is joined. A std::thread left joinable
+  // ends the process (std::terminate).
+  struct release
+  {
+    std::unique_ptr<ossia::net::generic_device>& dev;
+    std::thread& net;
+    ossia::net::network_context_ptr& ctx;
+    ~release()
+    {
+      dev.reset();
+      if(net.joinable())
+      {
+        ossia::net::stop_network_context(*ctx);
+        net.join();
+      }
+    }
+  } released{dev, net, ctx};
   if(use_asio)
   {
     dev = std::make_unique<ossia::net::generic_device>(
