@@ -163,9 +163,8 @@ if(OSSIA_PROTOCOL_OSCQUERY)
   ossia_add_test(DeviceProtocolsTest
       "${CMAKE_CURRENT_SOURCE_DIR}/Network/DeviceProtocolsTest.cpp;${CMAKE_CURRENT_SOURCE_DIR}/../src/ossia-max/src/device_protocols.cpp")
   target_include_directories(ossia_DeviceProtocolsTest PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../src/ossia-max/src")
-  # Under Windows, the tests that build src/ossia-max/src/client_mirror.cpp are
-  # left out: that file, outside the tests, includes <unistd.h> (getpid,
-  # gethostname), which Windows does not have. They come back once it is ported.
+  # Not under Windows: the test itself is POSIX (getifaddrs, raw sockets,
+  # fork and waitpid)
   if(OSSIA_DNSSD AND OSSIA_PROTOCOL_MINUIT AND NOT WIN32)
     # Announces on the local network for a few seconds
     ossia_add_test(ReproMdnsTest
@@ -176,21 +175,23 @@ if(OSSIA_PROTOCOL_OSCQUERY)
   ossia_add_test(ReproListenDataTest "${CMAKE_CURRENT_SOURCE_DIR}/Network/ReproListenDataTest.cpp")
   # set_apply_access on the two servers, on and off
   ossia_add_test(OSCQueryAccessTest "${CMAKE_CURRENT_SOURCE_DIR}/Network/OSCQueryAccessTest.cpp")
+  # Not under Windows: the test itself is POSIX (raw sockets, getifaddrs, fork
+  # and waitpid, files in /tmp)
   if(NOT WIN32)
     # Max-independent part of ossia.v8connector (ossia-max)
     ossia_add_test(V8ConnectorTest
         "${CMAKE_CURRENT_SOURCE_DIR}/Network/V8ConnectorTest.cpp;${CMAKE_CURRENT_SOURCE_DIR}/../src/ossia-max/src/v8connector_branch.cpp;${CMAKE_CURRENT_SOURCE_DIR}/../src/ossia-max/src/client_mirror.cpp;${CMAKE_CURRENT_SOURCE_DIR}/../src/ossia-max/src/device_bundles.cpp")
     target_include_directories(ossia_V8ConnectorTest PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../src/ossia-max/src")
-    # The client against a slow server: a burst of PATH_CHANGED, a large tree
-    ossia_add_test(ReproLargeTreeTest
-        "${CMAKE_CURRENT_SOURCE_DIR}/Network/ReproLargeTreeTest.cpp;${CMAKE_CURRENT_SOURCE_DIR}/../src/ossia-max/src/client_mirror.cpp")
-    target_include_directories(ossia_ReproLargeTreeTest PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../src/ossia-max/src")
-    # What the client reads and removes: value answers, cancelled reads, read
-    # errors, bulk refresh, sliced removals; ossia-max's change batch
-    ossia_add_test(ReproMirrorReadsTest
-        "${CMAKE_CURRENT_SOURCE_DIR}/Network/ReproMirrorReadsTest.cpp;${CMAKE_CURRENT_SOURCE_DIR}/../src/ossia-max/src/client_mirror.cpp;${CMAKE_CURRENT_SOURCE_DIR}/../src/ossia-max/src/change_batch.cpp")
-    target_include_directories(ossia_ReproMirrorReadsTest PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../src/ossia-max/src")
   endif()
+  # The client against a slow server: a burst of PATH_CHANGED, a large tree
+  ossia_add_test(ReproLargeTreeTest
+      "${CMAKE_CURRENT_SOURCE_DIR}/Network/ReproLargeTreeTest.cpp;${CMAKE_CURRENT_SOURCE_DIR}/../src/ossia-max/src/client_mirror.cpp")
+  target_include_directories(ossia_ReproLargeTreeTest PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../src/ossia-max/src")
+  # What the client reads and removes: value answers, cancelled reads, read
+  # errors, bulk refresh, sliced removals; ossia-max's change batch
+  ossia_add_test(ReproMirrorReadsTest
+      "${CMAKE_CURRENT_SOURCE_DIR}/Network/ReproMirrorReadsTest.cpp;${CMAKE_CURRENT_SOURCE_DIR}/../src/ossia-max/src/client_mirror.cpp;${CMAKE_CURRENT_SOURCE_DIR}/../src/ossia-max/src/change_batch.cpp")
+  target_include_directories(ossia_ReproMirrorReadsTest PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../src/ossia-max/src")
   # The value read again after a LISTEN, behind it on the WebSocket
   ossia_add_test(ReproListenReadTest "${CMAKE_CURRENT_SOURCE_DIR}/Network/ReproListenReadTest.cpp")
   # The UDP side of the mirror: one socket, port 0, the address it listens on
@@ -243,8 +244,7 @@ if(OSSIA_PROTOCOL_MINUIT)
   ossia_add_test(MinuitTest             "${CMAKE_CURRENT_SOURCE_DIR}/Network/MinuitTest.cpp")
 endif()
 
-# Not under Windows: client_mirror.cpp includes <unistd.h>, as above
-if(OSSIA_PROTOCOL_MINUIT AND OSSIA_DNSSD AND NOT WIN32)
+if(OSSIA_PROTOCOL_MINUIT AND OSSIA_DNSSD)
   # The listener of ossia-max as it is, against a stand-in for the Max API, with
   # the function that builds its devices (client_mirror.cpp, Max-independent)
   set(_minuit_listener_dir "${CMAKE_CURRENT_BINARY_DIR}/minuit_listener")
