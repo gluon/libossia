@@ -224,8 +224,9 @@ if(OSSIA_PROTOCOL_OSCQUERY)
   target_compile_options(ossia_MirrorProbe PUBLIC ${OSSIA_COMPILE_OPTIONS})
   target_link_libraries(ossia_MirrorProbe PUBLIC ${OSSIA_LINK_OPTIONS} ossia)
   # The client against a large tree: a bench run by hand, not a ctest test.
-  # Not under Windows: client_mirror.cpp, as above
-  if(NOT WIN32)
+  # Only under macOS: the bench reads its resident memory with task_info,
+  # from <mach/mach.h>
+  if(APPLE)
     add_executable(ossia_LargeTreeBench
         "${CMAKE_CURRENT_SOURCE_DIR}/Network/LargeTreeBench.cpp;${CMAKE_CURRENT_SOURCE_DIR}/../src/ossia-max/src/client_mirror.cpp")
     target_compile_options(ossia_LargeTreeBench PUBLIC ${OSSIA_COMPILE_OPTIONS})
