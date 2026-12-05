@@ -164,7 +164,7 @@ if(OSSIA_PROTOCOL_OSCQUERY)
       "${CMAKE_CURRENT_SOURCE_DIR}/Network/DeviceProtocolsTest.cpp;${CMAKE_CURRENT_SOURCE_DIR}/../src/ossia-max/src/device_protocols.cpp")
   target_include_directories(ossia_DeviceProtocolsTest PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../src/ossia-max/src")
   # Not under Windows: the test itself is POSIX (getifaddrs, raw sockets,
-  # fork and waitpid)
+  # posix_spawnp of dns-sd and waitpid)
   if(OSSIA_DNSSD AND OSSIA_PROTOCOL_MINUIT AND NOT WIN32)
     # Announces on the local network for a few seconds
     ossia_add_test(ReproMdnsTest
@@ -175,8 +175,8 @@ if(OSSIA_PROTOCOL_OSCQUERY)
   ossia_add_test(ReproListenDataTest "${CMAKE_CURRENT_SOURCE_DIR}/Network/ReproListenDataTest.cpp")
   # set_apply_access on the two servers, on and off
   ossia_add_test(OSCQueryAccessTest "${CMAKE_CURRENT_SOURCE_DIR}/Network/OSCQueryAccessTest.cpp")
-  # Not under Windows: the test itself is POSIX (raw sockets, getifaddrs, fork
-  # and waitpid, files in /tmp)
+  # Not under Windows: the test itself is POSIX (raw sockets, getifaddrs,
+  # posix_spawn and waitpid, files in /tmp)
   if(NOT WIN32)
     # Max-independent part of ossia.v8connector (ossia-max)
     ossia_add_test(V8ConnectorTest
