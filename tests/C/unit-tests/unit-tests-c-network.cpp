@@ -5,7 +5,9 @@
 #include <ossia/detail/config.hpp>
 
 #include <ossia/network/context.hpp>
+#include <ossia/network/context_functions.hpp>
 #include <ossia/network/generic/generic_device.hpp>
+#include <ossia/network/local/local.hpp>
 #include <ossia/network/oscquery/detail/json_writer.hpp>
 #include <ossia/network/oscquery/oscquery_mirror.hpp>
 #include <ossia/detail/logger.hpp>
@@ -412,9 +414,6 @@ struct udp_sink
   explicit udp_sink(uint16_t port)
   {
     socket.open(boost::asio::ip::udp::v4());
-    // On 127.0.0.1, a port a server may have opened on 0.0.0.0: the
-    // datagrams sent to 127.0.0.1 then reach the sink
-    socket.set_option(boost::asio::ip::udp::socket::reuse_address(true));
     // Room for a burst while the thread sleeps: 64 KiB by default under
     // Windows, where the sleep below lasts a tick of about 15.6 ms
     boost::system::error_code ignored;
@@ -484,6 +483,43 @@ struct udp_sink
         },
         ms);
   }
+};
+
+// An OSCQuery server that gives `osc`, the port of a sink, as its OSC port,
+// without opening it: what a mirror sends over UDP reaches the sink alone. A
+// server of the C API opens its OSC port on 0.0.0.0, and Linux lets a sink
+// open the same port on 127.0.0.1 only if both sockets set SO_REUSEADDR.
+struct sink_server
+{
+  ossia::net::network_context_ptr ctx = ossia::net::create_network_context();
+  ossia::net::multiplex_protocol* multiplex{};
+  std::unique_ptr<ossia::net::generic_device> dev;
+  uint16_t ws = free_port(true);
+  std::thread net;
+
+  sink_server(const char* name, uint16_t osc)
+  {
+    auto mp = std::make_unique<ossia::net::multiplex_protocol>();
+    multiplex = mp.get();
+    dev = std::make_unique<ossia::net::generic_device>(std::move(mp), name);
+    multiplex->expose_to(std::make_unique<ossia::oscquery_asio::oscquery_server_protocol_base>(
+        ctx,
+        std::vector<ossia::net::osc_server_configuration>{
+            ossia::net::udp_server_configuration{{{"0.0.0.0"}, osc}}},
+        ws, false));
+    net = std::thread([this] { ctx->run(); });
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+  }
+  ~sink_server()
+  {
+    ossia::net::stop_network_context(*ctx);
+    net.join();
+  }
+  void float_parameter(const std::string& path)
+  {
+    ossia::net::create_node(dev->get_root_node(), path).create_parameter(ossia::val_type::FLOAT);
+  }
+  std::string url() const { return "ws://127.0.0.1:" + std::to_string(ws); }
 };
 
 // A client of an OSCQuery server reduced to its WebSocket, which asks the
@@ -706,11 +742,11 @@ TEST_CASE("C API: ossia_device_push_bundle from a server", "[network_c]")
 TEST_CASE("C API: ossia_device_push_bundle from a mirror", "[network_c]")
 {
   const int n = 40;
-  server s{"c_mirror_bundle_server"};
   // What the mirror sends to the server's OSC port, read by the test
-  udp_sink sink{s.osc};
+  udp_sink sink{free_port(false)};
+  sink_server s{"c_mirror_bundle_server", sink.port()};
   for(int i = 0; i < n; i++)
-    float_parameter(s.dev, ("/p" + std::to_string(i)).c_str());
+    s.float_parameter("/p" + std::to_string(i));
   mirror m{s.url(), "c_mirror_bundle_mirror"};
 
   std::vector<ossia_parameter_t> params;
