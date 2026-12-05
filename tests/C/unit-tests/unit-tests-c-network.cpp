@@ -757,6 +757,20 @@ TEST_CASE("C API: ossia_device_push_bundle from a mirror", "[network_c]")
     REQUIRE(params.back());
     values.push_back(ossia_value_create_float(float(100 + i)));
   }
+  // The mirror sends its values over UDP from the moment it has read the
+  // HOST_INFO of the server, over the WebSocket before; HOST_INFO and the
+  // namespace are read apart, so the namespace may come first. One value is
+  // pushed until one reaches the sink (wait_host_info in ReproBundlesTest)
+  bool udp = false;
+  for(int t = 0; t < 3000 && !udp; t += 100)
+  {
+    ossia_parameter_push_f(params[0], -1.f);
+    udp = sink.wait_messages(1, 100);
+  }
+  INFO("a value of the mirror over UDP within 3 s: " << udp);
+  REQUIRE(udp);
+  // A value pushed before, still on its way, would count in the bundle
+  std::this_thread::sleep_for(std::chrono::milliseconds(100));
   sink.clear();
   ossia_device_push_bundle(m.dev, params.data(), values.data(), n);
   for(auto v : values)
