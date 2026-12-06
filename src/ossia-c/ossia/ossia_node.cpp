@@ -54,12 +54,19 @@ ossia_device_t ossia_node_get_device(ossia_node_t node)
       return nullptr;
     }
 
+    // By the device of the node, not by its name: a device renamed on the
+    // C++ side, whose new name another device has in the table, is not
+    // given for it. A device being freed is found while its nodes go.
     auto n = convert_node(node);
+    const ossia::net::device_base* device = &n->get_device();
     auto& devs = static_devices();
     std::lock_guard lock{devs.mutex};
-    auto it = devs.devices.find(n->get_device().get_name());
-    if(it != devs.devices.end())
-      return it->second;
+    for(auto& entry : devs.devices)
+      if(entry.second->device.get() == device)
+        return entry.second;
+    for(auto dev : devs.leaving)
+      if(dev->device.get() == device)
+        return dev;
     return nullptr;
   });
 }

@@ -244,6 +244,13 @@ void ossia_protocol_free(ossia_protocol_t);
  * ossia_device_create takes ownership
  * of the protocol ; it must not be used afterwards.
  *
+ * The device is registered in a table under its name: a call with the name
+ * of a device of the table returns that device. Two calls with the same name
+ * at the same time, from two threads, return the same device too: the device
+ * built second is freed. A device being freed by ossia_device_free or
+ * ossia_device_reset_static has left the table: a call with its name gets a
+ * new device.
+ *
  * @see ossia::net::device_base
  * @note Multithread guarantees: Safe
  */
@@ -263,6 +270,13 @@ ossia_device_t ossia_device_create(ossia_protocol_t protocol, const char* name);
  * While its parameters go, ossia_node_get_device still finds it: a callback
  * of ossia_device_add_parameter_deleting_callback can remove itself.
  *
+ * The device is looked for in the table by the value of its pointer before
+ * anything of it is read. A device already freed, or being freed by another
+ * thread or by ossia_device_reset_static, is not in the table: it is left
+ * alone. So two callers that got the same device from ossia_device_create
+ * may each free it. A pointer whose device was freed, and whose address a
+ * new device took meanwhile, frees that new device.
+ *
  * @note Multithread guarantees: Safe
  */
 OSSIA_EXPORT
@@ -275,8 +289,9 @@ void ossia_device_free(ossia_device_t device);
  * This function frees and removes all the registered devices, each one as
  * ossia_device_free does: a callback of
  * ossia_device_add_parameter_deleting_callback can find its device with
- * ossia_node_get_device and remove itself. A device it frees must not be
- * freed by another thread at the same time.
+ * ossia_node_get_device and remove itself. All its devices leave the table
+ * at once: ossia_device_free of one of them from another thread meanwhile
+ * leaves it alone.
  *
  * @note Multithread guarantees: Safe
  */
@@ -1059,6 +1074,10 @@ const char* ossia_node_get_name(ossia_node_t node);
 
 /**
  * @brief Get the root device of a node
+ *
+ * The device of the node itself, found by the device and not by its name;
+ * a device being freed is still found while its nodes go. Null for a device
+ * that ossia_device_create did not give.
  *
  * @note Don't free the device obtained from here
  * @note Multithread guarantees: Data-Safe.

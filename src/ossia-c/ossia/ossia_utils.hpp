@@ -19,6 +19,7 @@
 #include <future>
 #include <mutex>
 #include <optional>
+#include <vector>
 
 struct ossia_protocol
 {
@@ -194,7 +195,12 @@ struct global_devices
   // Devices are made and freed from several threads (a client that connects
   // on a thread of its own): every use of the table takes the mutex
   std::mutex mutex;
+  // By name: the devices ossia_device_create gives
   ossia::flat_map<std::string, ossia_device_t> devices;
+  // Taken out of the table by ossia_device_free or the reset, while their
+  // nodes go: ossia_node_get_device still finds them, ossia_device_create no
+  // more
+  std::vector<ossia_device_t> leaving;
 
   global_devices() = default;
   global_devices(const global_devices&) = delete;
