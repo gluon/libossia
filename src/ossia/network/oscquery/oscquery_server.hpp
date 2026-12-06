@@ -150,7 +150,9 @@ private:
   template <typename Elements, typename AddressOf, typename Send>
   bool write_to_listeners(Elements& elements, AddressOf address_of, Send send);
 
-  // List of connected clients
+  // List of connected clients. The lock of the clients is released on
+  // return: stop() may free the client meanwhile. To use it, look it up
+  // under m_clientsMutex, as json_query_answerer does.
   oscquery_client* find_client(const connection_handler& hdl);
 
   void add_node(std::string_view path, const string_map<std::string>& parameters);

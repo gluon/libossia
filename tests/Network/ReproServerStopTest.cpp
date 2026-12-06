@@ -16,6 +16,7 @@
 #include <cstdlib>
 #include <future>
 #include <optional>
+#include <stdexcept>
 
 using namespace repro;
 
@@ -323,8 +324,9 @@ TEST_CASE("Server: a server given another device leaves the first one", "[set-de
 // A client sends LISTEN and IGNORE without pause while its server is stopped
 // from another thread, as a host that runs the network context on a thread of
 // its own does. The client the server finds for a LISTEN must not be freed
-// before the LISTEN is applied. Under AddressSanitizer; nothing was found
-// there over 1600 rounds, and the test stays as a watch.
+// before the LISTEN is applied. Under AddressSanitizer nothing was found over
+// 1600 rounds; under a debugger on Windows, 1 run in 100 read a client freed
+// by stop() in start_listen. [stop-listen-held] holds that window open.
 TEST_CASE("Server stop: while a client sends LISTEN", "[stop-listen]")
 {
   // The clients write to a server that closes on them. Windows has no SIGPIPE
@@ -362,7 +364,8 @@ TEST_CASE("Server stop: while a client sends LISTEN", "[stop-listen]")
         {
           const std::string path = "/p" + std::to_string((i + k) % 8);
           c.command("LISTEN", path);
-          c.send_text(path + "?LISTEN=true");
+          // The server takes TRUE and FALSE, upper case
+          c.send_text(path + "?LISTEN=TRUE");
           c.command("IGNORE", path);
         }
       });
@@ -379,6 +382,105 @@ TEST_CASE("Server stop: while a client sends LISTEN", "[stop-listen]")
   }
   std::printf("stop-listen: %d clients connected over %d rounds\n", connected, rounds);
   CHECK(connected > rounds);
+}
+
+namespace
+{
+// A node whose parameter, once armed, is read on the network thread between
+// the lookup of the client of a LISTEN and its use. It holds the LISTEN there
+// until the server has freed its clients, or for 500 ms. If they were freed,
+// it throws: the LISTEN stops before it uses the freed client.
+struct gate_node final : ossia::net::generic_node_base
+{
+  using generic_node_base::generic_node_base;
+  ~gate_node() override { about_to_be_deleted(*this); }
+
+  ossia::net::parameter_base* get_parameter() const override
+  {
+    if(!armed.exchange(false))
+      return nullptr;
+    entered = true;
+    const auto until = std::chrono::steady_clock::now() + 500ms;
+    while(clients->load() > 0 && std::chrono::steady_clock::now() < until)
+      std::this_thread::sleep_for(1ms);
+    if(clients->load() == 0)
+    {
+      freed = true;
+      throw std::runtime_error("the client of this LISTEN is freed");
+    }
+    return nullptr;
+  }
+  ossia::net::parameter_base* create_parameter(ossia::val_type) override { return nullptr; }
+  bool remove_parameter() override { return false; }
+  std::unique_ptr<ossia::net::node_base> make_child(const std::string&) override { return {}; }
+  void removing_child(ossia::net::node_base&) override { }
+
+  // The count of the clients of the server, which stop() sets to 0 once it
+  // has freed them
+  const std::atomic_int* clients{};
+  mutable std::atomic_bool armed{false};
+  mutable std::atomic_bool entered{false};
+  mutable std::atomic_bool freed{false};
+};
+
+struct counted_server : ossia::oscquery_asio::oscquery_server_protocol
+{
+  using oscquery_server_protocol::oscquery_server_protocol;
+  const std::atomic_int& client_count() const noexcept { return m_clientCount; }
+};
+}
+
+// The window of [stop-listen], held open: a LISTEN, by the LISTEN command or
+// by ?LISTEN=TRUE, has found its client when the server is stopped from
+// another thread. stop() must not free that client before the LISTEN is
+// applied. IGNORE has no such point between the lookup of its client and its
+// use: [stop-listen] alone watches it.
+TEST_CASE("Server stop: a client found for a LISTEN outlives it", "[stop-listen-held]")
+{
+  const bool command = GENERATE(true, false);
+  INFO((command ? "the LISTEN command" : "?LISTEN=TRUE"));
+  auto ctx = ossia::net::create_network_context();
+  ossia::net::generic_device dev{std::make_unique<ossia::net::multiplex_protocol>(), "stop_listen_held"};
+  auto& root = dev.get_root_node();
+  auto* gate = static_cast<gate_node*>(root.add_child(std::make_unique<gate_node>("gate", dev, root)));
+  REQUIRE(gate);
+  auto& multiplex = static_cast<ossia::net::multiplex_protocol&>(dev.get_protocol());
+  const uint16_t ws = free_port(true);
+  auto server = std::make_unique<counted_server>(ctx, free_port(false), ws, false, "127.0.0.1");
+  auto* exposed = server.get();
+  gate->clients = &exposed->client_count();
+  multiplex.expose_to(std::move(server));
+  std::thread net([&] { ctx->run(); });
+
+  bool connected = false;
+  bool entered = false;
+  {
+    ws_client c{ws};
+    connected = c.connected();
+    for(int i = 0; connected && i < 2000 && gate->clients->load() < 1; i++)
+      std::this_thread::sleep_for(1ms);
+    if(connected && gate->clients->load() == 1)
+    {
+      gate->armed = true;
+      if(command)
+        c.command("LISTEN", "/gate");
+      else
+        c.send_text("/gate?LISTEN=TRUE");
+      for(int i = 0; i < 2000 && !gate->entered; i++)
+        std::this_thread::sleep_for(1ms);
+      entered = gate->entered;
+    }
+    // Nothing reads the count of a server destroyed
+    gate->armed = false;
+    // Stopped while the LISTEN waits at the gate
+    multiplex.stop_expose_to(*exposed);
+  }
+  ossia::net::stop_network_context(*ctx);
+  net.join();
+
+  REQUIRE(connected);
+  REQUIRE(entered);
+  CHECK_FALSE(gate->freed);
 }
 
 // OSC datagrams arrive without pause while the server is removed from
