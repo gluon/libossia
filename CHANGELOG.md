@@ -4,6 +4,84 @@ All notable changes to **ossia-prism**, the Max package built from this reposito
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow [Semantic Versioning](https://semver.org/) as `UPSTREAM+prism.N`: the ossia version the package is built from, then the number of the ossia-prism release on top of it.
 
+## [2.1.0+prism.22] - 2026-12-06
+
+Fixes only: the devices of the C API made and freed from several threads at
+once (the four places of the Known issues of `2.1.0+prism.21`), a crash of
+the OSCQuery servers stopped while a client sends `LISTEN`, and the tests of
+the core under Windows and Linux.
+
+### Fixed
+
+- OSCQuery servers, both of them: a `LISTEN`, an `IGNORE` or a
+  `?LISTEN=TRUE` that comes while the server stops no longer uses a client
+  the stop has freed. The client is looked up and used under the lock of the
+  clients, as for `START_OSC_STREAMING`. Seen under Windows: a crash in
+  `start_listen`, once in 100 stops of a server under `LISTEN`; 0 in 100
+  after. `[stop-listen-held]` and `[stop-listen]` of
+  `tests/Network/ReproServerStopTest.cpp`.
+- C API, the four places where the lock of the table of the C devices was
+  released (`2.1.0+prism.21`, Known issues):
+  - a device created from one thread under the name of a device being freed
+    on another is a new device, no longer the one being freed, which its
+    caller used after its deletion; `[create-while-freed]`;
+  - two devices created under the same name at once, from two threads, are
+    one: both callers get the device of the table, and the device built
+    second is freed. The second caller kept a device out of the table, that
+    `ossia_device_free` did not stop before its nodes, that the reset never
+    freed, and whose nodes gave the other device; `[create-crossed]`;
+  - `ossia_device_free` looks for the device in the table by the value of
+    its pointer before it reads anything of it. A device already freed, or
+    being freed by `ossia_device_reset_static` or by another thread, is left
+    alone: two callers of crossed creations may each free what they got,
+    and the reset and a free of the same device at once free it once.
+    Before, a second free read the device after its deletion and deleted it
+    again; `[free-twice]`, and `[reset-and-free]`, run apart by ctest as
+    `[reset-static]` is;
+  - `ossia_node_get_device` gives the device of the node, compared by the
+    device and no longer by its name: a device renamed on the C++ side
+    under the name another device has in the table gave that other device;
+    `[node-device]`.
+  These cases of `tests/C/unit-tests/unit-tests-c-api.cpp` fail on the
+  sources of `2.1.0+prism.21` and pass, under ThreadSanitizer and
+  AddressSanitizer too.
+- Max package (`ossia-prism`): the sources of `ossia.client`
+  (`client_mirror.cpp`) build under Windows. Nothing changes under macOS,
+  and the package is not built for Windows yet.
+- Tests of the core: they build and run under Windows (MSVC) and Linux.
+  Under Windows, `ReproMdnsTest` and `V8ConnectorTest` are left out, the
+  tests themselves being POSIX (`tests/CMakeLists.txt` says why); the large
+  tree bench builds under macOS only. `ReproLargeTreeTest` counts the
+  client's connections without `lsof`, which the Linux image of the build
+  machines and Windows do not have. Under Linux, the case of `network_c`
+  that pushes a bundle from a mirror no longer shares its UDP sink's port
+  with a server, and waits until the mirror sends over UDP.
+
+### Changed
+
+- `tools/prism/release.sh`: `--branch` builds a release from a branch not
+  named `prism/prism.<N>` (this one is built from `prism/prism22`);
+  `--added` declares a file an archive has more than the previous release,
+  wanted; the submodules of its worktree are read from the gitlinks of the
+  tree, and no longer from the `.git/config` of the clone, which may name
+  none of them. `tools/prism/README.md`.
+- The Unity README says how long a Client waits for a large tree, what
+  happens when a server stays silent, when a port is taken, what a
+  write-only parameter sends, and how the tests of a large tree run.
+
+### Known issues
+
+- C API: `ossia_device_free` of a pointer whose device was freed, and whose
+  address a new device took meanwhile, frees that new device. Nothing can
+  tell the two apart from the pointer alone: free a device once it is known
+  to be gone only through a pointer that has not been freed.
+- N5, OSCQuery servers: unchanged since `2.1.0+prism.21` (see there).
+- Max package: LB-5 and LB-8, fixed in `2.1.0+prism.21` but never
+  reproduced before their fix, unchanged.
+- Windows: without an mDNS responder (Bonjour), a device is not announced
+  and none is found; two tests of the core, `ReproServerStopTest` and
+  `network_c`, fail on such a machine for that reason alone.
+
 ## [2.1.0+prism.21] - 2026-12-03
 
 The findings of the OSCQuery audit of 2026-11-27 fixed in the servers, the
