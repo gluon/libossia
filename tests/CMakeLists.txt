@@ -187,6 +187,10 @@ if(OSSIA_PROTOCOL_OSCQUERY)
   ossia_add_test(ReproLargeTreeTest
       "${CMAKE_CURRENT_SOURCE_DIR}/Network/ReproLargeTreeTest.cpp;${CMAKE_CURRENT_SOURCE_DIR}/../src/ossia-max/src/client_mirror.cpp")
   target_include_directories(ossia_ReproLargeTreeTest PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../src/ossia-max/src")
+  if(WIN32)
+    # GetExtendedTcpTable: the client's connections, counted without lsof
+    target_link_libraries(ossia_ReproLargeTreeTest PUBLIC iphlpapi)
+  endif()
   # What the client reads and removes: value answers, cancelled reads, read
   # errors, bulk refresh, sliced removals; ossia-max's change batch
   ossia_add_test(ReproMirrorReadsTest
