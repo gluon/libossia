@@ -66,8 +66,8 @@ tools/prism/release.sh 2.1.0+prism.<N> <commit>
 ```
 
 It builds from a worktree of its own, at the commit, which must be the tip of
-`prism/prism.<N>` on origin, with no tag `v2.1.0+prism.<N>` there yet: the tag
-then goes on the commit built. It checks each package (the comments at the top
+its branch on origin, `prism/prism.<N>` unless `--branch` names another, with
+no tag `v2.1.0+prism.<N>` there yet: the tag then goes on the commit built. It checks each package (the comments at the top
 of `release.sh` list the checks) and writes the archives, their manifests and
 `SHA256SUMS` in `<run>/out`, the logs in `<run>`. It tags, publishes and
 installs nothing.
@@ -77,6 +77,11 @@ installs nothing.
   `<releases>/<version>`; the archives themselves differ by their dates.
 - `--previous <version>` names the release whose file lists the new ones must
   match; by default `prism.<N-1>`.
+- `--added <path>`, once per file, declares a file an archive has more than
+  the previous release, wanted (`package/Scripts/unity3d/impl/Published.cs`,
+  as the manifests write it). Each must be a new file of one of the lists.
+- `--branch <branch>` names the branch whose tip the commit is, for a release
+  branch not named `prism/prism.<N>` (`prism/prism22`).
 - `--run <folder>` names the run folder.
 
 The paths of the machine are in a local file, in no repository:
@@ -94,9 +99,11 @@ unity = "/Applications/Unity/Hub/Editor/<version>/Unity.app"
 # boost = "~/src/boost_1_90_0"         # by default the archive Libossia.cmake pins, downloaded and checked
 ```
 
-The submodules of the worktree are local clones of those the clone has checked
-out, at the commits of the tree: no network, and nothing written to the
-clone's `.git/config`.
+The submodules of the worktree are read from the gitlinks of the tree, nested
+ones included, not from the clone's `.git/config`, which may name none of them.
+Each is a local clone of the one the clone has checked out, at the commit of
+the tree: no network, and nothing written to the clone's `.git/config`. A
+submodule the clone has not checked out stays empty.
 
 `manifest.py <folder>` takes the fingerprint of an installed package, before
 a release is tried in its place and after it is put back.
