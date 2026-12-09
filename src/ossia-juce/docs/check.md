@@ -31,7 +31,7 @@ The last answer is `{"VALUE":-42.0}`: the value written over OSC reached the pro
 
 [OSCQuery Inspector](https://github.com/Vidvox/OSCQueryProposal) lists the servers announced over mDNS.
 
-1. Start the standalone of your plugin (`My Gain.app`, or `ossia-juce Gain.app` from the examples), with an audio output: the server starts with the audio. In a DAW, put the plugin on a track: it starts at the first `prepareToPlay`, or when its window opens.
+1. Start the standalone of your plugin (`My Gain.app`, or `ossia-juce Gain.app` from the examples): its server starts when its window opens. In a DAW, put the plugin on a track: its server starts when the DAW prepares it to play, or when its window opens.
 2. The Inspector shows a server named after the plugin, `My Gain`. Its nodes: `/gain` in dB, from -60 to 12, and `/ossia-juce/instance`, `/ossia-juce/publisher` (`plugin`), `/ossia-juce/dropped`.
 3. Move the gain in the plugin's window: the value follows in the Inspector.
 4. Write `/gain` in the Inspector: the knob moves. In a DAW whose automation records (Touch, Latch or Write), the write is recorded as a gesture.
@@ -53,6 +53,20 @@ With the `ossia` package for Max:
 
 1. An `[ossia.client]` object, and the message `connect "My Gain"` (the name announced over mDNS), or `connect oscquery ws://localhost:<HTTP port>`.
 2. Below it, in the same patcher, `[ossia.remote gain]`: it outputs the value of `/gain` when it changes, and a number sent to it writes `/gain`.
+
+## When it does not work
+
+| What you see | Why, and what to do |
+|---|---|
+| The server is not in the Inspector, nor in PRISM Automation | The plugin is not used yet: open its window. Its publish setting is No, or a host of the same program publishes it (`/ossia-juce/publisher` says `host`): look in the tree of that host. |
+| The same, on Windows | The mDNS announcement needs the Bonjour service. Without it, give the server fixed ports (`options`, [plugin.md](plugin.md)) and add it by `host:port` in the client. |
+| The same, on Linux | The announcement goes through Avahi: `avahi-daemon` must run, and `libavahi-client-dev` must have been installed before the first configure. |
+| The same, from another machine | A firewall refuses the ports. On macOS, allow the standalone or the DAW when the system asks. |
+| `curl` prints nothing | Nothing listens on that port: the ports are chosen at each start, take those the program printed last. |
+| A write changes nothing | The node is read only (`ACCESS` 1): an output parameter such as a meter. A value out of its range is clipped to it. |
+| A host does not load the VST3, on macOS | The bundle must be signed once every file is in it: keep the `codesign` step of [integration.md](integration.md). |
+| The build stops on `alsa/asoundlib.h`, or an X11 header, on Linux | The packages JUCE asks for are missing: see [integration.md](integration.md), What it takes. |
+| CMake says the module needs C++20 | `set(CMAKE_CXX_STANDARD 20)` before `juce_add_module`. |
 
 ## What has been checked, and how
 

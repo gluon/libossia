@@ -4,7 +4,9 @@ The module lives in the fork of libossia of PRISM, `labo/outils/libossia` on the
 
 What it takes:
 
-- CMake 3.22 or later, Ninja, git, and a C++20 compiler: Apple clang on macOS, MSVC 2022 on Windows (from an "x64 Native Tools Command Prompt"), GCC on Linux. The compilers the tests use are in the README, Platforms.
+- Read access to `labo/outils/libossia` on the GitLab of PRISM: the repository is not public. Git asks for your account, or the personal access token of the onboarding guide of that GitLab.
+- CMake 3.22 or later, Ninja, git, and a C++20 compiler: Apple clang on macOS, MSVC 2022 on Windows, GCC on Linux. The compilers the tests use are in the README, Platforms.
+- On Windows, the commands below are for a shell: open an "x64 Native Tools Command Prompt for VS 2022", start the bash of Git for Windows in it with `"%ProgramFiles%\Git\bin\bash.exe"` (not the `bash` of WSL), and run them there. The compiler is then found, and the commands are the same as on macOS and Linux.
 - JUCE 9.0.6. The module is written against it.
 - On Linux, the packages JUCE asks for its windows and its audio (see the JUCE documentation, `docs/Linux Dependencies.md`), and `libavahi-client-dev` for the mDNS announcement.
 - Network access for the first configure: JUCE, the submodules of libossia and a Boost archive pinned by its hash are downloaded.
@@ -22,7 +24,7 @@ git -C third_party/libossia checkout "$TAG"
 third_party/libossia/tools/prism/submodules.sh
 ```
 
-`submodules.sh` fetches the 26 submodules of libossia that an OSCQuery server needs, each at the commit the tag records, and no other. It is a shell script: on Windows, run it from Git Bash, or fetch every submodule instead with `git -C third_party/libossia submodule update --init --recursive`.
+`submodules.sh` fetches the 26 submodules of libossia that an OSCQuery server needs, each at the commit the tag records, and no other. `git -C third_party/libossia submodule update --init --recursive` fetches all of them instead: more downloads, the same build.
 
 Then two files. `CMakeLists.txt`:
 
