@@ -22,7 +22,23 @@
 #include <boost/beast/http.hpp>
 #include <boost/beast/websocket.hpp>
 
+// The client's connections, counted without lsof, which Windows does not
+// have, nor the Linux image of build-env
+#if defined(_WIN32)
+#include <winsock2.h>
+#include <iphlpapi.h>
+#else
+#include <arpa/inet.h>
+#include <netinet/in.h>
 #include <unistd.h>
+#if defined(__APPLE__)
+#include <libproc.h>
+#include <sys/proc_info.h>
+#elif defined(__linux__)
+#include <dirent.h>
+#include <set>
+#endif
+#endif
 
 #include <algorithm>
 #include <atomic>
@@ -794,23 +810,116 @@ inline void bench_server::path_changed(const std::string& path)
 }
 
 // ---------------------------------------------------------------------------
-// The client's established TCP connections to the server, counted by lsof
-// on this process: the connections whose remote end is the server's port.
-inline int lsof_client_connections(uint16_t port)
+// The client's established TCP connections to the server: the connections
+// of this process whose remote end is 127.0.0.1 at the server's port (the
+// server, in this process too, has the other ends). Read from the system,
+// without lsof: the file descriptors of the process and their socket
+// information under macOS (libproc, what lsof reads), the TCP table and the
+// sockets of /proc/self/fd under Linux, the TCP table with the owning
+// process under Windows. -1 if it cannot be read: the sampler then records
+// nothing.
+inline int client_connections(uint16_t port)
 {
-  const std::string cmd = "lsof -nP -a -p " + std::to_string(getpid()) + " -iTCP:"
-                          + std::to_string(port) + " -sTCP:ESTABLISHED 2>/dev/null";
-  FILE* f = popen(cmd.c_str(), "r");
-  if(!f)
+#if defined(_WIN32)
+  std::vector<char> buffer;
+  ULONG size = 0;
+  DWORD res = ERROR_INSUFFICIENT_BUFFER;
+  for(int tries = 0; tries < 5 && res == ERROR_INSUFFICIENT_BUFFER; tries++)
+  {
+    buffer.resize(size > 0 ? size : 1);
+    res = GetExtendedTcpTable(
+        buffer.data(), &size, FALSE, AF_INET, TCP_TABLE_OWNER_PID_CONNECTIONS, 0);
+  }
+  if(res != NO_ERROR)
     return -1;
-  const std::string remote = "->127.0.0.1:" + std::to_string(port);
+  const auto* table = reinterpret_cast<const MIB_TCPTABLE_OWNER_PID*>(buffer.data());
+  const DWORD pid = GetCurrentProcessId();
   int n = 0;
-  char line[1024];
-  while(std::fgets(line, sizeof(line), f))
-    if(std::strstr(line, remote.c_str()))
+  for(DWORD i = 0; i < table->dwNumEntries; i++)
+  {
+    const auto& row = table->table[i];
+    if(row.dwOwningPid == pid && row.dwState == MIB_TCP_STATE_ESTAB
+       && row.dwRemoteAddr == htonl(INADDR_LOOPBACK)
+       && ntohs(static_cast<u_short>(row.dwRemotePort)) == port)
       n++;
-  pclose(f);
+  }
   return n;
+#elif defined(__APPLE__)
+  const pid_t pid = getpid();
+  const int needed = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, nullptr, 0);
+  if(needed <= 0)
+    return -1;
+  std::vector<proc_fdinfo> fds(needed / sizeof(proc_fdinfo) + 32);
+  const int got = proc_pidinfo(
+      pid, PROC_PIDLISTFDS, 0, fds.data(), int(fds.size() * sizeof(proc_fdinfo)));
+  if(got <= 0)
+    return -1;
+  int n = 0;
+  for(int i = 0; i < got / int(sizeof(proc_fdinfo)); i++)
+  {
+    if(fds[i].proc_fdtype != PROX_FDTYPE_SOCKET)
+      continue;
+    socket_fdinfo info{};
+    if(proc_pidfdinfo(pid, fds[i].proc_fd, PROC_PIDFDSOCKETINFO, &info, sizeof(info))
+       != int(sizeof(info)))
+      continue; // closed meanwhile
+    if(info.psi.soi_kind != SOCKINFO_TCP)
+      continue;
+    const auto& tcp_info = info.psi.soi_proto.pri_tcp;
+    const auto& in = tcp_info.tcpsi_ini;
+    if(tcp_info.tcpsi_state == TSI_S_ESTABLISHED && (in.insi_vflag & INI_IPV4)
+       && in.insi_faddr.ina_46.i46a_addr4.s_addr == htonl(INADDR_LOOPBACK)
+       && ntohs(static_cast<uint16_t>(in.insi_fport)) == port)
+      n++;
+  }
+  return n;
+#elif defined(__linux__)
+  // The sockets of this process, by inode
+  std::set<unsigned long> inodes;
+  DIR* dir = opendir("/proc/self/fd");
+  if(!dir)
+    return -1;
+  while(auto* entry = readdir(dir))
+  {
+    const std::string path = std::string("/proc/self/fd/") + entry->d_name;
+    char link[64];
+    const auto len = readlink(path.c_str(), link, sizeof(link) - 1);
+    if(len <= 0)
+      continue;
+    link[len] = 0;
+    unsigned long inode = 0;
+    if(std::sscanf(link, "socket:[%lu]", &inode) == 1)
+      inodes.insert(inode);
+  }
+  closedir(dir);
+
+  // The IPv4 TCP connections of the network namespace: established (01),
+  // remote end 127.0.0.1 at the port, one of the sockets above. An address is
+  // printed as the integer of its bytes in network order, a port in host order
+  std::ifstream tcp_table("/proc/self/net/tcp");
+  if(!tcp_table)
+    return -1;
+  std::string line;
+  std::getline(tcp_table, line); // the header
+  int n = 0;
+  while(std::getline(tcp_table, line))
+  {
+    unsigned remote_address = 0, remote_port = 0, state = 0;
+    unsigned long inode = 0;
+    if(std::sscanf(
+           line.c_str(), " %*u: %*x:%*x %x:%x %x %*x:%*x %*x:%*x %*x %*u %*u %lu",
+           &remote_address, &remote_port, &state, &inode)
+       != 4)
+      continue;
+    if(state == 0x01 && remote_address == htonl(INADDR_LOOPBACK) && remote_port == port
+       && inodes.count(inode))
+      n++;
+  }
+  return n;
+#else
+  (void)port;
+  return -1;
+#endif
 }
 
 struct sampler
@@ -830,7 +939,7 @@ struct sampler
       while(running)
       {
         const double t = seconds_since(srv.start);
-        const int n = lsof_client_connections(srv.port);
+        const int n = client_connections(srv.port);
         if(n >= 0)
         {
           lsof_samples++;

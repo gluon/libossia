@@ -163,7 +163,9 @@ if(OSSIA_PROTOCOL_OSCQUERY)
   ossia_add_test(DeviceProtocolsTest
       "${CMAKE_CURRENT_SOURCE_DIR}/Network/DeviceProtocolsTest.cpp;${CMAKE_CURRENT_SOURCE_DIR}/../src/ossia-max/src/device_protocols.cpp")
   target_include_directories(ossia_DeviceProtocolsTest PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../src/ossia-max/src")
-  if(OSSIA_DNSSD AND OSSIA_PROTOCOL_MINUIT)
+  # Not under Windows: the test itself is POSIX (getifaddrs, raw sockets,
+  # posix_spawnp of dns-sd and waitpid)
+  if(OSSIA_DNSSD AND OSSIA_PROTOCOL_MINUIT AND NOT WIN32)
     # Announces on the local network for a few seconds
     ossia_add_test(ReproMdnsTest
         "${CMAKE_CURRENT_SOURCE_DIR}/Network/ReproMdnsTest.cpp;${CMAKE_CURRENT_SOURCE_DIR}/../src/ossia-max/src/client_mirror.cpp")
@@ -180,14 +182,22 @@ if(OSSIA_PROTOCOL_OSCQUERY)
   if(OSSIA_JUCE)
     add_subdirectory(Juce)
   endif()
-  # Max-independent part of ossia.v8connector (ossia-max)
-  ossia_add_test(V8ConnectorTest
-      "${CMAKE_CURRENT_SOURCE_DIR}/Network/V8ConnectorTest.cpp;${CMAKE_CURRENT_SOURCE_DIR}/../src/ossia-max/src/v8connector_branch.cpp;${CMAKE_CURRENT_SOURCE_DIR}/../src/ossia-max/src/client_mirror.cpp;${CMAKE_CURRENT_SOURCE_DIR}/../src/ossia-max/src/device_bundles.cpp")
-  target_include_directories(ossia_V8ConnectorTest PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../src/ossia-max/src")
+  # Not under Windows: the test itself is POSIX (raw sockets, getifaddrs,
+  # posix_spawn and waitpid, files in /tmp)
+  if(NOT WIN32)
+    # Max-independent part of ossia.v8connector (ossia-max)
+    ossia_add_test(V8ConnectorTest
+        "${CMAKE_CURRENT_SOURCE_DIR}/Network/V8ConnectorTest.cpp;${CMAKE_CURRENT_SOURCE_DIR}/../src/ossia-max/src/v8connector_branch.cpp;${CMAKE_CURRENT_SOURCE_DIR}/../src/ossia-max/src/client_mirror.cpp;${CMAKE_CURRENT_SOURCE_DIR}/../src/ossia-max/src/device_bundles.cpp")
+    target_include_directories(ossia_V8ConnectorTest PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../src/ossia-max/src")
+  endif()
   # The client against a slow server: a burst of PATH_CHANGED, a large tree
   ossia_add_test(ReproLargeTreeTest
       "${CMAKE_CURRENT_SOURCE_DIR}/Network/ReproLargeTreeTest.cpp;${CMAKE_CURRENT_SOURCE_DIR}/../src/ossia-max/src/client_mirror.cpp")
   target_include_directories(ossia_ReproLargeTreeTest PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../src/ossia-max/src")
+  if(WIN32)
+    # GetExtendedTcpTable: the client's connections, counted without lsof
+    target_link_libraries(ossia_ReproLargeTreeTest PUBLIC iphlpapi)
+  endif()
   # What the client reads and removes: value answers, cancelled reads, read
   # errors, bulk refresh, sliced removals; ossia-max's change batch
   ossia_add_test(ReproMirrorReadsTest
@@ -199,8 +209,13 @@ if(OSSIA_PROTOCOL_OSCQUERY)
   ossia_add_test(ReproMirrorUdpTest "${CMAKE_CURRENT_SOURCE_DIR}/Network/ReproMirrorUdpTest.cpp")
   ossia_add_test(ReproMirrorListenAddressTest "${CMAKE_CURRENT_SOURCE_DIR}/Network/ReproMirrorListenAddressTest.cpp")
   # The OSC receiver of an OSC device and of the mirror past FD_SETSIZE
-  # descriptors, and a receive loop that keeps failing
-  ossia_add_test(OSC_FdSetSizeTest "${CMAKE_CURRENT_SOURCE_DIR}/Network/OSC_FdSetSizeTest.cpp")
+  # descriptors, and a receive loop that keeps failing. Not under Windows:
+  # descriptors numbered past FD_SETSIZE are a POSIX matter, a socket there is
+  # a handle and FD_SETSIZE counts sockets; the test opens /dev/null and
+  # raises RLIMIT_NOFILE to get there.
+  if(NOT WIN32)
+    ossia_add_test(OSC_FdSetSizeTest "${CMAKE_CURRENT_SOURCE_DIR}/Network/OSC_FdSetSizeTest.cpp")
+  endif()
   # A number that is not finite written as null, with the flags of the
   # library and with -ffast-math
   ossia_add_test(ReproJsonNumberTest "${CMAKE_CURRENT_SOURCE_DIR}/Network/ReproJsonNumberTest.cpp")
@@ -220,12 +235,16 @@ if(OSSIA_PROTOCOL_OSCQUERY)
   add_executable(ossia_MirrorProbe "${CMAKE_CURRENT_SOURCE_DIR}/Network/MirrorProbe.cpp")
   target_compile_options(ossia_MirrorProbe PUBLIC ${OSSIA_COMPILE_OPTIONS})
   target_link_libraries(ossia_MirrorProbe PUBLIC ${OSSIA_LINK_OPTIONS} ossia)
-  # The client against a large tree: a bench run by hand, not a ctest test
-  add_executable(ossia_LargeTreeBench
-      "${CMAKE_CURRENT_SOURCE_DIR}/Network/LargeTreeBench.cpp;${CMAKE_CURRENT_SOURCE_DIR}/../src/ossia-max/src/client_mirror.cpp")
-  target_compile_options(ossia_LargeTreeBench PUBLIC ${OSSIA_COMPILE_OPTIONS})
-  target_include_directories(ossia_LargeTreeBench PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../src/ossia-max/src")
-  target_link_libraries(ossia_LargeTreeBench PUBLIC ${OSSIA_LINK_OPTIONS} ossia)
+  # The client against a large tree: a bench run by hand, not a ctest test.
+  # Only under macOS: the bench reads its resident memory with task_info,
+  # from <mach/mach.h>
+  if(APPLE)
+    add_executable(ossia_LargeTreeBench
+        "${CMAKE_CURRENT_SOURCE_DIR}/Network/LargeTreeBench.cpp;${CMAKE_CURRENT_SOURCE_DIR}/../src/ossia-max/src/client_mirror.cpp")
+    target_compile_options(ossia_LargeTreeBench PUBLIC ${OSSIA_COMPILE_OPTIONS})
+    target_include_directories(ossia_LargeTreeBench PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../src/ossia-max/src")
+    target_link_libraries(ossia_LargeTreeBench PUBLIC ${OSSIA_LINK_OPTIONS} ossia)
+  endif()
 endif()
 
 if(OSSIA_PROTOCOL_MIDI)
@@ -264,6 +283,7 @@ if(OSSIA_C)
   ossia_add_test(api_c      "${CMAKE_CURRENT_SOURCE_DIR}/C/unit-tests/unit-tests-c-api.cpp")
   # Apart: the reset frees every device of the C API, those the other cases leave too
   add_test(NAME ossia_target_api_c_reset_static COMMAND ossia_api_c "[reset-static]")
+  add_test(NAME ossia_target_api_c_reset_and_free COMMAND ossia_api_c "[reset-and-free]")
   ossia_add_test(presets_c  "${CMAKE_CURRENT_SOURCE_DIR}/C/unit-tests/unit-tests-presets.cpp")
   if(OSSIA_PROTOCOL_OSCQUERY)
     ossia_add_test(network_c "${CMAKE_CURRENT_SOURCE_DIR}/C/unit-tests/unit-tests-c-network.cpp")

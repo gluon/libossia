@@ -17,7 +17,8 @@
 //          building a Live set does.
 //
 // The server counts the TCP connections it holds, the readings under way,
-// the WebSockets; lsof counts the client's established connections to it.
+// the WebSockets; client_connections counts the client's established
+// connections to it, as lsof did (the keys of the results keep its name).
 // Everything runs on the loopback: no mDNS, no other application.
 
 #include "client_mirror.hpp"

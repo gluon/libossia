@@ -12,6 +12,7 @@
 #include <ossia/network/oscquery/oscquery_server.hpp>
 #include <ossia/protocols/oscquery/oscquery_server_asio.hpp>
 
+#include <algorithm>
 #include <map>
 #include <vector>
 
@@ -19,6 +20,56 @@ global_devices& static_devices()
 {
   static global_devices devs;
   return devs;
+}
+
+namespace
+{
+// The entry of a device in the table, looked for by the value of its
+// pointer, under the lock of the table: the device itself is not read, so
+// that a pointer whose device is already freed is only compared
+auto find_by_value(global_devices& devs, ossia_device_t device)
+{
+  return std::find_if(devs.devices.begin(), devs.devices.end(), [device](const auto& entry) {
+    return entry.second == device;
+  });
+}
+
+// A mirror applies the answers of its value reads on its HTTP thread, the
+// server of the C API the messages of its clients on its own threads: stopped
+// (their threads joined) before the nodes go. A server under a multiplex
+// (ossia_protocol_*_asio_create) is stopped too, but applies its messages on
+// the thread that polls its network context: see ossia_device_free in
+// ossia-c.h.
+void stop_and_clear(ossia_device& device)
+{
+  if(!device.device)
+    return;
+  auto& proto = device.device->get_protocol();
+  if(auto mirror = dynamic_cast<ossia::oscquery::oscquery_mirror_protocol*>(&proto))
+    mirror->stop();
+  else if(dynamic_cast<ossia::oscquery::oscquery_server_protocol*>(&proto)
+          || dynamic_cast<ossia::net::multiplex_protocol*>(&proto))
+    proto.stop();
+
+  device.device->get_root_node().clear_children();
+}
+
+// Frees a device the caller took out of the table, under its lock, into the
+// devices leaving. Its nodes go out of the lock: a binding (a Parameter of
+// Unity) unhooks its deleting callback from the device it finds by the node of
+// its parameter, with ossia_node_get_device, which takes the lock and finds it
+// among the devices leaving
+void free_leaving(global_devices& devs, ossia_device_t device)
+{
+  stop_and_clear(*device);
+  {
+    std::lock_guard lock{devs.mutex};
+    auto it = std::find(devs.leaving.begin(), devs.leaving.end(), device);
+    if(it != devs.leaving.end())
+      devs.leaving.erase(it);
+  }
+  delete device;
+}
 }
 
 extern "C" {
@@ -53,10 +104,23 @@ ossia_device_t ossia_device_create(ossia_protocol_t protocol, const char* name)
     auto dev = new ossia_device{std::make_unique<ossia::net::generic_device>(
         std::unique_ptr<ossia::net::protocol_base>(protocol->protocol), str_name)};
 
-    std::lock_guard lock{devs.mutex};
-    devs.devices.insert(std::make_pair(str_name, dev));
+    ossia_device_t existing{};
+    {
+      std::lock_guard lock{devs.mutex};
+      auto [it, inserted] = devs.devices.insert(std::make_pair(str_name, dev));
+      if(inserted)
+        return dev;
+      existing = it->second;
+    }
 
-    return dev;
+    // Another thread created a device of the same name while this one was
+    // built: both missed the look-up above. The device of the table is
+    // returned, as to a call that comes after it, and this one is freed: its
+    // caller had a device out of the table, that ossia_node_get_device,
+    // ossia_device_free and the reset did not find
+    stop_and_clear(*dev);
+    delete dev;
+    return existing;
   });
 }
 
@@ -81,44 +145,25 @@ const char* ossia_device_get_name(ossia_device_t node)
 void ossia_device_free(ossia_device_t device)
 {
   return safe_function(__func__, [=] {
-    if(device && device->device)
+    if(!device)
+      return;
+    auto& devs = static_devices();
     {
-      auto& devs = static_devices();
-      bool known = false;
-      {
-        std::lock_guard lock{devs.mutex};
-        auto it = devs.devices.find(device->device->get_name());
-        known = it != devs.devices.end() && it->second == device;
-      }
-      if(known)
-      {
-        // A mirror applies the answers of its value reads on its HTTP
-        // thread, the server of the C API the messages of its clients on
-        // its own threads: stopped (their threads joined) before the nodes
-        // go. A server under a multiplex (ossia_protocol_*_asio_create) is
-        // stopped too, but applies its messages on the thread that polls
-        // its network context: see ossia_device_free in ossia-c.h.
-        auto& proto = device->device->get_protocol();
-        if(auto mirror = dynamic_cast<ossia::oscquery::oscquery_mirror_protocol*>(&proto))
-          mirror->stop();
-        else if(dynamic_cast<ossia::oscquery::oscquery_server_protocol*>(&proto)
-                || dynamic_cast<ossia::net::multiplex_protocol*>(&proto))
-          proto.stop();
-
-        // Still in the table while its nodes go: a binding (a Parameter of
-        // Unity) unhooks its deleting callback from the device it finds by
-        // the node of its parameter, with ossia_node_get_device, which takes
-        // the lock of the table: not held here.
-        device->device->get_root_node().clear_children();
-
-        std::lock_guard lock{devs.mutex};
-        auto it = devs.devices.find(device->device->get_name());
-        if(it != devs.devices.end() && it->second == device)
-          devs.devices.erase(it);
-      }
+      // Looked for by the value of the pointer before anything of the device
+      // is read: a device already freed, or being freed by another thread or
+      // by the reset, is not in the table, and is left alone. Two calls of
+      // ossia_device_create that crossed give the same device to both
+      // callers, and each may free it.
+      std::lock_guard lock{devs.mutex};
+      auto it = find_by_value(devs, device);
+      if(it == devs.devices.end())
+        return;
+      // Out of the table before its nodes go: a device created under its
+      // name meanwhile is a new one
+      devs.devices.erase(it);
+      devs.leaving.push_back(device);
     }
-
-    delete device;
+    free_leaving(devs, device);
   });
 }
 
@@ -129,7 +174,9 @@ void ossia_device_reset_static()
     // the table: while its parameters go, a binding finds it by their nodes
     // with ossia_node_get_device, which takes that lock (a Parameter of Unity
     // when Play stops with a device left to Controller.Let). Deleted under
-    // the lock, the first of them blocked for good on the thread that holds it.
+    // the lock, the first of them blocked for good on the thread that holds
+    // it. All leave the table at once: an ossia_device_free of one of them
+    // from another thread meanwhile finds it no more, and leaves it alone.
     auto& devs = static_devices();
     std::vector<ossia_device_t> all;
     {
@@ -137,9 +184,11 @@ void ossia_device_reset_static()
       all.reserve(devs.devices.size());
       for(auto& dev : devs.devices)
         all.push_back(dev.second);
+      devs.devices.clear();
+      devs.leaving.insert(devs.leaving.end(), all.begin(), all.end());
     }
     for(auto dev : all)
-      ossia_device_free(dev);
+      free_leaving(devs, dev);
   });
 }
 

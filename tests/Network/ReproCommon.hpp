@@ -5,8 +5,8 @@
 // Helpers shared by the Repro*Test.cpp files.
 //
 // - free_port, http_get: a free loopback port, a blocking HTTP GET.
-// - ws_client: a minimal WebSocket client on POSIX sockets, independent of
-//   the WebSocket library the servers use.
+// - ws_client: a minimal WebSocket client on the sockets of the system
+//   (TestSockets.hpp), independent of the WebSocket library the servers use.
 // - osc_float, osc_messages: OSC messages sent and received in binary frames.
 // - udp_sink: what an OSCQuery peer receives over UDP, datagram by datagram,
 //   and the port each datagram came from.
@@ -17,7 +17,7 @@
 //   by a thread. It listens on the loopback only, which also keeps it off
 //   mDNS: a server bound to one address is not announced.
 //
-// macOS and Linux. Loopback only.
+// macOS, Linux and Windows. Loopback only.
 #include <ossia/detail/config.hpp>
 
 #include <ossia/network/base/node_functions.hpp>
@@ -34,14 +34,14 @@
 
 #include <oscpack/osc/OscReceivedElements.h>
 
-#include <arpa/inet.h>
-#include <netinet/in.h>
-#include <sys/socket.h>
-#include <unistd.h>
+#include "TestSockets.hpp"
 
 #include <atomic>
+#include <cctype>
 #include <chrono>
+#include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <mutex>
 #include <string>
@@ -51,33 +51,33 @@
 namespace repro
 {
 using namespace std::chrono_literals;
+using test_sockets::close_socket;
 
 inline uint16_t free_port(bool tcp)
 {
-  int fd = ::socket(AF_INET, tcp ? SOCK_STREAM : SOCK_DGRAM, 0);
+  int fd = int(::socket(AF_INET, tcp ? SOCK_STREAM : SOCK_DGRAM, 0));
   sockaddr_in addr{};
   addr.sin_family = AF_INET;
   addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
   ::bind(fd, (sockaddr*)&addr, sizeof(addr));
   socklen_t len = sizeof(addr);
   ::getsockname(fd, (sockaddr*)&addr, &len);
-  ::close(fd);
+  close_socket(fd);
   return ntohs(addr.sin_port);
 }
 
 inline int connect_loopback(uint16_t port, int timeout_ms)
 {
-  int fd = ::socket(AF_INET, SOCK_STREAM, 0);
-  timeval tv{timeout_ms / 1000, (timeout_ms % 1000) * 1000};
-  ::setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
-  ::setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+  int fd = int(::socket(AF_INET, SOCK_STREAM, 0));
+  test_sockets::set_timeout(fd, SO_RCVTIMEO, timeout_ms);
+  test_sockets::set_timeout(fd, SO_SNDTIMEO, timeout_ms);
   sockaddr_in a{};
   a.sin_family = AF_INET;
   a.sin_port = htons(port);
   a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
   if(::connect(fd, (sockaddr*)&a, sizeof(a)) != 0)
   {
-    ::close(fd);
+    close_socket(fd);
     return -1;
   }
   return fd;
@@ -134,7 +134,7 @@ inline http_reply http_get(uint16_t port, const std::string& target, int timeout
     if(expected != std::string::npos && raw.size() >= expected)
       break;
   }
-  ::close(fd);
+  close_socket(fd);
   if(raw.size() < 12)
   {
     r.status = -2;
@@ -227,8 +227,7 @@ public:
     if(raw.compare(0, 12, "HTTP/1.1 101") != 0)
       return;
     m_buffer = raw.substr(raw.find("\r\n\r\n") + 4);
-    timeval tv{0, 50000};
-    ::setsockopt(m_fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    test_sockets::set_timeout(m_fd, SO_RCVTIMEO, 50);
     m_connected = true;
     m_thread = std::thread([this] { run(); });
   }
@@ -239,7 +238,7 @@ public:
     if(m_thread.joinable())
       m_thread.join();
     if(m_fd >= 0)
-      ::close(m_fd);
+      close_socket(m_fd);
   }
 
   bool connected() const { return m_connected && !m_closed; }
@@ -428,6 +427,11 @@ struct udp_sink
   explicit udp_sink(uint16_t port)
   {
     socket.open(boost::asio::ip::udp::v4());
+    // Room for a burst while the thread sleeps: 64 KiB by default under
+    // Windows, where the sleep below lasts a tick of about 15.6 ms, and the
+    // 3000 values of [mirror-push-bundle] come in some 70 KiB
+    boost::system::error_code ignored;
+    socket.set_option(boost::asio::socket_base::receive_buffer_size(1 << 20), ignored);
     socket.bind({boost::asio::ip::make_address("127.0.0.1"), port});
     socket.non_blocking(true);
     thread = std::thread([this] {

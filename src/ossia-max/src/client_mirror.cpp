@@ -18,7 +18,12 @@
 #include <chrono>
 #include <map>
 
+#if defined(_WIN32)
+#include <process.h>  // _getpid
+#include <winsock2.h> // gethostname
+#else
 #include <unistd.h>
+#endif
 
 namespace ossia
 {
@@ -341,7 +346,11 @@ struct oscquery_directory::impl final : servus::Listener
   servus::Servus service{"_oscjson._tcp"};
   // The name each mirror gives a server that lists its clients: the client
   // is this process, not the device it mirrors.
+#if defined(_WIN32)
+  const std::string client_name = "max_client_" + std::to_string(_getpid());
+#else
   const std::string client_name = "max_client_" + std::to_string(getpid());
+#endif
   // Filled by Servus during browse, read by poll.
   struct event
   {

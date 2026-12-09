@@ -15,18 +15,19 @@
 #
 # and in <run>, the log of each step and the toolchain.
 #
-# The commit must be the tip of prism/prism.<N> on origin, with no tag
-# v<version> there yet: a release is built before its tag, which then goes on
-# the commit built. tools/prism/git answers `describe --always` with the tag,
-# in that worktree only. --dry-run builds a release already tagged, at the
-# commit of its tag, and checks at the end that its two manifests are those
-# published in <releases>/<version> (the archives themselves differ by their
-# dates).
+# The commit must be the tip of its branch on origin, prism/prism.<N> unless
+# --branch names another, with no tag v<version> there yet: a release is
+# built before its tag, which then goes on the commit built. tools/prism/git
+# answers `describe --always` with the tag, in that worktree only. --dry-run
+# builds a release already tagged, at the commit of its tag, and checks at the
+# end that its two manifests are those published in <releases>/<version> (the
+# archives themselves differ by their dates).
 #
 # Checked: the worktree clean, at the commit, described by the tag; the
 # LISEZMOI.txt of each package at the version; the commit in
 # libossia-max.dylib and in the ossia.dylib of Unity; each Mach-O universal;
-# the file list of each archive the same as the previous release's; no path of
+# the file list of each archive the same as the previous release's, but for
+# the files --added declares (each must be new in the list); no path of
 # the machine in a binary (tests/binary_paths.py); the Unity package
 # (tools/check_unity_package.sh) and its scripts compiled
 # (tools/check_unity_scripts.sh); SHA256SUMS.
@@ -35,23 +36,32 @@
 # $LIBOSSIA_PRISM_RELEASE_CONFIG, by default ~/.config/libossia-prism/release.toml.
 # tools/prism/README.md says what it holds.
 #
-# Usage: tools/prism/release.sh [--dry-run] [--previous <version>] [--run <folder>] <version> <commit>
+# Usage: tools/prism/release.sh [--dry-run] [--previous <version>] [--run <folder>]
+#            [--branch <branch>] [--added <path in an archive>]... <version> <commit>
 #   e.g. tools/prism/release.sh 2.1.0+prism.21 <commit of prism/prism.21>
+#        tools/prism/release.sh --branch prism/prism22 2.1.0+prism.22 <commit of prism/prism22>
+#   --added package/Scripts/unity3d/impl/Published.cs: a file the Unity list has
+#   more than the previous release's, wanted (a path as the manifests give it)
 
 set -eu
 here=$(cd "$(dirname "$0")" && pwd -P)
-usage="usage: tools/prism/release.sh [--dry-run] [--previous <version>] [--run <folder>] <version> <commit>"
+usage="usage: tools/prism/release.sh [--dry-run] [--previous <version>] [--run <folder>] [--branch <branch>] [--added <path>]... <version> <commit>"
 say() { printf '\n== %s\n' "$*"; }
 fail() { echo "FAIL: $*"; exit 1; }
 
 dry=0
 previous=
 run=
+branch_name=
+added=
 while [ $# -gt 2 ]; do
   case "$1" in
     --dry-run) dry=1; shift ;;
     --previous) previous=$2; shift 2 ;;
     --run) run=$2; shift 2 ;;
+    --branch) branch_name=$2; shift 2 ;;
+    --added) added="$added$2
+"; shift 2 ;;
     *) echo "$usage"; exit 2 ;;
   esac
 done
@@ -64,6 +74,7 @@ case "$N" in ''|*[!0-9]*) fail "$V is not a version <upstream>+prism.<N>" ;; esa
 case "$SHA" in *[!0-9a-f]*) fail "$SHA is not a full commit" ;; esac
 [ ${#SHA} -eq 40 ] || fail "$SHA is not a full commit"
 [ -n "$previous" ] || previous=${V%+prism.*}+prism.$((N - 1))
+[ -n "$branch_name" ] || branch_name=prism/prism.$N
 
 # The local config: key = "value" lines, a leading ~/ meaning the home folder.
 config=${LIBOSSIA_PRISM_RELEASE_CONFIG:-$HOME/.config/libossia-prism/release.toml}
@@ -111,42 +122,56 @@ cat toolchain.txt
 
 say "commit"
 "$REAL_GIT" -C "$REPO" cat-file -e "$SHA^{commit}" || fail "$SHA is not in $REPO: git fetch origin there"
-branch=$("$REAL_GIT" -C "$REPO" ls-remote origin "refs/heads/prism/prism.$N" | cut -f1)
+branch=$("$REAL_GIT" -C "$REPO" ls-remote origin "refs/heads/$branch_name" | cut -f1)
 tagged=$("$REAL_GIT" -C "$REPO" ls-remote origin "refs/tags/$TAG" "refs/tags/$TAG^{}" | sort -k2 | tail -1 | cut -f1)
 if [ "$dry" -eq 1 ]; then
-  [ "$tagged" = "$SHA" ] || [ "$branch" = "$SHA" ] || fail "neither $TAG nor prism/prism.$N on origin is $SHA"
-  echo "dry run: $TAG on origin = ${tagged:-none}, prism/prism.$N = ${branch:-none}, built at $SHA"
+  [ "$tagged" = "$SHA" ] || [ "$branch" = "$SHA" ] || fail "neither $TAG nor $branch_name on origin is $SHA"
+  echo "dry run: $TAG on origin = ${tagged:-none}, $branch_name = ${branch:-none}, built at $SHA"
 else
-  [ "$branch" = "$SHA" ] || fail "prism/prism.$N on origin is ${branch:-absent}, not $SHA"
+  [ "$branch" = "$SHA" ] || fail "$branch_name on origin is ${branch:-absent}, not $SHA"
   [ -z "$tagged" ] || fail "$TAG is already on origin: --dry-run to build it again"
-  echo "prism/prism.$N on origin = $SHA, $TAG not yet there"
+  echo "$branch_name on origin = $SHA, $TAG not yet there"
 fi
 
 say "worktree"
 [ -e "$WT" ] || "$REAL_GIT" -C "$REPO" worktree add -q --detach "$WT" "$SHA"
 [ "$("$REAL_GIT" -C "$WT" rev-parse HEAD)" = "$SHA" ] || fail "$WT is not at $SHA"
 WTP=$(cd "$WT" && pwd -P)
-# The submodules: local clones of those the clone has checked out, nested ones
-# included, each at the commit of the tree. No network, and nothing written to
-# the .git/config of the clone.
-initialized=$("$REAL_GIT" -C "$REPO" submodule status --recursive | awk '$1 !~ /^-/ {print $2}')
+# The submodules: read from the gitlinks of the tree at the commit, nested
+# ones included, and filled with local clones of the checkouts the clone
+# holds, each at the commit of the tree. Not from `git submodule status` of the
+# clone, which lists only the submodules its .git/config names. No network,
+# and nothing written to the .git/config of the clone. A submodule the clone
+# has not checked out stays empty, as it would in the clone.
 : > submodules.log
-for path in $initialized; do
-  parent=.
-  for other in $initialized; do
-    case "$path" in "$other"/*) [ ${#other} -gt ${#parent} ] && parent=$other ;; esac
-  done
-  if [ "$parent" = . ]; then relative=$path; else relative=${path#"$parent"/}; fi
-  commit=$("$REAL_GIT" -C "$WT/$parent" ls-tree HEAD "$relative" | awk '{print $3}')
-  [ -n "$commit" ] || fail "$path: no commit in the tree at $SHA"
-  if [ ! -e "$WT/$path/.git" ]; then
-    "$REAL_GIT" clone -q --shared --no-checkout "$REPO/$path" "$WT/$path" >> submodules.log 2>&1 &&
-      "$REAL_GIT" -C "$WT/$path" -c advice.detachedHead=false checkout -q --detach "$commit" >> submodules.log 2>&1 ||
-      fail "$path at $commit (submodules.log)"
-  fi
-  [ "$("$REAL_GIT" -C "$WT/$path" rev-parse HEAD)" = "$commit" ] || fail "$WT/$path is not at $commit"
-  echo "$path $commit" >> submodules.log
+fill() {  # <path of a repository in the worktree, relative, or empty for the top>
+  base=$WT${1:+/$1}
+  "$REAL_GIT" -C "$base" ls-tree -r HEAD | awk '$1 == "160000" {print $3, $4}' > "submodules-$$.txt"
+  while read -r commit sub; do
+    full=${1:+$1/}$sub
+    if [ ! -e "$REPO/$full/.git" ]; then
+      echo "absent from the clone: $full $commit" >> submodules.log
+      continue
+    fi
+    if [ ! -e "$WT/$full/.git" ]; then
+      rmdir "$WT/$full" 2>/dev/null || true
+      "$REAL_GIT" clone -q --shared --no-checkout "$REPO/$full" "$WT/$full" >> submodules.log 2>&1 &&
+        "$REAL_GIT" -C "$WT/$full" -c advice.detachedHead=false checkout -q --detach "$commit" >> submodules.log 2>&1 ||
+        fail "$full at $commit (submodules.log)"
+    fi
+    [ "$("$REAL_GIT" -C "$WT/$full" rev-parse HEAD)" = "$commit" ] || fail "$WT/$full is not at $commit"
+    echo "$full $commit" >> submodules.log
+    echo "$full" >> "submodules-nested-$$.txt"
+  done < "submodules-$$.txt"
+}
+: > "submodules-nested-$$.txt"
+fill ""
+done_count=0
+while [ "$done_count" -lt "$(wc -l < "submodules-nested-$$.txt")" ]; do
+  done_count=$((done_count + 1))
+  fill "$(sed -n "${done_count}p" "submodules-nested-$$.txt")"
 done
+rm -f "submodules-$$.txt" "submodules-nested-$$.txt"
 
 # Boost: the one given, or the archive Libossia.cmake pins, checked by its hash.
 boost_version=$(sed -n 's/^set(PRISM_LIBOSSIA_BOOST_VERSION "\(.*\)")$/\1/p' "$here/Libossia.cmake")
@@ -170,13 +195,26 @@ fi
 export PRISM_RELEASE_GIT=$REAL_GIT PRISM_RELEASE_WORKTREE=$WTP PRISM_RELEASE_TAG=$TAG
 GITSHIM=$here/git
 [ "$(cd "$WT" && "$GITSHIM" describe --always)" = "$TAG" ] || fail "the git of the build does not describe $TAG"
-echo "$(grep -cE '^[^ ]+ [0-9a-f]{40}$' submodules.log) submodules, Boost $boost_version, clean, described as $TAG"
+echo "$(grep -cE '^[^ ]+ [0-9a-f]{40}$' submodules.log) submodules, $(grep -c '^absent from the clone' submodules.log) absent from the clone, Boost $boost_version, clean, described as $TAG"
 
 COMMON="-G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_DEPLOYMENT_TARGET=15.7 -DGIT_EXECUTABLE=$GITSHIM -DOSSIA_SUBMODULE_AUTOUPDATE=OFF -DBOOST_ROOT=$WTP/3rdparty/$boost_version -DBoost_NO_SYSTEM_PATHS=ON -DBoost_NO_BOOST_CMAKE=ON"
 short=$(printf '%s' "$SHA" | cut -c1-9)
 
 # Manifest of an unpacked archive, and its file list against the previous release's.
 listed() { sed -E 's/^[0-9a-f]+ +[0-9]+ +//' "$1" | LC_ALL=C sort; }
+# The list of an archive against the previous release's: the same, but for the
+# files --added declares, each of which must be in this list and not in the
+# previous one. Writes list-<kind>.diff.
+compare_lists() {  # <kind: max or unity>
+  listed "$P/manifest-$1.txt" > "list-$1-previous.txt"
+  listed "out/manifest-$1.txt" > "list-$1.txt"
+  printf '%s' "$added" | sed '/^$/d' | LC_ALL=C sort > "list-$1-declared.txt"
+  LC_ALL=C comm -13 "list-$1-previous.txt" "list-$1.txt" > "list-$1-new.txt"
+  LC_ALL=C comm -12 "list-$1-new.txt" "list-$1-declared.txt" > "list-$1-added.txt"
+  LC_ALL=C comm -23 "list-$1.txt" "list-$1-added.txt" > "list-$1-compared.txt"
+  diff "list-$1-previous.txt" "list-$1-compared.txt" > "list-$1.diff" || return 1
+  [ ! -s "list-$1-added.txt" ] || echo "$1: added, as declared: $(tr '\n' ' ' < "list-$1-added.txt")"
+}
 
 say "Max"
 cmake -S "$WT" -B build-max $COMMON -DOSSIA_MAX_ONLY=1 -DCMAKE_INSTALL_PREFIX="$R/install-max" > max-configure.log 2>&1
@@ -190,9 +228,7 @@ rm -f "out/ossia-prism-$V-macos.zip"
 (cd install-max/ossia-max-package && zip -qrX "$R/out/ossia-prism-$V-macos.zip" ossia-prism)
 rm -rf x-max && mkdir x-max && (cd x-max && unzip -q "../out/ossia-prism-$V-macos.zip")
 python3 "$here/manifest.py" --files x-max > out/manifest-max.txt
-listed "$P/manifest-max.txt" > list-max-previous.txt
-listed out/manifest-max.txt > list-max.txt
-diff list-max-previous.txt list-max.txt > list-max.diff || fail "the Max file list differs from $previous's (list-max.diff)"
+compare_lists max || fail "the Max file list differs from $previous's (list-max.diff)"
 echo "Max: $(wc -l < list-max.txt | tr -d ' ') files, the list of $previous"
 find x-max -type f \( -perm -u+x -o -name '*.dylib' \) | while IFS= read -r f; do
   file "$f" | grep -q Mach-O && printf '%s: %s\n' "$f" "$(lipo -archs "$f")"
@@ -214,9 +250,7 @@ rm -f "out/io.ossia.ossia-unity-$V.tgz"
 [ -f "out/io.ossia.ossia-unity-$V.tgz" ] || fail "npm pack did not make io.ossia.ossia-unity-$V.tgz"
 rm -rf x-unity && mkdir x-unity && tar xzf "out/io.ossia.ossia-unity-$V.tgz" -C x-unity
 python3 "$here/manifest.py" --files x-unity > out/manifest-unity.txt
-listed "$P/manifest-unity.txt" > list-unity-previous.txt
-listed out/manifest-unity.txt > list-unity.txt
-diff list-unity-previous.txt list-unity.txt > list-unity.diff || fail "the Unity file list differs from $previous's (list-unity.diff)"
+compare_lists unity || fail "the Unity file list differs from $previous's (list-unity.diff)"
 echo "Unity: $(wc -l < list-unity.txt | tr -d ' ') files, the list of $previous, version $UV"
 strings -a x-unity/package/Plugins/macos/ossia.dylib | grep -q "$short" || fail "the ossia.dylib of Unity does not hold $short"
 case "$(lipo -archs x-unity/package/Plugins/macos/ossia.dylib)" in
@@ -230,6 +264,14 @@ sh "$WT"/tools/check_unity_package.sh "out/io.ossia.ossia-unity-$V.tgz" > check_
 tail -1 check_unity_package.txt
 sh "$WT"/tools/check_unity_scripts.sh "$UNITY_APP" "out/io.ossia.ossia-unity-$V.tgz" > check_unity_scripts.txt 2>&1 || fail "check_unity_scripts.sh (check_unity_scripts.txt)"
 tail -1 check_unity_scripts.txt
+
+if [ -n "$added" ]; then
+  printf '%s' "$added" | sed '/^$/d' > added-declared.txt
+  while IFS= read -r path; do
+    grep -qxF "$path" list-max-added.txt list-unity-added.txt ||
+      fail "--added $path: not a new file of either list"
+  done < added-declared.txt
+fi
 
 say "SHA256SUMS"
 (cd out && shasum -a 256 "ossia-prism-$V-macos.zip" "io.ossia.ossia-unity-$V.tgz" > SHA256SUMS && shasum -a 256 -c SHA256SUMS)

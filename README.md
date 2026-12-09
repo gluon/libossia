@@ -7,8 +7,8 @@ Julien Bayle, PRISM (CNRS), https://www.prism.cnrs.fr/
 
 | Package | Latest version | Documentation | Changes | Binaries |
 |---|---|---|---|---|
-| ossia-prism (Max) | `2.1.0+prism.21` | [this README](#ossia-prism-for-max) | [CHANGELOG](CHANGELOG.md) | [Release `v2.1.0+prism.21`](https://gitlab.prism.cnrs.fr/labo/outils/libossia/-/releases/v2.1.0%2Bprism.21) |
-| ossia (PRISM), `io.ossia.ossia-unity` (Unity) | `2.1.0+prism.21` | [README](src/ossia-unity3d/README.md) | [CHANGELOG](CHANGELOG.md) | [Release `v2.1.0+prism.21`](https://gitlab.prism.cnrs.fr/labo/outils/libossia/-/releases/v2.1.0%2Bprism.21) |
+| ossia-prism (Max) | `2.1.0+prism.22` | [this README](#ossia-prism-for-max) | [CHANGELOG](CHANGELOG.md) | [Release `v2.1.0+prism.22`](https://gitlab.prism.cnrs.fr/labo/outils/libossia/-/releases/v2.1.0%2Bprism.22) |
+| ossia (PRISM), `io.ossia.ossia-unity` (Unity) | `2.1.0+prism.22` | [README](src/ossia-unity3d/README.md) | [CHANGELOG](CHANGELOG.md) | [Release `v2.1.0+prism.22`](https://gitlab.prism.cnrs.fr/labo/outils/libossia/-/releases/v2.1.0%2Bprism.22) |
 
 Both are published for macOS universal (Apple Silicon and Intel); Windows x64 to come, same version, added to the Release later. Every version is on the [Releases](https://gitlab.prism.cnrs.fr/labo/outils/libossia/-/releases) page. Questions and defects: the [issues](https://gitlab.prism.cnrs.fr/labo/outils/libossia/-/issues) of this repository.
 
@@ -242,7 +242,7 @@ The help patcher (right click on the object, Open Help) has three tabs: Basic, S
 
 ### What PRISM adds to ossia 2.1.0
 
-Everything `2.1.0+prism.1` to `2.1.0+prism.21` add to ossia 2.1.0, one line per function: the fixes are here too, since a function that now works is what they add. **Since** is the version that brought it, from the [CHANGELOG](CHANGELOG.md) (`.N` for `2.1.0+prism.N`). `.N (unreleased)` marks what the sources hold and no Release has yet; its section of the CHANGELOG is `[Unreleased]`. **Documentation**: a section of this README or of the [Unity README](src/ossia-unity3d/README.md), or the help or the reference page of the object in Max (`src/ossia-max/help`, `src/ossia-max/docs/refpages`). **Proven by**: a test of this repository: a name in `tests/C/unit-tests/unit-tests-c-network.cpp` (`C API: ...`), `tests/Network/V8ConnectorTest.cpp`, `tests/Network/OSCQueryTest.cpp` or `tests/Network/OSCQueryColorTest.cpp`, a line of `tests/Max/check_max.py`, or `Class.Method` under `src/ossia-unity3d/Tests`. "No automated test" says so where a function has none.
+Everything `2.1.0+prism.1` to `2.1.0+prism.22` add to ossia 2.1.0, one line per function: the fixes are here too, since a function that now works is what they add. **Since** is the version that brought it, from the [CHANGELOG](CHANGELOG.md) (`.N` for `2.1.0+prism.N`). `.N (unreleased)` marks what the sources hold and no Release has yet; its section of the CHANGELOG is `[Unreleased]`. **Documentation**: a section of this README or of the [Unity README](src/ossia-unity3d/README.md), or the help or the reference page of the object in Max (`src/ossia-max/help`, `src/ossia-max/docs/refpages`). **Proven by**: a test of this repository: a name in `tests/C/unit-tests/unit-tests-c-network.cpp` (`C API: ...`), `tests/Network/V8ConnectorTest.cpp`, `tests/Network/OSCQueryTest.cpp` or `tests/Network/OSCQueryColorTest.cpp`, a line of `tests/Max/check_max.py`, or `Class.Method` under `src/ossia-unity3d/Tests`. "No automated test" says so where a function has none.
 
 #### Max package
 
@@ -435,19 +435,24 @@ Everything `2.1.0+prism.1` to `2.1.0+prism.21` add to ossia 2.1.0, one line per 
 | The answer to a read made after a crossing does not undo a newer value | `oscquery_mirror.cpp` | .21 | CHANGELOG, `[2.1.0+prism.21]` | `[late-answer]`, `[bundle-crossing]` |
 | A mirror connected again after `stop()` reads its server again; a polled mirror calls back on the polling thread | `oscquery_mirror.cpp` | .21 | CHANGELOG, `[2.1.0+prism.21]` | `[mirror-reconnect]`, `[mirror-polled-thread]` |
 | A WebSocket peer that does not read is left once 1 GiB waits for it, on the server and the client | `set_write_queue_limit` | .21 | CHANGELOG, `[2.1.0+prism.21]` | `[ws-queue-limit]` |
-| The devices of the C API made and freed from several threads; the reset of the library frees each one as `ossia_device_free` does | the table of the C devices; `ossia_device_reset_static` | .21 | CHANGELOG, `[2.1.0+prism.21]`, and its Known issues (F1 to F4) | `C API: devices made and freed from several threads`, `C API: a device is freed while its network threads apply values`, `C API: the reset of the library lets each parameter unhook its deleting callback` (`[reset-static]`, run apart) |
+| The devices of the C API made and freed from several threads; the reset of the library frees each one as `ossia_device_free` does | the table of the C devices; `ossia_device_reset_static` | .21 | CHANGELOG, `[2.1.0+prism.21]`, and its Known issues (F1 to F4, closed in .22) | `C API: devices made and freed from several threads`, `C API: a device is freed while its network threads apply values`, `C API: the reset of the library lets each parameter unhook its deleting callback` (`[reset-static]`, run apart) |
+| A device created under the name of a device being freed is a new one; two creations of the same name at once give one device; a device freed twice, or by the reset and by another thread at once, is freed once; a node gives its own device, not the one of its name | `ossia_device_create`, `ossia_device_free`, `ossia_device_reset_static`, `ossia_node_get_device` | .22 | `src/ossia-c/ossia-c.h`; CHANGELOG, `[2.1.0+prism.22]` | `[create-while-freed]`, `[create-crossed]`, `[free-twice]`, `[node-device]`, `[reset-and-free]` (run apart) |
+| A `LISTEN`, an `IGNORE` or a `?LISTEN=TRUE` that comes while the server stops does not use a client the stop freed | both servers: `json_query_parser.hpp`, `get_query_parser.hpp` | .22 | CHANGELOG, `[2.1.0+prism.22]` | `[stop-listen-held]`, `[stop-listen]` |
 | Waits for the tree of a server for a time given, and goes on waiting at the next call | `ossia_device_update_namespace_for` | .21 | `src/ossia-c/ossia-c.h`; CHANGELOG, `[2.1.0+prism.21]` | `[large-tree-c]` |
 | The PRISM OSCQuery specification 1.0.0, its frames, and what each implementation gives on them | `spec/` | .21 | `spec/rules.md`, `spec/conformance.md` | `[spec]` of `tests/Network/SpecFramesTest.cpp` |
 | The last value of each slot handed from one thread to another, without allocating, locking or waiting | `ossia::last_value_mailbox<T>` | .21 | CHANGELOG, `[2.1.0+prism.21]` | `tests/Detail/LastValueMailboxTest.cpp` |
 | At most one value per key per interval, the last one always leaving | `ossia::rate_cap<Value>` | .21 | CHANGELOG, `[2.1.0+prism.21]` | `tests/Detail/RateCapTest.cpp` |
 | How the PRISM products and the releases build this library | `tools/prism/` | .21 | [`tools/prism/README.md`](tools/prism/README.md) | `tools/prism/test.sh` |
+| A release built from a branch of another name, with the submodules of the tree, and with files added on purpose | `tools/prism/release.sh`: `--branch`, `--added` | .22 | [`tools/prism/README.md`](tools/prism/README.md) | no automated test; the release of `2.1.0+prism.22` |
 
 
 ### Differences from ossia 2.1.0
 
-State on 2026-12-03, `2.1.0+prism.21`; the changes of the Unity package and of the C API are in the [CHANGELOG](CHANGELOG.md). "Fixed" means fixed in ossia-prism, not in ossia.
+State on 2026-12-06, `2.1.0+prism.22`; the changes of the Unity package and of the C API are in the [CHANGELOG](CHANGELOG.md). "Fixed" means fixed in ossia-prism, not in ossia.
 
 Since `2.1.0+prism.14` the base is not ossia 2.1.0 as released but its pull request [ossia#876](https://github.com/ossia/libossia/pull/876): the WebSocket server and client are Boost.Beast, `websocket_server.hpp` and `websocket_client.hpp` are gone, and the sockets speak IPv6, except the OSCQuery server, which listens on IPv4 as in ossia 2.1.0 (a client that came over IPv6 got no values, the OSC side being IPv4; the dual stack stays behind `set_dual_stack`, which nothing of the packages sets). Every difference below is a difference from ossia, not from that branch, and each one is on it with its test; the CHANGELOG, `[2.1.0+prism.14]`, says which of them had to be written again for it.
+
+`2.1.0+prism.22` changes no behavior: its fixes are in the CHANGELOG, `[2.1.0+prism.22]`.
 
 Changed in `2.1.0+prism.21` (details, measures and what stops working: the CHANGELOG, `[2.1.0+prism.21]`; tests: the table above):
 

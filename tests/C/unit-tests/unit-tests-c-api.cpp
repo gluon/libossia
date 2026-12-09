@@ -16,7 +16,9 @@
 #include <future>
 #include <iostream>
 #include <memory>
+#include <string>
 #include <thread>
+#include <vector>
 
 TEST_CASE("C API: Read JSON", "[read]")
 {
@@ -342,6 +344,273 @@ TEST_CASE(
   }
   std::cout << "reset-static: " << freed << " of 3 called for their parameter, device not found "
             << not_found << ", called after free " << after_free << std::endl;
+  CHECK(freed == 3);
+  CHECK(not_found == 0);
+  CHECK(after_free == 0);
+}
+
+namespace
+{
+// While a device is freed, another thread creates a device of the same name,
+// from the deleting callback of a parameter of the device that goes
+struct create_while_freed
+{
+  ossia_parameter_t parameter{};
+  ossia_protocol_t protocol{};
+  ossia_device_t created{};
+  int calls{};
+};
+
+void on_deleting_create(void* ctx, ossia_parameter_t gone)
+{
+  auto& s = *static_cast<create_while_freed*>(ctx);
+  if(gone != s.parameter)
+    return;
+  s.calls++;
+  std::thread{[&s] {
+    s.created = ossia_device_create(s.protocol, "c_create_while_freed");
+  }}.join();
+}
+}
+
+TEST_CASE(
+    "C API: a device created under the name of a device being freed is a new one",
+    "[create-while-freed]")
+{
+  // ossia_device_free removes the nodes of a device out of the lock of the
+  // table. Meanwhile another thread creates a device of the same name: it gets
+  // a new device (before: the device being freed, which it then used after
+  // its deletion)
+  create_while_freed s;
+  auto proto = ossia_protocol_multiplex_create();
+  auto dev = ossia_device_create(proto, "c_create_while_freed");
+  REQUIRE(dev);
+  s.parameter = ossia_node_create_parameter(
+      ossia_node_create(ossia_device_get_root_node(dev), "/a"), FLOAT_T);
+  REQUIRE(s.parameter);
+  s.protocol = ossia_protocol_multiplex_create();
+  REQUIRE(ossia_device_add_parameter_deleting_callback(dev, on_deleting_create, &s));
+
+  ossia_device_free(dev);
+  ossia_protocol_free(proto);
+
+  std::cout << "create-while-freed: called " << s.calls
+            << ", got the device being freed " << int(s.created == dev) << std::endl;
+  CHECK(s.calls == 1);
+  REQUIRE(s.created);
+  CHECK(s.created != dev);
+  if(s.created != dev)
+  {
+    CHECK(ossia_node_get_device(ossia_device_get_root_node(s.created)) == s.created);
+    ossia_device_free(s.created);
+  }
+  ossia_protocol_free(s.protocol);
+}
+
+TEST_CASE("C API: two creations of the same name at the same time give one device", "[create-crossed]")
+{
+  // Two threads create a device under the same name at once: both miss the
+  // look-up in the table and build a device. Both get the device of the
+  // table, which its node finds (before: the second caller kept a device out
+  // of the table, and ossia_node_get_device gave the other one for its nodes).
+  // Then each caller frees what it got: the second free finds the pointer no
+  // more in the table and does not read it (before: it read the device it had
+  // deleted, and deleted it again). Run under the sanitizers.
+  constexpr int runs = 200;
+  struct pair_t
+  {
+    ossia_protocol_t protocols[2]{};
+    ossia_device_t devices[2]{};
+  };
+  std::vector<pair_t> pairs(runs);
+  for(int i = 0; i < runs; i++)
+  {
+    auto& p = pairs[i];
+    const std::string name = "c_crossed_" + std::to_string(i);
+    std::atomic_int ready{0};
+    std::atomic_bool go{false};
+    std::thread threads[2];
+    for(int k = 0; k < 2; k++)
+    {
+      p.protocols[k] = ossia_protocol_multiplex_create();
+      threads[k] = std::thread{[&, k] {
+        ready++;
+        while(!go)
+        {
+        }
+        p.devices[k] = ossia_device_create(p.protocols[k], name.c_str());
+      }};
+    }
+    while(ready < 2)
+    {
+    }
+    go = true;
+    for(auto& t : threads)
+      t.join();
+  }
+
+  int two_devices = 0, not_found = 0, null = 0;
+  for(auto& p : pairs)
+  {
+    for(auto d : p.devices)
+    {
+      if(!d)
+        null++;
+      else if(ossia_node_get_device(ossia_device_get_root_node(d)) != d)
+        not_found++;
+    }
+    if(p.devices[0] != p.devices[1])
+      two_devices++;
+  }
+  std::cout << "create-crossed: " << two_devices << " of " << runs
+            << " runs gave two devices, " << not_found
+            << " devices not given back by their root node, " << null << " null"
+            << std::endl;
+  CHECK(null == 0);
+  CHECK(two_devices == 0);
+  CHECK(not_found == 0);
+
+  // Each caller frees what it got
+  for(auto& p : pairs)
+  {
+    for(auto d : p.devices)
+      ossia_device_free(d);
+    for(auto proto : p.protocols)
+      ossia_protocol_free(proto);
+  }
+}
+
+TEST_CASE("C API: a device freed twice is read the first time only", "[free-twice]")
+{
+  // The second free looks for the pointer in the table by its value, does not
+  // find it, and returns without reading it (before: a use after free, then a
+  // second delete)
+  auto proto = ossia_protocol_multiplex_create();
+  auto dev = ossia_device_create(proto, "c_free_twice");
+  REQUIRE(dev);
+  ossia_device_free(dev);
+  ossia_device_free(dev);
+  ossia_protocol_free(proto);
+
+  // The name is free again
+  auto proto2 = ossia_protocol_multiplex_create();
+  auto again = ossia_device_create(proto2, "c_free_twice");
+  REQUIRE(again);
+  CHECK(ossia_node_get_device(ossia_device_get_root_node(again)) == again);
+  ossia_device_free(again);
+  ossia_protocol_free(proto2);
+}
+
+TEST_CASE("C API: a node gives its own device, not the one of its name", "[node-device]")
+{
+  // ossia_node_get_device looked up the name of the device of the node. A
+  // device renamed on the C++ side, under a name another device has in the
+  // table, gave that other device
+  auto pa = ossia_protocol_multiplex_create();
+  auto a = ossia_device_create(pa, "c_node_device_a");
+  REQUIRE(a);
+  a->device->set_name("c_node_device_b");
+  auto pb = ossia_protocol_multiplex_create();
+  auto b = ossia_device_create(pb, "c_node_device_b");
+  REQUIRE(b);
+  REQUIRE(b != a);
+  auto node = ossia_node_create(ossia_device_get_root_node(a), "/x");
+  REQUIRE(node);
+  auto of_a = ossia_node_get_device(node);
+  auto of_b = ossia_node_get_device(ossia_device_get_root_node(b));
+  std::cout << "node-device: the node of the renamed device gives it " << int(of_a == a)
+            << ", the other device " << int(of_a == b) << std::endl;
+  CHECK(of_a == a);
+  CHECK(of_b == b);
+  ossia_device_free(a);
+  ossia_device_free(b);
+  ossia_protocol_free(pa);
+  ossia_protocol_free(pb);
+}
+
+namespace
+{
+// When its parameter goes, frees the device from another thread
+struct free_elsewhere
+{
+  ossia_parameter_t parameter{};
+  ossia_device_t device{};
+  int calls{};
+};
+
+void on_deleting_free_elsewhere(void* ctx, ossia_parameter_t gone)
+{
+  auto& f = *static_cast<free_elsewhere*>(ctx);
+  if(gone != f.parameter || f.calls)
+    return;
+  f.calls++;
+  std::thread{[device = f.device] { ossia_device_free(device); }}.join();
+}
+}
+
+TEST_CASE(
+    "C API: a device the reset frees, freed meanwhile by another thread, is freed once",
+    "[.][reset-and-free]")
+{
+  // While ossia_device_reset_static removes the nodes of a device, another
+  // thread frees the same device: that free leaves it alone, and so does a
+  // free of the same pointer once the reset is over (before: the device was
+  // freed twice). As [reset-static], the reset runs on a thread of its own and
+  // the test fails if it has not returned after 10 s. Hidden ([.]): ctest
+  // runs it apart (ossia_target_api_c_reset_and_free).
+  struct reset_state
+  {
+    deleting_hook hooks[3];
+    free_elsewhere elsewhere;
+    std::promise<void> returned;
+  };
+  auto state = std::make_shared<reset_state>();
+  auto proto = ossia_protocol_multiplex_create();
+  auto dev = ossia_device_create(proto, "c_reset_and_free");
+  REQUIRE(dev);
+  const char* names[3] = {"/a", "/b", "/c"};
+  for(int i = 0; i < 3; i++)
+  {
+    auto& hook = state->hooks[i];
+    hook.parameter = ossia_node_create_parameter(
+        ossia_node_create(ossia_device_get_root_node(dev), names[i]), FLOAT_T);
+    REQUIRE(hook.parameter);
+    hook.index = ossia_device_add_parameter_deleting_callback(
+        dev, on_parameter_deleting, &hook);
+    REQUIRE(hook.index);
+  }
+  state->elsewhere.parameter = state->hooks[0].parameter;
+  state->elsewhere.device = dev;
+  REQUIRE(ossia_device_add_parameter_deleting_callback(
+      dev, on_deleting_free_elsewhere, &state->elsewhere));
+
+  auto returned = state->returned.get_future();
+  std::thread{[state] {
+    ossia_device_reset_static();
+    state->returned.set_value();
+  }}.detach();
+  const bool in_time
+      = returned.wait_for(std::chrono::seconds(10)) == std::future_status::ready;
+  if(!in_time)
+    std::cout << "reset-and-free: ossia_device_reset_static has not returned after 10 s"
+              << std::endl;
+  REQUIRE(in_time);
+
+  // Once the reset is over, a free of the same pointer does nothing either
+  ossia_device_free(dev);
+  ossia_protocol_free(proto);
+
+  int freed = 0, not_found = 0, after_free = 0;
+  for(auto& hook : state->hooks)
+  {
+    freed += hook.freed;
+    not_found += hook.device_not_found;
+    after_free += hook.called_after_free;
+  }
+  std::cout << "reset-and-free: freed from another thread " << state->elsewhere.calls
+            << " time(s); " << freed << " of 3 called for their parameter, device not found "
+            << not_found << ", called after free " << after_free << std::endl;
+  CHECK(state->elsewhere.calls == 1);
   CHECK(freed == 3);
   CHECK(not_found == 0);
   CHECK(after_free == 0);

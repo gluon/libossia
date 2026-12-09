@@ -352,7 +352,7 @@ TEST_CASE("Mirror: a tree read in more than 3 s", "[large-tree]")
       }
       held = mirror->connected();
     }
-    const int client = lsof_client_connections(s.port);
+    const int client = client_connections(s.port);
     std::printf("large-tree: connected %d in %.2f s (%s), leaves %ld of %ld, held 2 s %d, "
                 "websockets %zu, client connections %d\n",
                 int(bool(dev)), took, a.error().c_str(), leaves, tree.leaves(), int(held),
@@ -388,10 +388,10 @@ TEST_CASE("Mirror: a tree read in more than 3 s", "[large-tree]")
     auto dev = std::make_unique<ossia::net::generic_device>(std::move(p), "large_tree");
     auto fut = mirror->update_async(dev->get_root_node());
     std::this_thread::sleep_for(500ms);
-    const int during = lsof_client_connections(s.port);
+    const int during = client_connections(s.port);
     dev.reset();
     std::this_thread::sleep_for(300ms);
-    const int after = lsof_client_connections(s.port);
+    const int after = client_connections(s.port);
     std::printf("large-tree: tree never answered: client connections %d, after the mirror %d\n",
                 during, after);
     CHECK(during == 2); // the WebSocket, the reading
