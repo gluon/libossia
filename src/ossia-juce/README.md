@@ -4,20 +4,99 @@ A JUCE module that publishes the parameters of an `AudioProcessor` over [OSCQuer
 
 Version 0.1.0, server side only.
 
-## Quick start
+## Start here: one synth, with and without the module
 
-One line, a member of the processor, declared after what owns the parameters (an `AudioProcessorValueTreeState`):
+[`examples/simple_synth`](examples/simple_synth) is one small synth built twice from the same sources: `SimpleSynth`, JUCE only, and `SimpleSynthOSCQuery`, the same synth with ossia-juce. Everything that differs between the two plugins is below. One compile definition, `SIMPLE_SYNTH_OSCQUERY`, keeps or drops the lines marked `ossia-juce`; this diff is what `unifdef` makes of the sources without the definition, then with it:
 
-```cpp
-ossia::juce::parameter_server oscquery{*this};
+```diff
+--- SimpleSynth/SimpleSynthProcessor.h
++++ SimpleSynthOSCQuery/SimpleSynthProcessor.h
+@@ -4,6 +4,7 @@
+ #pragma once
+ #include <juce_audio_processors/juce_audio_processors.h>
+ 
++#include <ossia_juce/ossia_juce.h> // ossia-juce: the module
+ 
+ #include "SimpleSynthVoice.h"
+ 
+@@ -53,6 +54,10 @@
+   juce::Synthesiser m_synth;
+   juce::SmoothedValue<float> m_smoothed_gain;
+ 
++  // ossia-juce: the parameters published over OSCQuery, declared after them;
++  // and a trigger /note [pitch, velocity], drained by processBlock
++  ossia::juce::parameter_server m_oscquery{*this};
++  ossia::juce::trigger<2>& m_note = m_oscquery.add_trigger<2>("note");
+ 
+   JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(SimpleSynthProcessor)
+ };
+--- SimpleSynth/SimpleSynthProcessor.cpp
++++ SimpleSynthOSCQuery/SimpleSynthProcessor.cpp
+@@ -82,6 +82,15 @@
+   juce::ScopedNoDenormals no_denormals;
+   buffer.clear();
+ 
++  // ossia-juce: each /note [pitch, velocity] written since the last block
++  // plays at its start; a velocity of 0 releases the note. No allocation.
++  m_note.drain([this](const std::array<float, 2>& note) {
++    const int pitch = juce::jlimit(0, 127, juce::roundToInt(note[0]));
++    if(note[1] > 0.f)
++      m_synth.noteOn(1, pitch, juce::jlimit(0.f, 1.f, note[1]));
++    else
++      m_synth.noteOff(1, pitch, 0.f, true);
++  });
+ 
+   SimpleSynthVoice::settings s;
+   s.waveform = juce::roundToInt(m_waveform.load());
+@@ -104,6 +113,7 @@
+ void SimpleSynthProcessor::getStateInformation(juce::MemoryBlock& data)
+ {
+   auto state = m_parameters.copyState();
++  m_oscquery.save_state(state); // ossia-juce: publish mode, instance ID, name, ports
+   if(auto xml = state.createXml())
+     copyXmlToBinary(*xml, data);
+ }
+@@ -114,6 +124,7 @@
+   if(!xml || !xml->hasTagName(m_parameters.state.getType()))
+     return;
+   auto state = juce::ValueTree::fromXml(*xml);
++  m_oscquery.restore_state(state); // ossia-juce
+   m_parameters.replaceState(state);
+ }
+ 
 ```
 
-Each parameter is then a node of an OSCQuery server, which starts when the plugin is used and is announced over mDNS. To add the module to a CMake project: [docs/integration.md](docs/integration.md).
+In `examples/simple_synth/CMakeLists.txt`, the second plugin gets the definition and links the module:
+
+```cmake
+simple_synth(SimpleSynth "Simple Synth" SmSy 0)
+simple_synth(SimpleSynthOSCQuery "Simple Synth OSCQuery" SmSq 1)
+
+  # in simple_synth():
+  target_compile_definitions(${target} PRIVATE SIMPLE_SYNTH_OSCQUERY=${oscquery})
+  if(oscquery)
+    target_link_libraries(${target} PRIVATE ossia_juce ossia)
+  endif()
+```
+
+That is all: twelve lines of code.
+
+- `parameter_server`, one member of the processor declared after its parameters, publishes each parameter as a node of an OSCQuery server, with its range, unit and choices: no line per parameter. A value a client writes reaches the synth as a move of its knob, so a DAW can record it.
+- `/note` is the one node the synth adds: a trigger of two floats, `[pitch, velocity]`, that `processBlock` drains at the start of each block, without allocation.
+- `save_state` and `restore_state` keep the settings of the server in the state of the plugin.
+- The voice, `SimpleSynthVoice.h`, is the same for both plugins.
+
+Then, in this order:
+
+1. Build both plugins, then play `SimpleSynthOSCQuery` from OSCQuery Inspector, from a terminal with `/note`, from PRISM Automation and in a DAW: [examples/simple_synth/README.md](examples/simple_synth/README.md).
+2. The same lines in a plugin of your own: [docs/integration.md](docs/integration.md) adds the module to your CMake project, [docs/plugin.md](docs/plugin.md) explains each line and what else a plugin can declare.
+3. The rest, as needed: the table below.
 
 ## Documentation
 
 | | |
 |---|---|
+| [examples/simple_synth/README.md](examples/simple_synth/README.md) | the synth above: build it, play it with `/note`, drive it from OSCQuery Inspector, a terminal, PRISM Automation and a DAW |
 | [docs/integration.md](docs/integration.md) | add the module to a CMake project of your own, from the fork at a tag; build the examples of the module |
 | [docs/plugin.md](docs/plugin.md) | a plugin: its parameters, nodes of its own and triggers, the publish setting, the instance ID, its state, name and ports |
 | [docs/host.md](docs/host.md) | a host of the same program as its plugins: `graph_server`, mount and unmount, the hook of a hub and `set()` |
@@ -62,8 +141,8 @@ Asked by prism-host, the first host with a hub. Nothing changes for it in 0.1.0.
 |---|---|
 | `ossia_juce/` | the module |
 | `docs/` | the documentation |
+| `examples/simple_synth/` | the synth of Start here: one polyphonic synth built twice from the same sources, JUCE only and with the module; `/note [pitch, velocity]` plays it |
 | `examples/gain/` | a gain, VST3, AU and standalone, with its server, a trigger `/strike [x, y, v]` that plays a click, and a window that shows the publish setting and who publishes |
-| `examples/simple_synth/` | a small polyphonic synth built twice from the same sources, JUCE only and with the module: the difference fits in twelve lines, shown in its README; `/note [pitch, velocity]` plays it |
 | `examples/graph_host/` | a host of the same program as its plugins: two gains in an `AudioProcessorGraph`, under `/bol` and `/verre` of one `graph_server`; `--hub` with a hub |
 | `CMakeLists.txt` | the tests and the examples, with `-DOSSIA_JUCE=ON`; JUCE 9.0.6 is fetched, pinned by its commit, or taken from `-DFETCHCONTENT_SOURCE_DIR_JUCE=<folder>` |
 | `../../tests/Juce/` | the tests without a host, the hosting of the examples' VST3 included (`ossia_JuceTest`), and the server frames of `spec/frames` replayed against the module (`ossia_JuceSpecFramesTest`, macOS and Linux) |
