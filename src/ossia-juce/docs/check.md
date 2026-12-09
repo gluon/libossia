@@ -14,13 +14,14 @@ It prints its ports, chosen by the system:
 server "ossia-juce graph host": OSC (UDP) 61001, WebSocket and HTTP 61002, http://localhost:61002/
 ```
 
-From another terminal, with those two ports in `OSC` and `HTTP`, read the tree and a value, write a value over OSC, and read it back:
+From another terminal, with those two ports in `OSC` and `HTTP`, read the server and a node, write a value over OSC, and read it back a second later:
 
 ```sh
 OSC=61001 HTTP=61002
 curl -s "http://localhost:$HTTP/?HOST_INFO"
 curl -s "http://localhost:$HTTP/bol/gain"
 python3 -c 'import socket,struct,sys; s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.sendto(b"/bol/gain\0\0\0,f\0\0"+struct.pack(">f",-42.0),("127.0.0.1",int(sys.argv[1])))' $OSC
+sleep 1
 curl -s "http://localhost:$HTTP/bol/gain?VALUE"
 ```
 
