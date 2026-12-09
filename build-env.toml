@@ -55,12 +55,13 @@ artefacts = ["{install}"]
 exclude = [{ args = ["-E", "^ossia_target_V8ConnectorTest$"], reason = "V8ConnectorTest concerns Max only, absent on Linux" }]
 
 # The ossia-juce module: its tests without a DAW, the hosting of its example's
-# VST3 included, and its example, VST3 and standalone, and AU on macOS. libossia
-# as a product takes it: static, OSCQuery alone. JUCE 9.0.6 is fetched by CMake,
-# pinned by its commit (src/ossia-juce/CMakeLists.txt).
+# VST3 included, and its examples, VST3 and standalone, and AU on macOS, and
+# the graph host. libossia as a product takes it: static, OSCQuery alone. JUCE
+# 9.0.6 is fetched by CMake, pinned by its commit (src/ossia-juce/CMakeLists.txt).
+# On Linux, JUCE needs the headers of its windows and of ALSA in the image.
 [[build]]
 name = "ossia-juce"
-targets = ["windows-x64", "mac"]
+targets = ["windows-x64", "linux-x86_64", "mac"]
 seed = [{ versions = "BOOST_1_90_0", into = "3rdparty", used_by = "Boost_INCLUDE_DIR" }]
 configure = ["cmake", "-S", "{src}", "-B", "{build}", "-GNinja",
   "-DCMAKE_BUILD_TYPE=Release",
