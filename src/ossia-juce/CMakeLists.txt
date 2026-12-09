@@ -26,17 +26,21 @@ FetchContent_MakeAvailable(JUCE)
 juce_add_module("${CMAKE_CURRENT_SOURCE_DIR}/ossia_juce")
 target_link_libraries(ossia_juce INTERFACE ossia)
 
-add_subdirectory(examples/gain)
-add_subdirectory(examples/graph_host)
-add_subdirectory(examples/simple_synth)
+# OSSIA_JUCE_EXAMPLES=OFF: the module alone, for its tests without the hosting
+# cases (cmake/OssiaOptions.cmake)
+if(OSSIA_JUCE_EXAMPLES)
+  add_subdirectory(examples/gain)
+  add_subdirectory(examples/graph_host)
+  add_subdirectory(examples/simple_synth)
 
-# The VST3s of the examples, for the hosting tests of tests/Juce
-set(OSSIA_JUCE_GAIN_VST3
-  "$<TARGET_GENEX_EVAL:OssiaJuceGain_VST3,$<TARGET_PROPERTY:OssiaJuceGain_VST3,JUCE_PLUGIN_ARTEFACT_FILE>>"
-  CACHE INTERNAL "")
-set(OSSIA_JUCE_SYNTH_VST3
-  "$<TARGET_GENEX_EVAL:SimpleSynth_VST3,$<TARGET_PROPERTY:SimpleSynth_VST3,JUCE_PLUGIN_ARTEFACT_FILE>>"
-  CACHE INTERNAL "")
-set(OSSIA_JUCE_SYNTH_OSCQUERY_VST3
-  "$<TARGET_GENEX_EVAL:SimpleSynthOSCQuery_VST3,$<TARGET_PROPERTY:SimpleSynthOSCQuery_VST3,JUCE_PLUGIN_ARTEFACT_FILE>>"
-  CACHE INTERNAL "")
+  # The VST3s of the examples, for the hosting tests of tests/Juce
+  set(OSSIA_JUCE_GAIN_VST3
+    "$<TARGET_GENEX_EVAL:OssiaJuceGain_VST3,$<TARGET_PROPERTY:OssiaJuceGain_VST3,JUCE_PLUGIN_ARTEFACT_FILE>>"
+    CACHE INTERNAL "")
+  set(OSSIA_JUCE_SYNTH_VST3
+    "$<TARGET_GENEX_EVAL:SimpleSynth_VST3,$<TARGET_PROPERTY:SimpleSynth_VST3,JUCE_PLUGIN_ARTEFACT_FILE>>"
+    CACHE INTERNAL "")
+  set(OSSIA_JUCE_SYNTH_OSCQUERY_VST3
+    "$<TARGET_GENEX_EVAL:SimpleSynthOSCQuery_VST3,$<TARGET_PROPERTY:SimpleSynthOSCQuery_VST3,JUCE_PLUGIN_ARTEFACT_FILE>>"
+    CACHE INTERNAL "")
+endif()

@@ -20,6 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `graph_server` for a host with a hub (D-0137 of PRISM), optional: `add(processor, name, hook)` gives every value a client writes to the hook on the message thread, one call per message, never merged, in the order of arrival; accepted, it goes to the other clients; refused, its node takes back its value. `set(address, value)` writes the tree and sends to every client; `add_value` adds a node of the host; `options::write_queue` bounds the writes that wait, `dropped_writes()` counts those beyond it. Without a hook, nothing changes. `examples/graph_host --hub` shows it.
 - Tests without a host in `tests/Juce`, the hosting of the example's VST3 and a graph of two instances included, on macOS and Windows; the server frames of `spec/frames` replayed against the module.
 - On Windows, the module starts Winsock (`WSAStartup`) itself.
+- `-DOSSIA_JUCE_EXAMPLES=OFF` (with `-DOSSIA_JUCE=ON`): the module and its tests without the examples and the cases that host their VST3s, for a Linux without the ALSA headers.
 - The documentation, in `docs/`: adding the module to a CMake project of your own, from the fork at a tag (`integration.md`); a plugin (`plugin.md`); a host and its hub (`host.md`); the threads (`threads.md`); checking it works from a terminal, OSCQuery Inspector, PRISM Automation and Max (`check.md`); the whole API (`api.md`). The README says what the module is, the platforms tried, the limits and the license.
 
 ### Built on
