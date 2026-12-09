@@ -48,15 +48,17 @@ struct port_zero_server
   }
 };
 
+// closesocket on Windows: close() there takes a file of the C runtime, and a
+// Winsock socket given to it ends the program (0xc0000409)
 void send_udp(uint16_t port, const std::string& m)
 {
-  int fd = ::socket(AF_INET, SOCK_DGRAM, 0);
+  int fd = int(::socket(AF_INET, SOCK_DGRAM, 0));
   sockaddr_in a{};
   a.sin_family = AF_INET;
   a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
   a.sin_port = htons(port);
-  ::sendto(fd, m.data(), m.size(), 0, (sockaddr*)&a, sizeof(a));
-  ::close(fd);
+  ::sendto(fd, m.data(), int(m.size()), 0, (sockaddr*)&a, sizeof(a));
+  test_sockets::close_socket(fd);
 }
 }
 
