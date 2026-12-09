@@ -58,9 +58,11 @@ exclude = [{ args = ["-E", "^ossia_target_V8ConnectorTest$"], reason = "V8Connec
 # VST3 included, and its examples, VST3 and standalone, and AU on macOS, and
 # the graph host. libossia as a product takes it: static, OSCQuery alone. JUCE
 # 9.0.6 is fetched by CMake, pinned by its commit (src/ossia-juce/CMakeLists.txt).
+# On Linux, the audio devices of JUCE need the ALSA headers (libasound2-dev) in
+# the image.
 [[build]]
 name = "ossia-juce"
-targets = ["windows-x64", "mac"]
+targets = ["windows-x64", "linux-x86_64", "mac"]
 seed = [{ versions = "BOOST_1_90_0", into = "3rdparty", used_by = "Boost_INCLUDE_DIR" }]
 configure = ["cmake", "-S", "{src}", "-B", "{build}", "-GNinja",
   "-DCMAKE_BUILD_TYPE=Release",
@@ -84,28 +86,3 @@ artefacts = ["{build}/src/ossia-juce/examples/gain/OssiaJuceGain_artefacts", "{b
 [build.override.mac]
 # a target more for Ninja, after the "--" of compile
 compile_add = ["OssiaJuceGain_AU", "SimpleSynth_AU", "SimpleSynthOSCQuery_AU"]
-
-# The ossia-juce module on Linux, without its examples: they link the audio
-# devices of JUCE, which need the headers of ALSA (libasound2-dev), not in the
-# image. The module and its tests without a DAW, but the cases that host the
-# examples' VST3s (OSSIA_JUCE_EXAMPLES=OFF).
-[[build]]
-name = "ossia-juce-headless"
-targets = ["linux-x86_64"]
-seed = [{ versions = "BOOST_1_90_0", into = "3rdparty", used_by = "Boost_INCLUDE_DIR" }]
-configure = ["cmake", "-S", "{src}", "-B", "{build}", "-GNinja",
-  "-DCMAKE_BUILD_TYPE=Release",
-  "-DOSSIA_STATIC=1",
-  "-DOSSIA_DATAFLOW=0",
-  "-DOSSIA_EDITOR=0",
-  "-DOSSIA_OVERRIDE_PROTOCOLS=OSCQUERY",
-  "-DOSSIA_DNSSD=1",
-  "-DOSSIA_QT=0",
-  "-DOSSIA_C=0",
-  "-DOSSIA_SUBMODULE_AUTOUPDATE=OFF",
-  "-DBOOST_ROOT={src}/3rdparty/boost_1_90_0", "-DBoost_NO_SYSTEM_PATHS=ON", "-DBoost_NO_BOOST_CMAKE=ON",
-  "-DOSSIA_TESTING=1",
-  "-DOSSIA_JUCE=1",
-  "-DOSSIA_JUCE_EXAMPLES=0"]
-compile = ["cmake", "--build", "{build}", "--target", "ossia_JuceTest", "--", "-k", "0"]
-test = ["ctest", "--test-dir", "{build}", "--output-on-failure", "--no-tests=error", "--timeout", "600", "-R", "^ossia_target_JuceTest$"]
