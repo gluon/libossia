@@ -20,6 +20,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `graph_server` for a host with a hub (D-0137 of PRISM), optional: `add(processor, name, hook)` gives every value a client writes to the hook on the message thread, one call per message, never merged, in the order of arrival; accepted, it goes to the other clients; refused, its node takes back its value. `set(address, value)` writes the tree and sends to every client; `add_value` adds a node of the host; `options::write_queue` bounds the writes that wait, `dropped_writes()` counts those beyond it. Without a hook, nothing changes. `examples/graph_host --hub` shows it.
 - Tests without a host in `tests/Juce`, the hosting of the example's VST3 and a graph of two instances included, on macOS and Windows; the server frames of `spec/frames` replayed against the module.
 - On Windows, the module starts Winsock (`WSAStartup`) itself.
+- The documentation, in `docs/`: adding the module to a CMake project of your own, from the fork at a tag (`integration.md`); a plugin (`plugin.md`); a host and its hub (`host.md`); the threads (`threads.md`); checking it works from a terminal, OSCQuery Inspector, PRISM Automation and Max (`check.md`); the whole API (`api.md`). The README says what the module is, the platforms tried, the limits and the license.
+
+### Built on
+
+- libossia 2.1.0+prism.22, merged into the branch of the module.
 
 ### Fixed in libossia for the module
 
@@ -28,8 +33,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Known limits
 
-- A choice is not controllable from PRISM Automation 0.1.0, which does not bind string enumerations (D-0098 of PRISM). A client that writes strings, such as OSCQuery Inspector, controls it.
+- A choice (`AudioParameterChoice`, a string with `VALS`) cannot be bound in PRISM Automation (0.1.0 to 0.3.0), which binds numbers and booleans only. A client that writes strings, such as OSCQuery Inspector, controls it.
 - On Windows, the mDNS announcement needs the Bonjour service; without it, a client reaches the server at a fixed port.
+- Projucer is not supported: CMake only.
 - The parameters and the declared nodes are read when the processor is published (its server starts, or a host mounts it): one added later is not published until then. Parameter groups are not published as levels of the tree.
 - A host mounts only a processor of its own program: a plugin it loads from a VST3 or AU file has its own copy of the module, and publishes itself. `graph_server` publishes no processor without the module, and does not follow a graph by itself: the host calls `add` and `remove`.
 - The instance ID of a duplicated track is told apart within one plugin binary only: the VST3 and the AU of a plugin do not see each other.
