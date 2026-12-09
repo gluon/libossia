@@ -185,14 +185,14 @@ Not supported in 0.1.0. A Projucer project would need libossia built beforehand,
 
 ## The examples of the module, from a clone of the fork
 
-The examples and the tests build inside the libossia tree, with `-DOSSIA_JUCE=ON`. JUCE 9.0.6 is then fetched, pinned by the hash of its commit; `-DFETCHCONTENT_SOURCE_DIR_JUCE=<folder>` takes a checkout of that commit instead.
+The examples and the tests build inside the libossia tree, with `-DOSSIA_JUCE=ON`. JUCE 9.0.6 is then fetched, pinned by the hash of its commit; `-DFETCHCONTENT_SOURCE_DIR_JUCE=<folder>` takes a checkout of that commit instead. libossia would take a Boost from 1.87 to 1.90 installed on the machine (Homebrew's, for instance): the last two options leave it aside, and libossia downloads Boost 1.90.0 into `3rdparty/`.
 
 ```sh
 git clone https://gitlab.prism.cnrs.fr/labo/outils/libossia.git
 cd libossia
 git checkout ossia-juce/v0.1.0
 git submodule update --init --recursive
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DOSSIA_JUCE=ON -DOSSIA_TESTING=ON -DOSSIA_STATIC=ON -DOSSIA_OVERRIDE_PROTOCOLS=OSCQUERY -DOSSIA_DNSSD=ON -DOSSIA_DATAFLOW=OFF -DOSSIA_EDITOR=OFF -DOSSIA_QT=OFF -DOSSIA_C=OFF -DOSSIA_SUBMODULE_AUTOUPDATE=OFF
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DOSSIA_JUCE=ON -DOSSIA_TESTING=ON -DOSSIA_STATIC=ON -DOSSIA_OVERRIDE_PROTOCOLS=OSCQUERY -DOSSIA_DNSSD=ON -DOSSIA_DATAFLOW=OFF -DOSSIA_EDITOR=OFF -DOSSIA_QT=OFF -DOSSIA_C=OFF -DOSSIA_SUBMODULE_AUTOUPDATE=OFF -DBoost_NO_SYSTEM_PATHS=ON -DBoost_NO_BOOST_CMAKE=ON
 cmake --build build --target OssiaJuceGain_VST3 OssiaJuceGain_Standalone OssiaJuceGraphHost ossia_JuceTest
 ctest --test-dir build --output-on-failure -R "^ossia_target_JuceTest$"
 ```
