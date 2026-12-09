@@ -32,7 +32,7 @@ Each parameter is then a node of an OSCQuery server, which starts when the plugi
 |---|---|---|---|
 | macOS 15, arm64 | VST3, AU, standalone | Apple clang 17 (Xcode 26.3) | built; the tests without a host pass, under ThreadSanitizer too |
 | Windows 11, x64 | VST3, standalone | MSVC 14.44 (Visual Studio 2022 Build Tools 17.14) | built; the tests without a host pass |
-| Linux, x86_64 | VST3, standalone | GCC 14 (Ubuntu 24.04) | not yet |
+| Linux, x86_64 | the module and its tests, without the examples (`-DOSSIA_JUCE_EXAMPLES=OFF`): the build image has no ALSA headers | GCC 14 (Ubuntu 24.04) | not yet |
 
 No DAW has run the module yet. The CHANGELOG says which commit each line was tried on.
 
