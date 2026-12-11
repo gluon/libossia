@@ -171,7 +171,7 @@ public class ShowControl : MonoBehaviour
 Play, then `curl -s http://localhost:5678/robot/speed`.
 
 - **An object created during Play** is exposed when it is created, with the number you choose: `ossia.Expose("/robots/" + i + "/speed", r, nameof(Robot.speed));` after `var r = Instantiate(prefab);`.
-- **An object destroyed takes its address with it**, at the next frame: clients get a `PATH_REMOVED`, and the address can be given again. `Destroy` takes effect at the end of the frame: to give the address to another object in the same frame, call `ossia.Unexpose("/robot/speed")` first. The addresses of a GameObject with `ExposeAttributes` or `ExposeComponents` go away with it too.
+- **An object destroyed takes its address with it**, at the next frame: clients get a `PATH_REMOVED`, and the address can be given again. `Destroy` takes effect at the end of the frame: to give the address to another object in the same frame, call `ossia.Unexpose("/robot/speed")` first. The addresses of a GameObject with `ExposeAttributes` or `ExposeComponents` go away with it too; an object with one of them that replaces it in the same frame, `Destroy` then `Instantiate`, waits for the next frame and takes its name and its full addresses then. Two objects of the same name, both there: the second is at `/Robot.1`, one frame later.
 - **With functions**, nothing says which object they use: the address goes away when the first one throws, as it does once its object is destroyed, with a warning in the console; or with `Unexpose`.
 - **Two parameters at the same address**: the first keeps it, the second is not exposed, and an error in the console names both.
 - Call `Expose` from `Start` at the earliest: in `Awake`, the Controller may not be ready.
@@ -481,7 +481,7 @@ The package carries Edit Mode and Play Mode tests (`Tests/`). A new project cann
 "testables": [ "io.ossia.ossia-unity" ]
 ```
 
-then Window > General > Test Runner, or in batch mode: `Unity -batchmode -projectPath <project> -runTests -testPlatform EditMode -testResults results.xml`. The tests use ports 1234 and 5678 (second Play), 11234 and 15678, 21234 to 21237 and 25678 to 25681, 27234 and 27678, 28234 and 28678, 29234 to 29241 and 29678 to 29685 (the clients), 30234 and 30678, 32234 and 32678, 38234 to 38253 and 38678 to 38697, 41234, 41235, 45678 and 45679 (mDNS), UDP 10203 or the next free ports (the libossia clients of the tests), UDP ports the system chooses (the tests that count datagrams), the mDNS name `ossia_unity_client_test_<process>`, and `dns-sd` (macOS).
+then Window > General > Test Runner, or in batch mode: `Unity -batchmode -projectPath <project> -runTests -testPlatform EditMode -testResults results.xml`. The tests use ports 1234 and 5678 (second Play), 11234 and 15678, 21234 to 21237 and 25678 to 25681, 27234 and 27678, 28234 and 28678, 29234 to 29241 and 29678 to 29685 (the clients), 30234 and 30678, 32234 and 32678, 38234 to 38254 and 38678 to 38698, 41234, 41235, 45678 and 45679 (mDNS), UDP 10203 or the next free ports (the libossia clients of the tests), UDP ports the system chooses (the tests that count datagrams), the mDNS name `ossia_unity_client_test_<process>`, and `dns-sd` (macOS).
 
 Two Play Mode tests of `ClientTests`, `LargeTreeIsWaitedFor` and `DisconnectWhileTheTreeComesDoesNotHold`, need a server whose tree takes more than 3 s to come. Without one, they are ignored. To run them:
 1. Build the target `ossia_LargeTreeBench` of this repository (`tests/`).

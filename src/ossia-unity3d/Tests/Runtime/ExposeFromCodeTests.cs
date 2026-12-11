@@ -106,6 +106,16 @@ namespace Ossia.Tests
       return c;
     }
 
+    // A CodeGain exposed by ExposeComponents, at the node given
+    CodeGain AddComponents (string node)
+    {
+      var gain = Add<CodeGain> ("Some lamp");
+      var exposed = gain.gameObject.AddComponent<ExposeComponents> ();
+      exposed.NodeName = node;
+      exposed.components = new List<Component> { gain };
+      return gain;
+    }
+
     static IEnumerator Until (Func<bool> done, float seconds = 3)
     {
       float end = Time.realtimeSinceStartup + seconds;
@@ -520,6 +530,35 @@ namespace Ossia.Tests
       Send ("/stage/fan/speed", 3);
       yield return Until (() => fan.speed == 3);
       Assert.AreEqual (3f, fan.speed);
+
+      // Under another name: only its full address was taken
+      UnityEngine.Object.Destroy (fan.gameObject);
+      var other = AddExposed<CodeMarked> ("Other fan");
+      yield return Frames (2);
+      addresses = Addresses ();
+      CollectionAssert.Contains (addresses, "/stage/fan/speed");
+      CollectionAssert.DoesNotContain (addresses, "/Fan/Ossia.Tests.CodeMarked/gain");
+      Send ("/stage/fan/speed", 4);
+      yield return Until (() => other.speed == 4);
+      Assert.AreEqual (4f, other.speed);
+    }
+
+    // The same for an object of ExposeComponents, by the name of its node
+    [UnityTest]
+    public IEnumerator AnObjectOfComponentsReplacedInTheSameFrame ()
+    {
+      yield return Setup ();
+      var lamp = AddComponents ("Lamp");
+      yield return Frames (2);
+      UnityEngine.Object.Destroy (lamp.gameObject);
+      lamp = AddComponents ("Lamp");
+      yield return Frames (2);
+      var addresses = Addresses ();
+      CollectionAssert.Contains (addresses, "/Lamp/CodeGain/gain");
+      CollectionAssert.DoesNotContain (addresses, "/Lamp.1");
+      Send ("/Lamp/CodeGain/gain", 3);
+      yield return Until (() => lamp.gain == 3);
+      Assert.AreEqual (3f, lamp.gain);
     }
 
     // Functions: nothing tells the object they use, but they throw once it is

@@ -27,6 +27,8 @@ namespace Ossia
     {
       if (child_node == null) {
         Start ();
+        if (child_node == null)
+          return;
       }
 
       if (!child_node.GetValueUpdating ()) 
@@ -41,6 +43,8 @@ namespace Ossia
     {
       if (child_node == null) {
         Start ();
+        if (child_node == null)
+          return;
       }
 
       if(child_node.GetValueUpdating())
@@ -58,8 +62,12 @@ namespace Ossia
         return;
 
       if (child_node == null) {
-        Debug.Log("Object not registered.");  
+        if (waitsSince < 0)
+          Debug.Log("Object not registered.");
         Start ();
+        // Still waiting for its addresses
+        if (child_node == null)
+          return;
       }
 
       if (sendUpdates) {
@@ -69,6 +77,28 @@ namespace Ossia
 
     // The addresses of the nodes of this object
     readonly List<string> nodes = new List<string> ();
+
+    // Destroy takes an object out at the end of the frame, with its
+    // addresses. An object that asks in that frame for its name or one of
+    // its full addresses waits for the next frame, once: what is still taken
+    // then is refused, or renamed, as before.
+    int waitsSince = -1;
+
+    //! Whether to register at the next frame instead: name is the node of
+    //! the object under the root, addresses the full addresses it asks for
+    internal bool WaitsFor (string name, List<string> addresses)
+    {
+      if (waitsSince >= 0)
+        return Time.frameCount <= waitsSince;
+      bool taken;
+      lock (NetworkContext.Turn) {
+        var tree = controller.Tree;
+        taken = tree.Claimed (tree.Root, name) || addresses.Exists (tree.HasParameterAt);
+      }
+      if (taken)
+        waitsSince = Time.frameCount;
+      return taken;
+    }
 
     internal Place AddNode (Place parent, string name)
     {

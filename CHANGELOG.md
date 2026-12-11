@@ -25,7 +25,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Unity: the addresses of an object destroyed during Play, exposed by
   `ExposeAttributes`, `ExposeComponents` or `Expose`, go away with it, and an
   object created later can have them. They stayed until the end of Play, and
-  the new object was at `/Robot.1`.
+  the new object was at `/Robot.1`. An object with `ExposeAttributes` or
+  `ExposeComponents` that asks for its name or one of its full addresses while
+  another object still has them, as one destroyed with `Destroy` in the same
+  frame does, registers one frame later.
 
 ### Fixed
 

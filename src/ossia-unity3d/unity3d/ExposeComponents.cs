@@ -78,6 +78,9 @@ namespace Ossia
         Debug.Log ("scene_node == null");
         return;
       }
+      // An object destroyed in this frame may still have its node
+      if (WaitsFor (NodeName, new List<string> ()))
+        return;
 
       // The server reads the tree on its own thread: not an object half there
       lock (NetworkContext.Turn) {

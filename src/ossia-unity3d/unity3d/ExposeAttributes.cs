@@ -68,6 +68,30 @@ namespace Ossia
       }
     }
 
+    // The full addresses its attributes ask for
+    List<string> FullAddresses ()
+    {
+      var addresses = new List<string> ();
+      const BindingFlags flags = BindingFlags.Public | BindingFlags.Instance;
+      foreach (var component in this.gameObject.GetComponents <Component>()) {
+        if (component == null)
+          continue;
+        var type = component.GetType ();
+        foreach (MemberInfo m in type.GetFields (flags))
+          AddFullAddress (m, addresses);
+        foreach (MemberInfo m in type.GetProperties ())
+          AddFullAddress (m, addresses);
+      }
+      return addresses;
+    }
+
+    static void AddFullAddress (MemberInfo member, List<string> addresses)
+    {
+      var attr = (Ossia.Expose) Attribute.GetCustomAttribute (member, typeof(Ossia.Expose));
+      if (attr != null && attr.FullAddress)
+        addresses.Add (attr.ExposedName);
+    }
+
     // [Ossia.Expose] without a name: the name of the field or property
     static string NameOf (Ossia.Expose attr, string member)
     {
@@ -87,6 +111,9 @@ namespace Ossia
         Debug.Log("scene_node == null");  
         return;
       }
+      // An object destroyed in this frame may still have them
+      if (WaitsFor (this.gameObject.name, FullAddresses ()))
+        return;
 
       // The server reads the tree on its own thread: not an object half there
       lock (NetworkContext.Turn) {

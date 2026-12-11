@@ -100,6 +100,21 @@ namespace Ossia
       return new Place { node = a.node, address = address };
     }
 
+    //! An exposed object has the node of this name under parent: another
+    //! object that asks for it gets name.1
+    public bool Claimed (Place parent, string name)
+    {
+      var a = IsName (name) ? Find (parent.address + "/" + name) : null;
+      return a != null && a.claimed;
+    }
+
+    //! A parameter the package added is at this full address
+    public bool HasParameterAt (string address)
+    {
+      var a = IsAddress (address) ? Find (address) : null;
+      return a != null && HasParameter (a.node);
+    }
+
     //! The same for a parameter of an exposed object. False when a full
     //! address already has its place: taken tells what is there.
     public bool AddLeaf (Place parent, string name, out Place place, out string taken)
