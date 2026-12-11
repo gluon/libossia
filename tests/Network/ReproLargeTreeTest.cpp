@@ -13,7 +13,12 @@
 
 #include <ossia-c/ossia-c.h>
 
+#include <ossia/detail/logger.hpp>
+
+#include <spdlog/sinks/callback_sink.h>
+
 #include <functional>
+#include <string_view>
 
 using namespace large_tree;
 
@@ -191,6 +196,84 @@ TEST_CASE("Mirror: a burst of PATH_CHANGED on a slow server", "[path-changed-bur
     CHECK(values() == 50);
     CHECK(m.tracks() == 12);
   }
+}
+
+// Between the moment a reading is answered and the end of its request, its
+// answer is applied, and who waits for it goes on. A PATH_CHANGED then is
+// newer than all the answer says, but the reading of its address is enough:
+// the ancestor just read is not read once more. Here the change is sent from
+// what the mirror, not polled, calls while it has the answer, on the HTTP
+// thread, which waits there until the mirror has the change.
+TEST_CASE("Mirror: a PATH_CHANGED while an ancestor's answer is applied", "[path-changed-answered]")
+{
+  synthetic_tree tree{small_shape()};
+  tree.present = tree.shape.base_tracks;
+  bench_server s{tree, 0};
+
+  struct sent_change
+  {
+    bench_server& s;
+    std::string path;
+    std::atomic_bool armed{false}, sent{false}, received{false};
+    void send()
+    {
+      if(!armed || sent.exchange(true))
+        return;
+      s.path_changed(path);
+      for(int t = 0; t < 2000 && !received; t++)
+        std::this_thread::sleep_for(1ms);
+    }
+    void on_created(ossia::net::node_base&) { send(); }
+  } change{s};
+
+  // The mirror logs a message once it took it
+  auto sink = std::make_shared<spdlog::sinks::callback_sink_mt>(
+      [&](const spdlog::details::log_msg& m) {
+    const std::string_view text{m.payload.data(), m.payload.size()};
+    if(change.sent && text.find("PATH_CHANGED") != std::string_view::npos)
+      change.received = true;
+  });
+  auto p = std::make_unique<ossia::oscquery::oscquery_mirror_protocol>(
+      s.url(), bench_server::free_udp_port());
+  auto* mirror = p.get();
+  p->set_logger(ossia::net::network_logger{
+      std::make_shared<ossia::logger_type>("mirror", sink), nullptr});
+  mirror->set_command_callback([&] { change.send(); });
+  ossia::net::generic_device dev{std::move(p), "large_tree"};
+  dev.on_node_created.connect<&sent_change::on_created>(change);
+  for(int t = 0; t < 2000 && s.ws_open == 0; t++)
+    std::this_thread::sleep_for(1ms);
+  std::this_thread::sleep_for(50ms);
+
+  SECTION("The tree")
+  {
+    // Sent as the first node of the tree is made
+    change.path = "/tracks";
+    change.armed = true;
+    REQUIRE(mirror->update(dev.get_root_node()));
+    REQUIRE(change.received);
+    CHECK(settle(s, [] { return true; }, 15000));
+    std::printf("path-changed-answered: the tree: / %d, /tracks %d\n", s.count("/"),
+                s.count("/tracks"));
+    CHECK(s.count("/") == 1);
+    CHECK(s.count("/tracks") == 1);
+  }
+
+  SECTION("An address")
+  {
+    REQUIRE(mirror->update(dev.get_root_node()));
+    REQUIRE(settle(s, [] { return true; }, 15000));
+    // Sent as the mirror says it has changes to apply, those of /tracks
+    change.path = "/tracks/1";
+    change.armed = true;
+    s.path_changed("/tracks");
+    CHECK(settle(s, [&] { return change.received.load(); }, 15000));
+    std::printf("path-changed-answered: an address: /tracks %d, /tracks/1 %d\n",
+                s.count("/tracks"), s.count("/tracks/1"));
+    CHECK(s.count("/tracks") == 1);
+    CHECK(s.count("/tracks/1") == 1);
+  }
+  dev.on_node_created.disconnect<&sent_change::on_created>(change);
 }
 
 // A polled mirror (ossia-max) is read and changed by the thread that polls it:

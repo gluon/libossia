@@ -236,6 +236,7 @@ public:
 private:
   friend struct http_answer;
   friend struct http_host_info_answer;
+  friend struct http_namespace_answer;
   friend struct http_path_answer;
   friend struct http_path_error;
   friend struct http_namespace_error;
@@ -324,9 +325,12 @@ private:
   bool fresh_from_tree(const std::string& address);
   // A reading of the structure of path (of the namespace when name_space):
   // not asked if a reading of path or of an ancestor is still to be asked;
-  // if one is under way, asked before this, that one is asked once more.
+  // if one is under way, asked before this and not answered yet, that one is
+  // asked once more.
   void queue_tree_reading(std::string path, bool name_space);
   void pump_tree_queue();
+  // The reading under way has its answer, not applied yet
+  void on_tree_answered();
   // PATH_ADDED gives an address and nothing else. A server of this library
   // then describes the node (ATTRIBUTES_CHANGED) and what is under it
   // (PATH_ADDED); another one says no more, as the proposal has it. A node

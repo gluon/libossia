@@ -12,6 +12,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   its interval, so that its next value waits for the end of it. `reset(key)`
   forgets the interval too. `[R15]` of `tests/Detail/RateCapTest.cpp`.
 
+### Fixed
+
+- OSCQuery client: a `PATH_CHANGED` that comes between the answer to a
+  reading of an ancestor and the end of that reading reads its own address,
+  no longer the ancestor once more. Right after a connection, the whole tree
+  was read twice. Seen under Windows, one run in five of
+  `ReproLargeTreeTest`. `[path-changed-answered]` of
+  `tests/Network/ReproLargeTreeTest.cpp`.
+
 ## [2.1.0+prism.22] - 2026-12-06
 
 Fixes only: the devices of the C API made and freed from several threads at

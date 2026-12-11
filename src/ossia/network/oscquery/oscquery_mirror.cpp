@@ -58,6 +58,20 @@ struct http_host_info_answer
   }
 };
 
+// The answer to the reading of the namespace
+struct http_namespace_answer
+{
+  static constexpr auto reserve_expect = 65536 * 8;
+  oscquery_mirror_protocol& self;
+
+  template <typename T, typename S>
+  void operator()(T& req, const S& str)
+  {
+    self.on_tree_answered();
+    self.on_WSMessage({}, str);
+  }
+};
+
 // The answer to the reading of an address that changed
 struct http_path_answer
 {
@@ -68,6 +82,7 @@ struct http_path_answer
   template <typename T, typename S>
   void operator()(T& req, const S& str)
   {
+    self.on_tree_answered();
     self.on_path_read(path, str);
   }
 };
@@ -367,6 +382,8 @@ struct oscquery_mirror_protocol::http_queues
     bool name_space{};
   };
   std::optional<tree_reading> tree_current;
+  // The server answered it; it is under way until its answer is applied
+  bool tree_answered{};
   std::deque<tree_reading> tree_pending;
 };
 
@@ -995,8 +1012,9 @@ void oscquery_mirror_protocol::queue_tree_reading(std::string path, bool name_sp
         if(covers(r.path, path))
           return;
       // The reading under way of it or of an ancestor was asked before this
-      // change: that reading once more, after it
-      if(q.tree_current && covers(q.tree_current->path, path))
+      // change: that reading once more, after it. Not once it is answered:
+      // the change came after all it read, and is read alone.
+      if(q.tree_current && !q.tree_answered && covers(q.tree_current->path, path))
       {
         q.tree_pending.push_back({q.tree_current->path, false});
         return;
@@ -1020,6 +1038,7 @@ void oscquery_mirror_protocol::pump_tree_queue()
     if(!queues->alive || queues->tree_current || queues->tree_pending.empty())
       return;
     queues->tree_current = std::move(queues->tree_pending.front());
+    queues->tree_answered = false;
     queues->tree_pending.pop_front();
     next = *queues->tree_current;
   }
@@ -1037,10 +1056,10 @@ void oscquery_mirror_protocol::pump_tree_queue()
   };
   if(next.name_space)
   {
-    using request = ossia::net::http_get_request<http_answer, http_namespace_error>;
+    using request = ossia::net::http_get_request<http_namespace_answer, http_namespace_error>;
     auto hrq = std::make_shared<request>(
-        http_answer{*this}, http_namespace_error{*this}, m_http->context, m_httpHost,
-        next.path);
+        http_namespace_answer{*this}, http_namespace_error{*this}, m_http->context,
+        m_httpHost, next.path);
     hrq->on_finished(std::move(finished));
     hrq->resolve(m_httpHost, m_queryPort);
   }
@@ -1053,6 +1072,12 @@ void oscquery_mirror_protocol::pump_tree_queue()
     hrq->on_finished(std::move(finished));
     hrq->resolve(m_httpHost, m_queryPort);
   }
+}
+
+void oscquery_mirror_protocol::on_tree_answered()
+{
+  std::lock_guard lock{m_queues->mutex};
+  m_queues->tree_answered = true;
 }
 
 // A reading applied by a polled mirror, one node per step, on the polling
