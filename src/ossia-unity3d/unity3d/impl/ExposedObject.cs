@@ -67,16 +67,58 @@ namespace Ossia
       }
     }
 
-    ~ExposedObject()
+    // The addresses of the nodes of this object
+    readonly List<string> nodes = new List<string> ();
+
+    internal Place AddNode (Place parent, string name)
     {
-      foreach (var c in ossia_components) {
-        foreach (var field in c.fields) {
-          //controller.Unregister (field);
-        }
-        foreach (var prop in c.properties) {
-          //controller.Unregister (prop);
+      var place = controller.Tree.AddNode (parent, name);
+      nodes.Add (place.address);
+      return place;
+    }
+
+    //! A parameter of this object: under the node of its component, or at
+    //! the full address its options give
+    internal void Bind (OssiaEnabledComponent c, MemberInfo m, string name, ossia_type t, Expose options = null)
+    {
+      var member = m is FieldInfo
+        ? new Member (c.component, (FieldInfo)m)
+        : new Member (c.component, (PropertyInfo)m, ((PropertyInfo)m).CanWrite);
+      var what = c.component.GetType ().Name + "." + m.Name + " of \"" + gameObject.name + "\"";
+      Action<object> received = v => OnReceived (name, v);
+
+      OssiaEnabledElement element = null;
+      if (options != null && options.FullAddress) {
+        element = controller.Exposures.Add (member, options, what, c.component, received);
+      } else {
+        Place place;
+        string taken;
+        if (controller.Tree.AddLeaf (c.place, name, out place, out taken)) {
+          nodes.Add (place.address);
+          element = controller.Exposures.Bind (member, t, place, options, what, received);
+        } else {
+          Exposures.RefuseTaken (place.address, what, taken, c.component);
         }
       }
+      if (element != null)
+        c.elements.Add (element);
+    }
+
+    //! Its addresses go with it
+    protected virtual void OnDestroy ()
+    {
+      // Play stops, or its Controller was destroyed, and the tree with it
+      if (child_node == null || controller == null || controller.Exposures == null)
+        return;
+      lock (NetworkContext.Turn) {
+        foreach (var address in nodes)
+          controller.Tree.Release (address);
+        foreach (var c in ossia_components)
+          foreach (var element in c.elements)
+            controller.Exposures.Remove (element);
+      }
+      nodes.Clear ();
+      ossia_components.Clear ();
     }
 
   }

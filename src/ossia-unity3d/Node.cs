@@ -17,6 +17,11 @@ namespace Ossia {
     static readonly Network.ossia_node_callback node_remove_callback = OnNodeDeleting;
     static readonly IntPtr node_remove_callback_ptr = Marshal.GetFunctionPointerForDelegate (node_remove_callback);
 
+    // The library keeps these callbacks in lists of its own, which the
+    // finalizers of Node and Parameter change from their thread. Taken after
+    // NetworkContext.Turn, never before.
+    internal static readonly object callbacks = new object ();
+
     [AOT.MonoPInvokeCallback (typeof (Network.ossia_node_callback))]
     static void OnNodeDeleting(IntPtr ctx, IntPtr node)
     {
@@ -27,23 +32,27 @@ namespace Ossia {
 
     private void CleanupCallback()
     {
-      if (ossia_node != IntPtr.Zero && node_ossia_remove_callback != IntPtr.Zero) {
-        Network.ossia_node_remove_deleting_callback (ossia_node, node_ossia_remove_callback);
+      lock (callbacks) {
+        if (ossia_node != IntPtr.Zero && node_ossia_remove_callback != IntPtr.Zero) {
+          Network.ossia_node_remove_deleting_callback (ossia_node, node_ossia_remove_callback);
 
-        ossia_node = IntPtr.Zero;
-        ossia_parameter = null;
-        node_ossia_remove_callback = IntPtr.Zero;
+          ossia_node = IntPtr.Zero;
+          ossia_parameter = null;
+          node_ossia_remove_callback = IntPtr.Zero;
+        }
+        if (self_handle.IsAllocated)
+          self_handle.Free ();
       }
-      if (self_handle.IsAllocated)
-        self_handle.Free ();
     }
 
     public Node(IntPtr n)
     {
       ossia_node = n;
 
-      self_handle = GCHandle.Alloc (this, GCHandleType.Weak);
-      node_ossia_remove_callback = Network.ossia_node_add_deleting_callback(ossia_node, node_remove_callback_ptr, GCHandle.ToIntPtr (self_handle));
+      // Until its finalizer has run: its node may be deleted before that
+      self_handle = GCHandle.Alloc (this, GCHandleType.WeakTrackResurrection);
+      lock (callbacks)
+        node_ossia_remove_callback = Network.ossia_node_add_deleting_callback(ossia_node, node_remove_callback_ptr, GCHandle.ToIntPtr (self_handle));
 
       var addr = Network.ossia_node_get_parameter (ossia_node);
       if (addr != IntPtr.Zero) {
@@ -72,9 +81,11 @@ namespace Ossia {
     public Node AddChild (string name)
     {
       if (ossia_node != IntPtr.Zero) {
-        var cld = Network.ossia_node_add_child (ossia_node, name);
-        if (cld != IntPtr.Zero) {
-          return new Node (cld);
+        lock (NetworkContext.Turn) {
+          var cld = Network.ossia_node_add_child (ossia_node, name);
+          if (cld != IntPtr.Zero) {
+            return new Node (cld);
+          }
         }
       }
       return null;
@@ -83,7 +94,9 @@ namespace Ossia {
     public void RemoveChild(Node child)
     {
       if (child != null && ossia_node != IntPtr.Zero) {
-        Network.ossia_node_remove_child (ossia_node, child.ossia_node);
+        lock (NetworkContext.Turn)
+          lock (callbacks)
+            Network.ossia_node_remove_child (ossia_node, child.ossia_node);
       }
     }
 
@@ -105,19 +118,30 @@ namespace Ossia {
       return null;
     }
 
+    // The one it had may have been removed through another Node
+    bool HasParameter()
+    {
+      return ossia_parameter != null && ossia_parameter.ossia_parameter != IntPtr.Zero;
+    }
+
     public Parameter CreateParameter(ossia_type type)
     {
-      if(ossia_node != IntPtr.Zero && ossia_parameter == null)
-        ossia_parameter = new Parameter (Network.ossia_node_create_parameter (ossia_node, type));
+      if(ossia_node != IntPtr.Zero && !HasParameter ()) {
+        lock (NetworkContext.Turn)
+          ossia_parameter = new Parameter (Network.ossia_node_create_parameter (ossia_node, type));
+      }
       return ossia_parameter;
     }
 
     public Parameter CreateParameter(Type t, ossia_type ossia_t)
     {
-      if (ossia_node != IntPtr.Zero && ossia_parameter == null) {
+      if (ossia_node != IntPtr.Zero && !HasParameter ()) {
 
-        IntPtr p = Network.ossia_node_create_parameter (ossia_node, ossia_t);
-        ossia_parameter = new Parameter (p);
+        IntPtr p;
+        lock (NetworkContext.Turn) {
+          p = Network.ossia_node_create_parameter (ossia_node, ossia_t);
+          ossia_parameter = new Parameter (p);
+        }
 
         // A vector is a size, a direction, a position: no unit of its own
         if (t == typeof(UnityEngine.Quaternion)) {
@@ -135,7 +159,9 @@ namespace Ossia {
     public void RemoveParameter()
     {
       if (ossia_node != IntPtr.Zero) {
-        Network.ossia_node_remove_parameter (ossia_node);
+        lock (NetworkContext.Turn)
+          lock (callbacks)
+            Network.ossia_node_remove_parameter (ossia_node);
       }
       ossia_parameter = null;
     }
@@ -170,8 +196,10 @@ namespace Ossia {
     public static Node CreateNode(Node root, string s)
     {
       if (root.ossia_node != IntPtr.Zero) {
-        IntPtr p = Network.ossia_node_create(root.ossia_node, s);
-        return new Node(p);
+        lock (NetworkContext.Turn) {
+          IntPtr p = Network.ossia_node_create(root.ossia_node, s);
+          return new Node(p);
+        }
       }
       return null;
     }
@@ -216,7 +244,8 @@ namespace Ossia {
         IntPtr data;
         UIntPtr size;
 
-        Network.ossia_node_create_pattern (root.ossia_node, s, out data, out size);
+        lock (NetworkContext.Turn)
+          Network.ossia_node_create_pattern (root.ossia_node, s, out data, out size);
         int sz = (int)size;
         if (sz == 0)
           return null;

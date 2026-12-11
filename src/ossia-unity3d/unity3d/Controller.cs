@@ -62,6 +62,9 @@ namespace Ossia
         local_device = new Ossia.Device (local_protocol, deviceName);
         scene_node = local_device.GetRootNode ();
 
+        tree = new AddressTree (scene_node);
+        exposures = new Exposures (this, tree);
+
         Queue = new Ossia.MessageQueue (local_device);
 
         // The server of ossia-max, which sends bundles, on a network
@@ -126,6 +129,8 @@ namespace Ossia
     void Update()
     {
       ReportAnnouncedName ();
+      if (exposures != null)
+        exposures.RemoveGone ();
       Ossia.Message m;
       while (Queue.Pop (out m)) {
         if (Hash.ContainsKey (m.Address)) {
@@ -137,6 +142,8 @@ namespace Ossia
     // After the Update of every object: what they published this frame
     void LateUpdate ()
     {
+      if (exposures != null)
+        exposures.SendUpdates ();
       Flush ();
     }
 
@@ -165,6 +172,74 @@ namespace Ossia
     {
       return scene_node;
     }
+
+    //! The Controller of the scene, as Camera.main is its camera: null when
+    //! there is none
+    public static Controller main
+    {
+      get {
+        var go = GameObject.Find ("OssiaController");
+        return go != null ? go.GetComponent<Controller> () : null;
+      }
+    }
+
+    //! Exposes a public field or property of any object at a full address,
+    //! both ways, from any script:
+    //!
+    //!   Ossia.Controller.main.Expose ("/robot/speed", robot, nameof (Robot.speed), min: 0, max: 10);
+    //!
+    //! From Start at the earliest: in Awake, the Controller may not be ready.
+    //! The address goes away when the object is destroyed, or with Unexpose.
+    //! False when it cannot be exposed; the console says why. min, max, unit
+    //! and access: as in the attribute [Ossia.Expose]. A property that cannot
+    //! be set is read only.
+    public bool Expose (string address, object target, string member, float min = float.NaN, float max = float.NaN,
+                        string unit = null, ossia_access_mode access = ossia_access_mode.BI)
+    {
+      return Ready (address) && exposures.Expose (target, member, Options (address, min, max, unit, access));
+    }
+
+    //! The same for anything a script reads, and writes if set is given;
+    //! without it, the clients see the value and cannot change it:
+    //!
+    //!   Ossia.Controller.main.Expose ("/show/time", () => Time.time);
+    //!
+    //! get is called once per frame. When it throws, as it does once the
+    //! object it reads is destroyed, the address goes away.
+    public bool Expose<T> (string address, Func<T> get, Action<T> set = null, float min = float.NaN, float max = float.NaN,
+                           string unit = null, ossia_access_mode access = ossia_access_mode.BI)
+    {
+      if (!Ready (address))
+        return false;
+      // A function of a script that uses nothing else lives with the script
+      var owner = get != null ? get.Target as UnityEngine.Object : null;
+      var member = new Member (typeof(T),
+        get != null ? () => get () : (Func<object>)null,
+        set != null ? v => set ((T)v) : (Action<object>)null);
+      return exposures.Expose (member, Options (address, min, max, unit, access), "a function", owner);
+    }
+
+    //! Takes away what Expose put at this address. False when nothing is.
+    public bool Unexpose (string address)
+    {
+      return exposures != null && exposures.Unexpose (address);
+    }
+
+    bool Ready (string address)
+    {
+      if (exposures == null)
+        Debug.LogError ("OSSIA: " + address + " is not exposed: the Controller is not started, call Expose from Start", this);
+      return exposures != null;
+    }
+
+    static Ossia.Expose Options (string address, float min, float max, string unit, ossia_access_mode access)
+    {
+      return new Ossia.Expose (address) { Min = min, Max = max, Unit = unit, Access = access };
+    }
+
+    //! What the Controller exposes; null when it has no device
+    internal Exposures Exposures { get { return exposures; } }
+    internal AddressTree Tree { get { return tree; } }
 
     void OnApplicationQuit ()
     {
@@ -201,6 +276,8 @@ namespace Ossia
       oscq_protocol = null;
       network_context = null;
       scene_node = null;
+      exposures = null;
+      tree = null;
       Let ();
     }
 
@@ -247,25 +324,21 @@ namespace Ossia
       Debug.Log ("OSSIA : " + str);
     }
 
-    internal void Register(Ossia.OssiaEnabledField p)
+    internal void Register(Ossia.OssiaEnabledElement p)
     {
       Queue.Register (p.ossia_parameter);
-      Hash.Add (p.ossia_parameter.ossia_parameter, p);
+      p.registered = p.ossia_parameter.ossia_parameter;
+      Hash [p.registered] = p;
     }
-    internal void Register(Ossia.OssiaEnabledProperty p)
+    internal void Unregister(Ossia.OssiaEnabledElement p)
     {
-      Queue.Register (p.ossia_parameter);
-      Hash.Add (p.ossia_parameter.ossia_parameter, p);
-    }
-    internal void Unregister(Ossia.OssiaEnabledField p)
-    {
-      Queue.Unregister (p.ossia_parameter);
-      Hash.Remove (p.ossia_parameter.ossia_parameter);
-    }
-    internal void Unregister(Ossia.OssiaEnabledProperty p)
-    {
-      Queue.Unregister (p.ossia_parameter);
-      Hash.Remove (p.ossia_parameter.ossia_parameter);
+      // Zero when a script removed it from the tree already
+      if (p.ossia_parameter.ossia_parameter != IntPtr.Zero)
+        Queue.Unregister (p.ossia_parameter);
+      // Another may have been given the same pointer since
+      Ossia.OssiaEnabledElement there;
+      if (Hash.TryGetValue (p.registered, out there) && there == p)
+        Hash.Remove (p.registered);
     }
 
 
@@ -301,7 +374,8 @@ namespace Ossia
     readonly List<Ossia.Value> pending_values = new List<Ossia.Value> ();
 
     Ossia.Node scene_node;
-    Ossia.Network main;
+    AddressTree tree;
+    Exposures exposures;
     Ossia.MessageQueue Queue;
     Dictionary<IntPtr, Ossia.OssiaEnabledElement> Hash = new Dictionary<IntPtr, Ossia.OssiaEnabledElement>();
 

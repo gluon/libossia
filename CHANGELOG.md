@@ -11,6 +11,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `ossia::rate_cap::drop(key)`: forgets the value held for a key and keeps
   its interval, so that its next value waits for the end of it. `reset(key)`
   forgets the interval too. `[R15]` of `tests/Detail/RateCapTest.cpp`.
+- Unity: `Ossia.Controller.main.Expose("/robot/speed", robot,
+  nameof(Robot.speed), min: 0, max: 10)` exposes a field or a property of any
+  object at a full address, from any script: that object needs no attribute and
+  no component. Two functions instead of a member, or one for a value the
+  clients cannot change. `Unexpose(address)` takes it away.
+  `Tests/Runtime/ExposeFromCodeTests.cs`.
+- Unity: a name that starts with `/` in `[Ossia.Expose("/robot/speed")]` is the
+  full address of the parameter. Its `/` were replaced by `_`.
+
+### Changed
+
+- Unity: the addresses of an object destroyed during Play, exposed by
+  `ExposeAttributes`, `ExposeComponents` or `Expose`, go away with it, and an
+  object created later can have them. They stayed until the end of Play, and
+  the new object was at `/Robot.1`.
 
 ### Fixed
 

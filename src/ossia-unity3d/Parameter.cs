@@ -14,8 +14,10 @@ namespace Ossia
 
       IntPtr node = Network.ossia_parameter_get_node (ossia_parameter);
       IntPtr dev = Network.ossia_node_get_device(node);
-      self_handle = GCHandle.Alloc (this, GCHandleType.Weak);
-      addr_ossia_remove_callback = Network.ossia_device_add_parameter_deleting_callback(dev, addr_remove_callback_ptr, GCHandle.ToIntPtr (self_handle));
+      // Until its finalizer has run: its parameter may be deleted before that
+      self_handle = GCHandle.Alloc (this, GCHandleType.WeakTrackResurrection);
+      lock (Node.callbacks)
+        addr_ossia_remove_callback = Network.ossia_device_add_parameter_deleting_callback(dev, addr_remove_callback_ptr, GCHandle.ToIntPtr (self_handle));
     }
 
     // IL2CPP calls back into C# only through static methods: the Parameter
@@ -119,15 +121,17 @@ namespace Ossia
       
     private void CleanupCallback(IntPtr addr)
     {
-      if (ossia_parameter != IntPtr.Zero && ossia_parameter == addr && addr_ossia_remove_callback != IntPtr.Zero) {
-        IntPtr node = Network.ossia_parameter_get_node (ossia_parameter);
-        IntPtr dev = Network.ossia_node_get_device(node);
-        Network.ossia_device_remove_parameter_deleting_callback (dev, addr_ossia_remove_callback);
+      lock (Node.callbacks) {
+        if (ossia_parameter != IntPtr.Zero && ossia_parameter == addr && addr_ossia_remove_callback != IntPtr.Zero) {
+          IntPtr node = Network.ossia_parameter_get_node (ossia_parameter);
+          IntPtr dev = Network.ossia_node_get_device(node);
+          Network.ossia_device_remove_parameter_deleting_callback (dev, addr_ossia_remove_callback);
 
-        ossia_parameter = IntPtr.Zero;
-        addr_ossia_remove_callback = IntPtr.Zero;
-        if (self_handle.IsAllocated)
-          self_handle.Free ();
+          ossia_parameter = IntPtr.Zero;
+          addr_ossia_remove_callback = IntPtr.Zero;
+          if (self_handle.IsAllocated)
+            self_handle.Free ();
+        }
       }
     }
 

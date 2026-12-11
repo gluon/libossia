@@ -73,6 +73,11 @@ namespace Ossia
 	//! the values they receive are applied there, as the websocket servers do.
 	public class NetworkContext
 	{
+		//! Held by the thread of a context while it applies what came from the
+		//! network, and by the thread that adds or removes a node: without it,
+		//! a client's value may be set on a parameter being deleted.
+		internal static readonly object Turn = new object ();
+
 		internal IntPtr ossia_network_context;
 		Thread thread;
 		volatile bool running;
@@ -92,7 +97,8 @@ namespace Ossia
 			var ctx = ossia_network_context;
 			thread = new Thread (() => {
 				while (running) {
-					Network.ossia_network_context_poll (ctx);
+					lock (Turn)
+						Network.ossia_network_context_poll (ctx);
 					Thread.Sleep (1);
 				}
 			});

@@ -14,54 +14,36 @@ namespace Ossia
     {
       // The public fields of its class and of the classes it derives from
       const BindingFlags flags = BindingFlags.Public | BindingFlags.Instance;
-      FieldInfo[] fields = component.GetType().GetFields(flags);
 
-      // Find the fields that are marked for exposition
+      // Find the fields and the properties that are marked for exposition
       OssiaEnabledComponent ossia_c = null;
-      foreach (FieldInfo field in fields) {
-        if(Attribute.IsDefined(field, typeof(Ossia.Expose))) 
-        {
-          // Get the type of the field
-          ossia_type t;
-          try { t = Ossia.Value.GetOssiaType (field.FieldType); } catch { continue; }
+      foreach (FieldInfo field in component.GetType ().GetFields (flags))
+        RegisterMember (component, field, field.FieldType, ref ossia_c);
+      foreach (PropertyInfo prop in component.GetType ().GetProperties ())
+        RegisterMember (component, prop, prop.PropertyType, ref ossia_c);
+    }
 
-          // Create a node for the component
-          if (ossia_c == null) {
-            ossia_c = makeComponent(component);
-          }
+    void RegisterMember (Component component, MemberInfo member, Type type, ref OssiaEnabledComponent ossia_c)
+    {
+      if (!Attribute.IsDefined (member, typeof(Ossia.Expose)))
+        return;
 
-          // Create an attribute to bind the field.
-          var attr = (Ossia.Expose) Attribute.GetCustomAttribute(field, typeof(Ossia.Expose));
+      // Get the type of the member
+      ossia_type t;
+      try { t = Ossia.Value.GetOssiaType (type); } catch { return; }
 
-          var oep = new OssiaEnabledField (field, NameOf (attr, field.Name), ossia_c, t);
-          ApplyOptions (oep.ossia_parameter, attr, field.FieldType);
-          ossia_c.fields.Add(oep);
-          controller.Register (oep);
-        }
+      if (ossia_c == null) {
+        ossia_c = new OssiaEnabledComponent (component);
+        ossia_components.Add (ossia_c);
       }
 
-      foreach (PropertyInfo prop in component.GetType().GetProperties ()) 
-      {
-        if(Attribute.IsDefined(prop, typeof(Ossia.Expose))) {
+      var attr = (Ossia.Expose) Attribute.GetCustomAttribute (member, typeof(Ossia.Expose));
 
-          // Get the type of the property;
-          ossia_type t;
-          try { t = Ossia.Value.GetOssiaType (prop.PropertyType); } catch { continue; }
+      // Create a node for the component, unless the member has no use for it
+      if (!attr.FullAddress && ossia_c.place.node == null)
+        ossia_c.place = AddNode (object_place, component.GetType ().ToString ());
 
-          // Create a node for the component
-          if (ossia_c == null) {
-            ossia_c = makeComponent(component);
-          }
-
-          var attr = (Ossia.Expose) Attribute.GetCustomAttribute(prop, typeof(Ossia.Expose));
-
-          // Create an attribute to bind the property.
-          var oep = new OssiaEnabledProperty(prop, NameOf (attr, prop.Name), ossia_c, t);
-          ApplyOptions (oep.ossia_parameter, attr, prop.PropertyType);
-          ossia_c.properties.Add(oep);
-          controller.Register (oep);
-        }
-      }
+      Bind (ossia_c, member, NameOf (attr, member.Name), t, attr);
     }
 
     // The transform once: localPosition, eulerAngles, localEulerAngles,
@@ -72,8 +54,8 @@ namespace Ossia
 
     void RegisterTransform()
     {
-      var component = this.transform;
-      var ossia_c = new OssiaEnabledComponent(component, child_node.AddChild("transform"), this);
+      var ossia_c = new OssiaEnabledComponent (this.transform);
+      ossia_c.place = AddNode (object_place, "transform");
       ossia_components.Add (ossia_c);
 
       foreach (var name in transformProperties)
@@ -81,13 +63,8 @@ namespace Ossia
         var prop = typeof(Transform).GetProperty (name);
         var t = Ossia.Value.GetOssiaType (prop.PropertyType);
 
-        // Create an attribute to bind the property.
-        var oep = new OssiaEnabledProperty(prop, prop.Name, ossia_c, t);
         // A vector has no unit of its own: the position has one
-        if (name == "position")
-          Network.ossia_parameter_set_unit (oep.ossia_parameter.ossia_parameter, "position.cart3D");
-        ossia_c.properties.Add (oep);
-        controller.Register (oep);
+        Bind (ossia_c, prop, name, t, name == "position" ? new Ossia.Expose { Unit = "position.cart3D" } : null);
       }
     }
 
@@ -96,34 +73,6 @@ namespace Ossia
     {
       return string.IsNullOrEmpty (attr.ExposedName) ? member : attr.ExposedName;
     }
-
-    // Unit first: it may change the type of the bounds
-    static void ApplyOptions (Ossia.Parameter p, Ossia.Expose attr, Type t)
-    {
-      if (!string.IsNullOrEmpty (attr.Unit))
-        Network.ossia_parameter_set_unit (p.ossia_parameter, attr.Unit);
-      if (!float.IsNaN (attr.Min))
-        p.SetMin (Bound (attr.Min, t));
-      if (!float.IsNaN (attr.Max))
-        p.SetMax (Bound (attr.Max, t));
-      if (attr.Access != ossia_access_mode.BI)
-        p.SetAccessMode (attr.Access);
-    }
-
-    // The bound in the type of the member, the same for each component
-    static Ossia.Value Bound (float v, Type t)
-    {
-      if (t == typeof(int))
-        return new Ossia.Value ((int)v);
-      if (t == typeof(Vector2))
-        return new Ossia.Value (new Vector2 (v, v));
-      if (t == typeof(Vector3))
-        return new Ossia.Value (new Vector3 (v, v, v));
-      if (t == typeof(Vector4))
-        return new Ossia.Value (new Vector4 (v, v, v, v));
-      return new Ossia.Value (v);
-    }
-
 
     public override void Start()
     {
@@ -139,28 +88,26 @@ namespace Ossia
         return;
       }
 
-      child_node = scene_node.AddChild(this.gameObject.name);
+      // The server reads the tree on its own thread: not an object half there
+      lock (NetworkContext.Turn) {
+        object_place = AddNode (controller.Tree.Root, this.gameObject.name);
+        child_node = object_place.node;
 
-      // For each component, we check the public fields.
-      // If these fields have the Ossia.Expose attribute,
-      // then we create node structures for them.
-      foreach (var component in this.gameObject.GetComponents <Component>()) {
-        RegisterComponent (component);
+        // For each component, we check the public fields.
+        // If these fields have the Ossia.Expose attribute,
+        // then we create node structures for them.
+        foreach (var component in this.gameObject.GetComponents <Component>()) {
+          RegisterComponent (component);
+        }
+
+        // We also register the transform in all cases.
+        RegisterTransform ();
       }
-
-      // We also register the transform in all cases.
-      RegisterTransform ();
-    }
-
-
-    OssiaEnabledComponent makeComponent(Component c)
-    {
-      var comp = new OssiaEnabledComponent(c, child_node.AddChild(c.GetType().ToString()), this);
-      ossia_components.Add (comp);
-      return comp;        
     }
 
     Ossia.Node scene_node;
+    // The node of the object
+    Place object_place;
   }
 }
 

@@ -117,6 +117,67 @@ public class CustomParameters : MonoBehaviour
 
 The `Start` method: the render pipeline part only matters for a cube made by the sample's scene file; a cube created in your own project with GameObject > 3D Object > Cube already has the material of its render pipeline, and `material = GetComponent<Renderer>().material;` is enough. `Received` and `holdAfterClient` are taking control: leave them out if the spin may go on while a client writes the rotation.
 
+### From a script, for any object
+
+Since `2.1.0+prism.23`, one script can expose the fields and properties of other objects, each at the address you write. The other objects need nothing: no attribute, no component, and their scripts do not know. Example: `Robot.cs`, on any GameObject,
+
+```csharp
+using UnityEngine;
+
+public class Robot : MonoBehaviour
+{
+  public float speed = 1;
+
+  void Update()
+  {
+    transform.Rotate(Vector3.up, speed * 90 * Time.deltaTime);
+  }
+}
+```
+
+and `ShowControl.cs`, on another, or on `OssiaController` itself. In the Inspector, drag the robot and a light of the scene into its two fields.
+
+```csharp
+using UnityEngine;
+
+public class ShowControl : MonoBehaviour
+{
+  public Robot robot;
+  public Light key;
+
+  void Start()
+  {
+    var ossia = Ossia.Controller.main;
+
+    // A public field or property of an object, both ways
+    ossia.Expose("/robot/speed", robot, nameof(Robot.speed), min: 0, max: 10);
+    ossia.Expose("/light/level", key, nameof(Light.intensity), min: 0, max: 8);
+
+    // Anything you can read and write yourself
+    ossia.Expose("/robot/height",
+      () => robot.transform.position.y,
+      y => {
+        var p = robot.transform.position;
+        p.y = y;
+        robot.transform.position = p;
+      });
+
+    // Read only: the clients see it and cannot change it
+    ossia.Expose("/show/time", () => Time.time);
+  }
+}
+```
+
+Play, then `curl -s http://localhost:5678/robot/speed`.
+
+- **An object created during Play** is exposed when it is created, with the number you choose: `ossia.Expose("/robots/" + i + "/speed", r, nameof(Robot.speed));` after `var r = Instantiate(prefab);`.
+- **An object destroyed takes its address with it**, at the next frame: clients get a `PATH_REMOVED`, and the address can be given again. `Destroy` takes effect at the end of the frame: to give the address to another object in the same frame, call `ossia.Unexpose("/robot/speed")` first. The addresses of a GameObject with `ExposeAttributes` or `ExposeComponents` go away with it too.
+- **With functions**, nothing says which object they use: the address goes away when the first one throws, as it does once its object is destroyed, with a warning in the console; or with `Unexpose`.
+- **Two parameters at the same address**: the first keeps it, the second is not exposed, and an error in the console names both.
+- Call `Expose` from `Start` at the earliest: in `Awake`, the Controller may not be ready.
+
+The attribute takes a full address too, when its name starts with `/`: `[Ossia.Expose("/robot/speed")]`, with `ExposeAttributes` on the GameObject as for any marked field, publishes `/robot/speed` wherever the object is in the scene.
+
 ### What a client sees
 
 Play, then `curl -s http://localhost:5678/Shape/CustomParameters` (output of the sample with `2.1.0+prism.10`):
@@ -184,6 +245,8 @@ What is read: the public fields declared in the script's own class, and its publ
 - A write-only parameter (`Access = Ossia.ossia_access_mode.SET`, `ACCESS` 2) gives its value to no client since `2.1.0+prism.21`. Its `VALUE` is left out of the tree and `?VALUE` is refused. Send Updates sends its changes to no client, not even to those that listen to it. Clients can still write it. A parameter that clients should read is `GET` (read-only, `ACCESS` 1) or `BI` (the default, `ACCESS` 3).
 - The node of a script is its full class name: a class `Params` in the namespace `MyGame` gives `/<GameObject>/MyGame.Params/...`.
 - The GameObject's name is read once, when the scene starts: renaming it in Play does not move its parameters.
+- Adding or removing a parameter during Play waits until the network thread has applied what came in, in the editor as in a player: usually much less than a millisecond, longer while a client reads a very large tree.
+- `Expose` finds a property by its name when the scene runs. In a player built with IL2CPP, a property of Unity that nothing else uses may have been stripped from the build (Managed Stripping Level); not tested. Two functions, which use it in your code, keep it.
 
 ### ExposeComponents
 
@@ -314,6 +377,13 @@ On the GameObject named `OssiaController`.
 | `appName` | `Unity` | Name used by `PresetController` and `Logger` |
 | `AnnouncedName` (read only) | null | The name the device is announced under, once found |
 
+| Method | Role |
+|---|---|
+| `Controller.main` (static) | The Controller of the scene, null when there is none |
+| `Expose(address, target, member, min, max, unit, access)` | Exposes a public field or property of any object at a full address (see [From a script](#from-a-script-for-any-object)); the last four are optional, as in [Ossia.Expose](#ossiaexpose). A property without a public `set` is read only. Returns false when it cannot; the console says why |
+| `Expose(address, get, set, min, max, unit, access)` | The same with two functions; without `set`, read only |
+| `Unexpose(address)` | Takes away what `Expose` put there; false when nothing is |
+
 The device starts in `Awake` and is freed when the Controller is destroyed or Play stops (`OnDestroy`, `OnApplicationQuit`), which frees its ports and withdraws its mDNS announcement: a Controller created again on the same ports, in the same Play or the next one, serves its own tree. An exposed object whose Controller is destroyed stops publishing. The values received are applied in the Controller's `Update`. The server is that of ossia-max, on a network context a thread of the Controller runs (`ossia network`): it answers the clients and receives their values while the frames run, and the values wait in a queue for the main thread.
 
 ### Ossia.Client
@@ -354,7 +424,7 @@ Publishes the transform (`position`, `rotation`, `localScale`) and the fields an
 
 ### Ossia.Expose
 
-`[Ossia.Expose("<name>")]` on a public field or property: the name of the parameter under the script's node; without a name, the name of the field or property. Its options: `Min` and `Max` (published in `RANGE`, the same for each component of a vector, not enforced), `Unit` (an ossia unit, `angle.degree`, `gain.db`, `position.cart3D`; by default the unit the type gives) and `Access` (`ossia_access_mode.GET`, `SET` or `BI`, the default; `SET`, write-only, gives its value to no client). See [Accepted types](#accepted-types) and [Limits](#limits).
+`[Ossia.Expose("<name>")]` on a public field or property: the name of the parameter under the script's node; without a name, the name of the field or property; a name that starts with `/` is its full address, `/stage/fan/speed`, wherever the object is (`2.1.0+prism.23`). Its options: `Min` and `Max` (published in `RANGE`, the same for each component of a vector, not enforced), `Unit` (an ossia unit, `angle.degree`, `gain.db`, `position.cart3D`; by default the unit the type gives) and `Access` (`ossia_access_mode.GET`, `SET` or `BI`, the default; `SET`, write-only, gives its value to no client). See [Accepted types](#accepted-types) and [Limits](#limits).
 
 ### Ossia.ExposeComponents
 
@@ -389,6 +459,8 @@ In the editor, a Play started less than two seconds after the previous one waits
 | The scene follows the values only when Unity has the focus | `runInBackground` is off on the Controller, or the scene has a Client and no Controller, and the project's Run In Background (Project Settings > Player > Resolution and Presentation) is off: Unity stops `Update` when it loses focus, the values wait. | Turn `runInBackground` on (the default): the Controller then sets `Application.runInBackground` at runtime, without changing the project settings. Without a Controller, set `Application.runInBackground = true` in a script of the scene, as `FollowADevice.cs` does, or turn the project's Run In Background on. |
 | A value sent from Max does not move anything | The address is wrong (check with `curl`), or the script overwrites the field every frame. | Copy the `FULL_PATH` from `curl`; set the visible property from the field, not the other way round. |
 | Max does not show what changes in Unity | Send Updates is unchecked on `ExposeAttributes` (on by default; a scene keeps the value it saved, as "Exposed cube" does). | Check it. |
+| `OSSIA: /robot/speed is not exposed: ...` | The rest of the line says why: the address is taken, it is not a full address, the member does not exist or is private, its type cannot be sent. | Correct it. |
+| `OSSIA: /robot/y is no longer exposed: ...` | A function given to `Expose` threw, usually because the object it uses was destroyed. | Nothing to do, or `Unexpose` before the object is destroyed. |
 | `OSSIA client: "mydevice" is not announced over mDNS` | No device of that name on the network, or mDNS does not pass (see [mDNS](#mdns)). | `dns-sd -B _oscjson._tcp` lists the names; set Server to that name, or to `ws://host:port`. |
 | `OSSIA client: ws://...: the tree of ws://... could not be read` (or `no OSCQuery server answers at ws://...`) | The server is not started, or another port. | Start it (`expose oscquery <osc> <ws>` in Max), check the port with `curl -s http://host:port`. |
 | `OSSIA client: ...: the tree of ws://... did not come within 35000 ms` | The device's tree is larger than the Client waits for, or the server stalls while sending it. | Raise `treeTimeoutMs`; `time curl -s http://host:port > /dev/null` says how long the tree takes to come. |
@@ -409,7 +481,7 @@ The package carries Edit Mode and Play Mode tests (`Tests/`). A new project cann
 "testables": [ "io.ossia.ossia-unity" ]
 ```
 
-then Window > General > Test Runner, or in batch mode: `Unity -batchmode -projectPath <project> -runTests -testPlatform EditMode -testResults results.xml`. The tests use ports 1234 and 5678 (second Play), 11234 and 15678, 21234 to 21237 and 25678 to 25681, 27234 and 27678, 28234 and 28678, 29234 to 29241 and 29678 to 29685 (the clients), 30234 and 30678, 32234 and 32678, 41234, 41235, 45678 and 45679 (mDNS), UDP 10203 or the next free ports (the libossia clients of the tests), UDP ports the system chooses (the tests that count datagrams), the mDNS name `ossia_unity_client_test_<process>`, and `dns-sd` (macOS).
+then Window > General > Test Runner, or in batch mode: `Unity -batchmode -projectPath <project> -runTests -testPlatform EditMode -testResults results.xml`. The tests use ports 1234 and 5678 (second Play), 11234 and 15678, 21234 to 21237 and 25678 to 25681, 27234 and 27678, 28234 and 28678, 29234 to 29241 and 29678 to 29685 (the clients), 30234 and 30678, 32234 and 32678, 38234 to 38253 and 38678 to 38697, 41234, 41235, 45678 and 45679 (mDNS), UDP 10203 or the next free ports (the libossia clients of the tests), UDP ports the system chooses (the tests that count datagrams), the mDNS name `ossia_unity_client_test_<process>`, and `dns-sd` (macOS).
 
 Two Play Mode tests of `ClientTests`, `LargeTreeIsWaitedFor` and `DisconnectWhileTheTreeComesDoesNotHold`, need a server whose tree takes more than 3 s to come. Without one, they are ignored. To run them:
 1. Build the target `ossia_LargeTreeBench` of this repository (`tests/`).

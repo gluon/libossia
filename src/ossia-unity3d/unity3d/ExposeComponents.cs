@@ -12,9 +12,7 @@ namespace Ossia
     public string NodeName = "Object";
     public List<Component> components;
 
-    Ossia.Node scene_node;
-
-    void RegisterComponent (Component component, Ossia.Node node)
+    void RegisterComponent (Component component, Place place)
     {
       var flags = BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly;
       var fields = component.GetType ().GetFields (flags);
@@ -23,8 +21,9 @@ namespace Ossia
       if (fields.Length == 0 && properties.Length == 0)
         return;
       
-      // Create a node for the component
-      var ossia_c = new OssiaEnabledComponent (component, node, this);
+      // The node of the component
+      var ossia_c = new OssiaEnabledComponent (component);
+      ossia_c.place = place;
 
       ossia_components.Add (ossia_c);
 
@@ -38,10 +37,7 @@ namespace Ossia
           continue;
         }
 
-        // Create an attribute to bind the field.
-        var oep = new OssiaEnabledField (field, field.Name, ossia_c, t);
-        ossia_c.fields.Add (oep);
-        controller.Register (oep);
+        Bind (ossia_c, field, field.Name, t);
       }
 
 
@@ -53,8 +49,7 @@ namespace Ossia
         } else if (prop_t == typeof(UnityEngine.Component)) { 
           try { 
             var subcomp = (Component)prop.GetValue (component, null);
-            var subnode = node.AddChild (prop.Name);
-            RegisterComponent (subcomp, subnode);
+            RegisterComponent (subcomp, AddNode (place, prop.Name));
           } catch {
           }
         } else { 
@@ -66,9 +61,7 @@ namespace Ossia
             continue;
           }
 
-          var oep = new OssiaEnabledProperty (prop, prop.Name, ossia_c, t);
-          ossia_c.properties.Add (oep);
-          controller.Register (oep);
+          Bind (ossia_c, prop, prop.Name, t);
         }
       }
     }
@@ -81,12 +74,18 @@ namespace Ossia
       }
 
       controller = Controller.Get ();
-      scene_node = controller.SceneNode ();
+      if (controller.SceneNode () == null) {
+        Debug.Log ("scene_node == null");
+        return;
+      }
 
-      child_node = scene_node.AddChild (NodeName);
-      foreach (var c in components) {
-        var subnode = child_node.AddChild (c.GetType ().Name);
-        RegisterComponent (c, subnode);
+      // The server reads the tree on its own thread: not an object half there
+      lock (NetworkContext.Turn) {
+        var place = AddNode (controller.Tree.Root, NodeName);
+        child_node = place.node;
+        foreach (var c in components) {
+          RegisterComponent (c, AddNode (place, c.GetType ().Name));
+        }
       }
     }
   }

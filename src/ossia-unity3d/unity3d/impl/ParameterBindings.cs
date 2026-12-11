@@ -5,22 +5,53 @@ using UnityEngine;
 
 namespace Ossia
 {
-  internal interface OssiaEnabledElement
+  //! What a parameter is bound to: a field or a property of an object, or two
+  //! functions
+  internal class Member
   {
-    void ReceiveUpdates ();
-    void ReceiveUpdates (Ossia.Value value);
+    public readonly Type type;
+    //! null: it cannot be read, nothing is published
+    public readonly Func<object> get;
+    //! null: it cannot be written, a value of a client is not applied
+    public readonly Action<object> set;
+
+    public Member (Type type, Func<object> get, Action<object> set)
+    {
+      this.type = type;
+      this.get = get;
+      this.set = set;
+    }
+
+    public Member (object target, FieldInfo f)
+      : this (f.FieldType, () => f.GetValue (target), v => f.SetValue (target, v))
+    {
+    }
+
+    //! canWrite: false, what the property sets is not written
+    public Member (object target, PropertyInfo p, bool canWrite)
+    {
+      type = p.PropertyType;
+      if (p.CanRead)
+        get = () => p.GetValue (target, null);
+      if (canWrite)
+        set = v => p.SetValue (target, v, null);
+    }
   }
 
-  //! Used to register C# fields to Ossia
-  internal class OssiaEnabledField : OssiaEnabledElement
+  //! A parameter of the Controller's tree and the member it is bound to
+  internal class OssiaEnabledElement
   {
-    public OssiaEnabledComponent parent;
+    public readonly Ossia.Parameter ossia_parameter;
+    //! Its address in the tree of the Controller
+    public readonly string address;
+    //! Its key in the Controller
+    public IntPtr registered;
+    //! A script took it out of the tree
+    public bool Removed { get { return ossia_parameter.ossia_parameter == IntPtr.Zero; } }
 
-    public FieldInfo field;
-    public string attribute;
-
-    public Ossia.Node ossia_node;
-    public Ossia.Parameter ossia_parameter;
+    readonly Member member;
+    // Called with each value of a client that is applied
+    readonly Action<object> received;
 
     object previousValue;
     // The values SendUpdates pushed that have not come back yet
@@ -43,14 +74,13 @@ namespace Ossia
       return published.Any && pendingFrame == Time.frameCount;
     }
 
-    public OssiaEnabledField (FieldInfo f, string attr, OssiaEnabledComponent par, ossia_type t)
+    public OssiaEnabledElement (Member member, ossia_type t, Place place, Action<object> received = null)
     {
-      field = f;
-      attribute = attr;
-      parent = par;
+      this.member = member;
+      this.received = received;
+      address = place.address;
 
-      ossia_node = parent.component_node.AddChild (attr);
-      ossia_parameter = ossia_node.CreateParameter (f.FieldType, t);
+      ossia_parameter = place.node.CreateParameter (member.type, t);
       SendUpdates (null);
       // Pushed before the Controller registers the parameter: no message
       // comes back for it.
@@ -67,19 +97,23 @@ namespace Ossia
     //! hold a later one, and a message per value keeps Published in step
     public void ReceiveUpdates (Ossia.Value value)
     {
+      if (member.get == null || member.set == null)
+        return;
       try {
-        var new_val = value.Get (field.FieldType);
+        var new_val = value.Get (member.type);
 
         // The message queue also receives the values pushed here: applying
-        // one would undo what the script changed since. When the object
-        // publishes before the Controller reads its queue, the value of the
-        // frame before comes back after the one of this frame is published.
+        // one would undo what the script changed since, and a transform set
+        // back would hold the object a frame behind the script that moves
+        // it. When the object publishes before the Controller reads its
+        // queue, the value of the frame before comes back after the one of
+        // this frame is published.
         if (published.CameBack (new_val))
           return;
-        if (Published.Replaced (new_val, ossia_parameter.GetValue ().Get (field.FieldType)))
+        if (Published.Replaced (new_val, ossia_parameter.GetValue ().Get (member.type)))
           return;
 
-        var cur_val = field.GetValue (parent.component);
+        var cur_val = member.get ();
         // A change of the script that has not left yet (its Update ran after
         // the exposed object's), or that leaves in this frame's bundle: newer
         // than the value received, it wins, and the device and its clients
@@ -89,11 +123,12 @@ namespace Ossia
         if (!Published.Same (cur_val, previousValue) || Pending ())
           return;
         if (!Published.Same (new_val, cur_val)) {
-          field.SetValue (parent.component, new_val);
+          member.set (new_val);
         }
         // A value received does not leave again: SendUpdates sees no change
         previousValue = new_val;
-        parent.OnReceived (attribute, new_val);
+        if (received != null)
+          received (new_val);
       } catch (Exception e) {
         Debug.LogWarning (e.Message);
       }
@@ -102,7 +137,12 @@ namespace Ossia
     //! C# -> Ossia, through the Controller; at once without it
     public void SendUpdates (Controller controller)
     {
-      var val = field.GetValue (parent.component);
+      if (member.get == null)
+        return;
+      var val = member.get ();
+      // A string not set yet: no value to send
+      if (val == null)
+        return;
       if (!Published.Same (val, previousValue)) {
         previousValue = Published.Snapshot (val);
         published.Add (Published.Snapshot (val));
@@ -115,136 +155,33 @@ namespace Ossia
     }
   }
 
-  //! Used to register C# properties to Ossia
-  internal class OssiaEnabledProperty : OssiaEnabledElement
-  {
-    public OssiaEnabledComponent parent;
-
-    public PropertyInfo field;
-    public string attribute;
-
-    public Ossia.Node ossia_node;
-    public Ossia.Parameter ossia_parameter;
-
-    object previousValue;
-    // The values SendUpdates pushed that have not come back yet
-    readonly Published published = new Published ();
-    // As for a field: the frame whose bundle carries the last value
-    // published, -1 when it left at once
-    int pendingFrame = -1;
-    // As for a field: a value published still in the bundle of this frame
-    bool Pending ()
-    {
-      return published.Any && pendingFrame == Time.frameCount;
-    }
-
-    public OssiaEnabledProperty (PropertyInfo f, string attr, OssiaEnabledComponent par, ossia_type t)
-    {
-      field = f;
-      attribute = attr;
-      parent = par;
-
-      ossia_node = parent.component_node.AddChild (attr);
-      ossia_parameter = ossia_node.CreateParameter (f.PropertyType, t);
-      SendUpdates (null);
-      published.Clear ();
-    }
-
-    //! Ossia -> C#
-    public void ReceiveUpdates ()
-    {
-      ReceiveUpdates (ossia_parameter.GetValue ());
-    }
-
-    public void ReceiveUpdates (Ossia.Value value)
-    {
-      if (field.CanRead && field.CanWrite) {   
-        try {
-          var new_val = value.Get (field.PropertyType);
-
-          // As for a field: a published transform set back would hold the
-          // object a frame behind the script that moves it.
-          if (published.CameBack (new_val))
-            return;
-          if (Published.Replaced (new_val, ossia_parameter.GetValue ().Get (field.PropertyType)))
-            return;
-
-          var cur_val = field.GetValue (parent.component, null);
-          // As for a field: the script's change wins
-          if (!Published.Same (cur_val, previousValue) || Pending ())
-            return;
-          if (!Published.Same (new_val, cur_val)) {
-            field.SetValue (parent.component, new_val, null);
-          }
-          previousValue = new_val;
-          parent.OnReceived (attribute, new_val);
-        } catch (Exception e) {
-          Debug.LogWarning (e.Message);
-        }
-      }
-    }
-
-    //! C# -> Ossia, through the Controller; at once without it
-    public void SendUpdates (Controller controller)
-    {
-      if (field.CanRead) {
-        var val = field.GetValue (parent.component, null);
-        if (!Published.Same (val, previousValue)) {
-          previousValue = Published.Snapshot (val);
-          published.Add (Published.Snapshot (val));
-          pendingFrame = controller != null && controller.bundles ? Time.frameCount : -1;
-          if (controller != null)
-            controller.Publish (ossia_parameter, new Value (val));
-          else
-            ossia_parameter.PushValue (new Value (val));
-        }
-      }
-    }
-  }
-
-  //! A component whose fields have some [Ossia.Expose] attributes
+  //! A component of an exposed object, with the parameters of its members
   internal class OssiaEnabledComponent
   {
-    public Component component;
-    public Ossia.Node component_node;
-    // The object that exposes it, which raises Received
-    public ExposedObject owner;
+    public readonly Component component;
+    //! Its node; none while all its members have a full address
+    public Place place;
 
-    public List<OssiaEnabledField> fields = new List<OssiaEnabledField> ();
-    public List<OssiaEnabledProperty> properties = new List<OssiaEnabledProperty> ();
+    public readonly List<OssiaEnabledElement> elements = new List<OssiaEnabledElement> ();
 
-    public OssiaEnabledComponent (Component comp, Ossia.Node node, ExposedObject owner = null)
+    public OssiaEnabledComponent (Component comp)
     {
       component = comp;
-      component_node = node;
-      this.owner = owner;
-    }
-
-    internal void OnReceived (string name, object value)
-    {
-      if (owner != null)
-        owner.OnReceived (name, value);
     }
 
     //! Ossia -> C#
     public void ReceiveUpdates ()
     {
-      foreach (var field in fields) {
-        field.ReceiveUpdates ();
-      }
-      foreach (var property in properties) {
-        property.ReceiveUpdates ();
+      foreach (var e in elements) {
+        e.ReceiveUpdates ();
       }
     }
 
     //! C# -> Ossia
     public void SendUpdates (Controller controller)
     {
-      foreach (var field in fields) {
-        field.SendUpdates (controller);
-      }
-      foreach (var property in properties) {
-        property.SendUpdates (controller);
+      foreach (var e in elements) {
+        e.SendUpdates (controller);
       }
     }
   }
