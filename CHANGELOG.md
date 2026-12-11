@@ -4,6 +4,14 @@ All notable changes to **ossia-prism**, the Max package built from this reposito
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow [Semantic Versioning](https://semver.org/) as `UPSTREAM+prism.N`: the ossia version the package is built from, then the number of the ossia-prism release on top of it.
 
+## [Unreleased]
+
+### Added
+
+- `ossia::rate_cap::drop(key)`: forgets the value held for a key and keeps
+  its interval, so that its next value waits for the end of it. `reset(key)`
+  forgets the interval too. `[R15]` of `tests/Detail/RateCapTest.cpp`.
+
 ## [2.1.0+prism.22] - 2026-12-06
 
 Fixes only: the devices of the C API made and freed from several threads at

@@ -2,7 +2,7 @@
 // SPDX-FileContributor: Julien Bayle, PRISM <https://www.prism.cnrs.fr/>
 
 // ossia::rate_cap: each guarantee of the class has its test, tagged [R1] to
-// [R14], on a clock the test sets: no sleep, no timing margin. [B1] runs a
+// [R15], on a clock the test sets: no sleep, no timing margin. [B1] runs a
 // last_value_mailbox and a rate_cap together, on the steady clock.
 #include <ossia/detail/last_value_mailbox.hpp>
 #include <ossia/detail/rate_cap.hpp>
@@ -306,12 +306,66 @@ TEST_CASE("R14 no allocation after the constructor", "[rate_cap][R14]")
           c.flush(t, send);
         if(i % 13 == 0)
           c.reset((i * 7) % keys);
+        if(i % 11 == 0)
+          c.drop((i * 5) % keys);
         if(auto d = c.next_deadline())
           checksum += double(*d);
       }
     }
     INFO("checksum " << checksum);
     CHECK(count_allocations::count.load() == 0);
+  }
+}
+
+TEST_CASE("R15 drop forgets the held value and keeps the interval", "[rate_cap][R15]")
+{
+  cap c(2, 10 * ms);
+  recorder r;
+  r.offer(c, 0, 1.f, 0);
+  r.offer(c, 1, 5.f, 0);
+  r.offer(c, 0, 2.f, 1 * ms);
+  r.offer(c, 1, 6.f, 1 * ms);
+  REQUIRE(r.out.size() == 2);
+
+  // The value held leaves neither at the end of the interval nor later, and
+  // the other key keeps its own
+  c.drop(0);
+  CHECK(!c.held(0));
+  CHECK(c.held(1));
+  CHECK(c.next_deadline() == 10 * ms);
+  c.drop(1);
+  CHECK(c.next_deadline() == std::nullopt);
+
+  SECTION("nothing leaves")
+  {
+    r.due(c, 10 * ms);
+    r.flush(c, 11 * ms);
+    CHECK(r.out.size() == 2);
+  }
+
+  SECTION("a value before the end of the interval waits for it")
+  {
+    CHECK(r.offer(c, 0, 3.f, 5 * ms) == offered::held);
+    CHECK(c.next_deadline() == 10 * ms);
+    r.due(c, 10 * ms - 1);
+    CHECK(r.out.size() == 2);
+    r.due(c, 10 * ms);
+    REQUIRE(r.out.size() == 3);
+    CHECK(r.out[2].key == 0);
+    CHECK(r.out[2].value == 3.f);
+  }
+
+  SECTION("a value after the interval leaves at once")
+  {
+    CHECK(r.offer(c, 0, 3.f, 10 * ms) == offered::sent);
+    REQUIRE(r.out.size() == 3);
+    CHECK(r.out[2].value == 3.f);
+  }
+
+  SECTION("a key that holds nothing is left as it is")
+  {
+    c.drop(0);
+    CHECK(r.offer(c, 0, 3.f, 5 * ms) == offered::held);
   }
 }
 

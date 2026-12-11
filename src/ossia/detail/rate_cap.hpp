@@ -142,6 +142,16 @@ public:
     m_state[key].ever_sent = false;
   }
 
+  // Forgets the value held for a key, and nothing else: the interval of its
+  // last value goes on, and its next value waits for the end of it. For a
+  // key that stops sending for a while, or whose value held is no longer
+  // the one to send. reset() forgets the interval too.
+  void drop(int key) noexcept
+  {
+    assert(key >= 0 && key < keys());
+    release(key);
+  }
+
   bool held(int key) const noexcept
   {
     assert(key >= 0 && key < keys());
