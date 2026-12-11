@@ -8,6 +8,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- `spec/` 1.1.0: rule R17, a server that caps its rate keeps its interval
+  after a client's write. It drops the value of the host it holds, and the
+  next value of the host waits for the end of the interval. No frame: none of
+  the servers the runners replay can show it. ossia-juce 0.1.0 does not follow
+  it yet.
 - `ossia::rate_cap::drop(key)`: forgets the value held for a key and keeps
   its interval, so that its next value waits for the end of it. `reset(key)`
   forgets the interval too. `[R15]` of `tests/Detail/RateCapTest.cpp`.

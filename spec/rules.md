@@ -151,6 +151,19 @@ How a client then closes the connection, and whether it connects again, is not d
 
 Frames: `client/r16-any-frame-answers-the-ping`, `client/r16-device-at-rest-is-kept`, `client/r16-silent-device-is-left`.
 
+## R17. A client's write does not restart the interval
+
+A server may cap the rate at which the values of its host leave: one value of a parameter per interval of time at most, the first one at once, a value that comes during the interval held until its end, the last one always sent. When a client writes a parameter, a server that caps its rate:
+
+- must drop the value of the host it holds for that parameter: it is older than the write, and sending it would undo the write;
+- must keep the interval running: the next value of the host waits for the end of the interval opened by the last value of the host that left, as if the write had not come.
+
+`ossia::rate_cap` of this repository does both with `drop(key)`. `reset(key)` would end the interval as well, and the next value of the host would leave at once.
+
+The asio and classic servers of this repository and the server of prism-oscquery 0.6.0 do not cap their rate: the rule does not apply to them. ossia-juce 0.1.0 caps its rate and does not follow the rule yet: after a client's write, the next value of its host leaves at once.
+
+Frames: none. Of the servers the runners replay, only ossia-juce caps its rate, with a fixed interval of 10 ms: with the generous times of a frame, a value that waits that long cannot be told from one that leaves at once.
+
 ## Found by the frames, not decided
 
 Differences the frames brought out, on which no rule is decided, or decided for one implementation only. Each frame says in its `note` what is proposed and what is decided.
