@@ -58,7 +58,7 @@ Copy a VST3 into the folder your DAW scans (on macOS, `~/Library/Audio/Plug-Ins/
    | `/ossia-juce/instance`, `/ossia-juce/publisher`, `/ossia-juce/dropped` | the nodes of the module |
 
 4. Write `/note` with `[60, 0.8]`: middle C sounds, from the next audio block. `[60, 0]` releases it. The pitch is a MIDI note number, rounded; the velocity goes from 0 to 1. Up to 8 notes sound at once.
-5. Move `/cutoff` and `/resonance` while a note sounds. The window of the plugin follows; a DAW sees each value written as a gesture, and can record it as automation.
+5. Move `/cutoff` and `/resonance` while a note sounds. The window of the plugin follows; a DAW sees each value written as a gesture, and can record it as automation (in REAPER, see [Known issues](../../README.md#known-issues)).
 
 ## Play it from a terminal
 

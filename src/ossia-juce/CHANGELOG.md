@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-11
+
+The first version: a JUCE module that publishes the parameters of a plugin over OSCQuery.
+
 ### Added
 
 - `ossia::juce::parameter_server`: publishes the parameters of an `AudioProcessor` over OSCQuery, with one line in the processor. A server per instance, with ports chosen by the system by default (fixed ports as an option), announced over mDNS. It starts at the first `prepareToPlay` or when the editor opens, never while a host scans the plugin; `start()` for an application.
@@ -32,6 +36,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - An OSCQuery server (asio) given port 0 says the ports the system chose: `get_osc_port()`, `get_ws_port()`, `HOST_INFO` and the mDNS announcement.
 - `local.cpp` builds with MSVC (`std::span` of an incomplete `bundle_element`).
 
+### Known issues
+
+- REAPER (7.71, its default settings) records the values a client writes only while the window of the plugin is open. Its setting `Parameter automation notifications` (Preferences, Plug-ins, VST), at `Process all notifications`, records them with the window closed. See the README, Known issues.
+- Linux is not tried: the build machine does not have the ALSA headers.
+
 ### Known limits
 
 - A choice (`AudioParameterChoice`, a string with `VALS`) cannot be bound in PRISM Automation (0.1.0 to 0.3.0), which binds numbers and booleans only. A client that writes strings, such as OSCQuery Inspector, controls it.
@@ -43,3 +52,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A parameter that is not one of JUCE's classes is read by its `getValue()`, from the send thread: it must be safe to call from another thread.
 - With a hook, the messages of an OSC bundle reach the hook one by one, as separate writes. Planned for 0.1.1 (D-0143 of PRISM): a bundle received over OSC reaches the hook as one batch, all or nothing.
 - With a hook, the reason of a refusal goes to the JUCE log only. Planned for 0.1.1 (D-0143 of PRISM): it goes to its writer only, as the message `/host/refused <error> <address>`.
+
+### Tried
+
+| What | On | Result |
+|---|---|---|
+| The module, its tests and the examples, built; the tests without a host | macOS 15 arm64 (Apple clang 17), Windows 11 x64 (MSVC 14.44) | pass |
+| The same tests under ThreadSanitizer; the server frames of `spec/frames` | macOS | no race; pass |
+| The commands of `integration.md` (a plugin from an empty folder, the examples from a clone), of `check.md` from a terminal, and the build of `examples/simple_synth` | macOS, from clones of this repository | as documented; `pluginval` at level 5 passes on the plugin built |
+| `examples/gain` and `examples/simple_synth`, VST3: announced over mDNS, the values of REAPER seen by a client, the values of a client taken by REAPER, `/note` as the README plays it | REAPER 7.71, macOS | pass |
+| PRISM Automation 0.3.0 bound to `/gain`, then to `/cutoff`, an envelope on its slot | REAPER 7.71, macOS | pass |
+| The values a client writes, recorded as automation | REAPER 7.71, macOS, track in Latch | with the window of the plugin open, recorded; closed, recorded only with the setting of Known issues |
+
+Not tried: Linux; OSCQuery Inspector and Max with these plugins; the commands of the documentation as written on Windows, where the same targets are built another way; an AU in a host; a DAW on Windows; any DAW other than REAPER.

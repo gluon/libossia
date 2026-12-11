@@ -34,7 +34,7 @@ The last answer is `{"VALUE":-42.0}`: the value written over OSC reached the pro
 1. Start the standalone of your plugin (`My Gain.app`, or `ossia-juce Gain.app` from the examples): its server starts when its window opens. In a DAW, put the plugin on a track: its server starts when the DAW prepares it to play, or when its window opens.
 2. The Inspector shows a server named after the plugin, `My Gain`. Its nodes: `/gain` in dB, from -60 to 12, and `/ossia-juce/instance`, `/ossia-juce/publisher` (`plugin`), `/ossia-juce/dropped`.
 3. Move the gain in the plugin's window: the value follows in the Inspector.
-4. Write `/gain` in the Inspector: the knob moves. In a DAW whose automation records (Touch, Latch or Write), the write is recorded as a gesture.
+4. Write `/gain` in the Inspector: the knob moves. In a DAW whose automation records (Touch, Latch or Write), the write is recorded as a gesture; in REAPER, only while the window of the plugin is open, unless its settings say otherwise ([Known issues](../README.md#known-issues)).
 5. A second instance appears as `My Gain 2`.
 
 ## PRISM Automation
@@ -64,6 +64,7 @@ With the `ossia` package for Max:
 | The same, from another machine | A firewall refuses the ports. On macOS, allow the standalone or the DAW when the system asks. |
 | `curl` prints nothing | Nothing listens on that port: the ports are chosen at each start, take those the program printed last. |
 | A write changes nothing | The node is read only (`ACCESS` 1): an output parameter such as a meter. A value out of its range is clipped to it. |
+| In REAPER, a value a client writes is not recorded, or goes back to the envelope of the parameter | The window of the plugin is closed: [Known issues](../README.md#known-issues) gives the setting. |
 | A host does not load the VST3, on macOS | The bundle must be signed once every file is in it: keep the `codesign` step of [integration.md](integration.md). |
 | The build stops on `alsa/asoundlib.h`, or an X11 header, on Linux | The packages JUCE asks for are missing: see [integration.md](integration.md), What it takes. |
 | CMake says the module needs C++20 | `set(CMAKE_CXX_STANDARD 20)` before `juce_add_module`. |
@@ -73,4 +74,5 @@ With the `ossia` package for Max:
 | Check | Proven |
 |---|---|
 | From a terminal | macOS, by a script that runs these commands as written (CHANGELOG) |
-| OSCQuery Inspector, PRISM Automation, Max | by hand only; see the CHANGELOG for what has been tried |
+| PRISM Automation | macOS, in REAPER 7.71: a slot bound to `gain`, then an envelope on that slot |
+| OSCQuery Inspector, Max | by hand only; the [CHANGELOG](../CHANGELOG.md#tried) says what has been tried |

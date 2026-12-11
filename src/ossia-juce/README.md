@@ -1,6 +1,6 @@
 # ossia-juce
 
-A JUCE module that publishes the parameters of an `AudioProcessor` over [OSCQuery](https://github.com/Vidvox/OSCQueryProposal), with libossia. A client (OSCQuery Inspector, Max, TouchDesigner, PRISM Automation) reads the tree, listens to values and writes them. A value a client writes reaches the plugin as if someone turned the knob: the host sees it, and can record it as automation.
+A JUCE module that publishes the parameters of an `AudioProcessor` over [OSCQuery](https://github.com/Vidvox/OSCQueryProposal), with libossia. A client (OSCQuery Inspector, Max, TouchDesigner, PRISM Automation) reads the tree, listens to values and writes them. A value a client writes reaches the plugin as if someone turned the knob: the host sees it, and can record it as automation (REAPER needs a setting: [Known issues](#known-issues)).
 
 Version 0.1.0, server side only.
 
@@ -81,7 +81,7 @@ simple_synth(SimpleSynthOSCQuery "Simple Synth OSCQuery" SmSq 1)
 
 That is all: twelve lines of code.
 
-- `parameter_server`, one member of the processor declared after its parameters, publishes each parameter as a node of an OSCQuery server, with its range, unit and choices: no line per parameter. A value a client writes reaches the synth as a move of its knob, so a DAW can record it.
+- `parameter_server`, one member of the processor declared after its parameters, publishes each parameter as a node of an OSCQuery server, with its range, unit and choices: no line per parameter. A value a client writes reaches the synth as a move of its knob, so a DAW can record it ([Known issues](#known-issues) for REAPER).
 - `/note` is the one node the synth adds: a trigger of two floats, `[pitch, velocity]`, that `processBlock` drains at the start of each block, without allocation.
 - `save_state` and `restore_state` keep the settings of the server in the state of the plugin.
 - The voice, `SimpleSynthVoice.h`, is the same for both plugins.
@@ -111,9 +111,14 @@ Then, in this order:
 |---|---|---|---|
 | macOS 15, arm64 | VST3, AU, standalone | Apple clang 17 (Xcode 26.3) | built; the tests without a host pass, under ThreadSanitizer too |
 | Windows 11, x64 | VST3, standalone | MSVC 14.44 (Visual Studio 2022 Build Tools 17.14) | built; the tests without a host pass |
-| Linux, x86_64 | the module and its tests, without the examples (`-DOSSIA_JUCE_EXAMPLES=OFF`): the build image has no ALSA headers | GCC 14 (Ubuntu 24.04) | not yet |
+| Linux, x86_64 | VST3, standalone | GCC 14 (Ubuntu 24.04) | not yet: [Known issues](#known-issues) |
 
-No DAW has run the module yet. The CHANGELOG says which commit each line was tried on.
+One DAW has run the module: REAPER 7.71 on macOS, with the VST3s of `examples/gain` and `examples/simple_synth`. The [CHANGELOG](CHANGELOG.md#tried) says what was tried, and what was not.
+
+## Known issues
+
+- **REAPER records the values a client writes only while the window of the plugin is open.** Seen in REAPER 7.71, its settings left at their defaults, a track in Latch: with the window closed, the parameter follows the client and nothing is recorded; and a parameter that already has an envelope goes back to it at once. The module announces each value as a gesture, window open or not; it is REAPER that ignores it. To record with the window closed, in REAPER: Preferences, Plug-ins, VST, set `Parameter automation notifications` to `Process all notifications` (its default is `Ignore when plug-in window is not open`); tried, all the values are recorded. Other DAWs have not been tried.
+- **Linux is not tried.** Nothing of the module has been built there yet: the build machine does not have the ALSA headers JUCE asks for (`libasound2-dev`). What a Linux build takes is in [docs/integration.md](docs/integration.md).
 
 ## Known limits of 0.1.0
 

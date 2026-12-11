@@ -23,7 +23,7 @@ Each parameter of the processor (`getParameters()`, those of an `AudioProcessorV
 - An ID that holds a character an OSC address cannot (` #*,?[]{}`) has it replaced by `_`; a `/` makes a level of the tree.
 - Parameter groups are not levels of the tree.
 
-A value a client writes reaches the parameter on the message thread as a gesture: `beginChangeGesture()`, `setValueNotifyingHost()`, `endChangeGesture()`. The host sees it as if someone turned the knob, and can record it as automation. Of several values written to a parameter between two passes of the message loop, the last one.
+A value a client writes reaches the parameter on the message thread as a gesture: `beginChangeGesture()`, `setValueNotifyingHost()`, `endChangeGesture()`. The host sees it as if someone turned the knob, and can record it as automation (in REAPER, see [Known issues](../README.md#known-issues)). Of several values written to a parameter between two passes of the message loop, the last one.
 
 A value written by a client goes to the other clients that listen, not back to its writer. If the parameter takes another value (an int rounded, a value snapped to its interval, out of its range), that one goes to every client, the writer included.
 
