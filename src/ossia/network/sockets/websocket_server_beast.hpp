@@ -104,6 +104,10 @@ public:
 
   void listen(uint16_t port) override;
   void listen(const std::string& address, uint16_t port) override;
+  uint16_t local_port() const noexcept override
+  {
+    return m_local_port.load(std::memory_order_acquire);
+  }
   //! Whether listen(port) takes IPv6 as well, off by default: a client that
   //! reaches a dual-stack server by a name arrives over IPv6, and the OSC
   //! side of OSCQuery is IPv4, so its values would go to an address it cannot
@@ -149,6 +153,7 @@ private:
   //! without end.
   static constexpr int max_accept_failures_in_a_row = 32;
   void add_connection(std::shared_ptr<beast_ws_connection> conn);
+  void remember_local_port();
   void remove_connection(std::shared_ptr<beast_ws_connection> conn);
 
   std::shared_ptr<beast_ws_connection> find_connection(const ws_connection_handle& hdl);
@@ -159,6 +164,8 @@ private:
   boost::asio::steady_timer m_accept_retry;
   int m_accept_failures_in_a_row{};
   bool m_dual_stack{};
+  // The port the acceptor is bound to, read once it is bound
+  std::atomic<uint16_t> m_local_port{};
   std::set<std::shared_ptr<beast_ws_connection>> m_connections;
   std::mutex m_connections_mutex;
 

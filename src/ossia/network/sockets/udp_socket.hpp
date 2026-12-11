@@ -75,6 +75,17 @@ public:
 
   void assign(int sock) { m_socket.assign(m_endpoint.protocol(), sock); }
 
+  //! The port the socket is bound to, once open() returned: the one the
+  //! system chose when it was given 0. 0 when it cannot say. Call it before
+  //! receiving: the endpoint of the configuration is overwritten by the
+  //! sender of each datagram.
+  uint16_t local_port() const
+  {
+    boost::system::error_code ec;
+    const auto endpoint = m_socket.local_endpoint(ec);
+    return ec ? 0 : endpoint.port();
+  }
+
   //! No datagram is handed to a callback from now on; waits for one being
   //! handled on another thread. Not to be called with a lock that callback
   //! takes. open() receives again.

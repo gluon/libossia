@@ -46,6 +46,11 @@ option(OSSIA_CPP "Build CPP bindings" OFF)
 option(OSSIA_CPP_ONLY "Build only ossia-cpp and install only needed header" OFF)
 option(OSSIA_UNITY3D "Build Unity3D bindings" OFF)
 option(OSSIA_UNITY3D_ONLY "Build only Unity3D bindings (disable all other non mandatory options)" OFF)
+option(OSSIA_JUCE "Build the tests and the example of the ossia-juce module (fetches JUCE)" OFF)
+# The examples link juce_audio_utils, whose audio devices need, on Linux, the
+# headers of ALSA (libasound2-dev). OFF: no example, and the tests of the module
+# without the cases that host the examples' VST3s.
+option(OSSIA_JUCE_EXAMPLES "With OSSIA_JUCE: the examples of ossia-juce, and the tests that host their VST3s" ON)
 option(OSSIA_QT "Build Qt bindings. Necessary for websocket, serial, http." OFF)
 option(OSSIA_QML "Build QML bindings" OFF)
 option(OSSIA_QML_ONLY "Build and install only QML bindings" OFF)

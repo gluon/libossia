@@ -1,7 +1,7 @@
 ossia-prism (PRISM, CNRS)
 ===
 
-PRISM's fork of [libossia](https://ossia.io), which exposes the parameters of an application over OSCQuery. It builds two packages under one version: **ossia-prism** for Max and **ossia (PRISM)** for Unity.
+PRISM's fork of [libossia](https://ossia.io), which exposes the parameters of an application over OSCQuery. It builds two packages under one version: **ossia-prism** for Max and **ossia (PRISM)** for Unity. It also holds **ossia-juce**, a JUCE module, which has versions of its own.
 
 Julien Bayle, PRISM (CNRS), https://www.prism.cnrs.fr/
 
@@ -9,8 +9,9 @@ Julien Bayle, PRISM (CNRS), https://www.prism.cnrs.fr/
 |---|---|---|---|---|
 | ossia-prism (Max) | `2.1.0+prism.22` | [this README](#ossia-prism-for-max) | [CHANGELOG](CHANGELOG.md) | [Release `v2.1.0+prism.22`](https://gitlab.prism.cnrs.fr/labo/outils/libossia/-/releases/v2.1.0%2Bprism.22) |
 | ossia (PRISM), `io.ossia.ossia-unity` (Unity) | `2.1.0+prism.22` | [README](src/ossia-unity3d/README.md) | [CHANGELOG](CHANGELOG.md) | [Release `v2.1.0+prism.22`](https://gitlab.prism.cnrs.fr/labo/outils/libossia/-/releases/v2.1.0%2Bprism.22) |
+| ossia-juce (JUCE module, source) | `0.1.0` | [README](src/ossia-juce/README.md) | [CHANGELOG](src/ossia-juce/CHANGELOG.md) | [Release `ossia-juce/v0.1.0`](https://gitlab.prism.cnrs.fr/labo/outils/libossia/-/releases/ossia-juce%2Fv0.1.0) |
 
-Both are published for macOS universal (Apple Silicon and Intel); Windows x64 to come, same version, added to the Release later. Every version is on the [Releases](https://gitlab.prism.cnrs.fr/labo/outils/libossia/-/releases) page. Questions and defects: the [issues](https://gitlab.prism.cnrs.fr/labo/outils/libossia/-/issues) of this repository.
+The Max and Unity packages are published for macOS universal (Apple Silicon and Intel); Windows x64 to come, same version, added to the Release later. Every version is on the [Releases](https://gitlab.prism.cnrs.fr/labo/outils/libossia/-/releases) page. Questions and defects: the [issues](https://gitlab.prism.cnrs.fr/labo/outils/libossia/-/issues) of this repository.
 
 Both packages serve and read devices over [OSCQuery](https://github.com/Vidvox/OSCQueryProposal), and add **`?PEERS` and `CLIENT_NAME`**, an optional extension to the OSCQuery proposal: a device lists its clients, what each listens to and the other senders, under the names they give with `CLIENT_NAME`. A server declares it in the `EXTENSIONS` of its `HOST_INFO`; it is backward compatible, a client or a server that does not know it is unaffected. See [What PRISM adds to ossia 2.1.0](#what-prism-adds-to-ossia-210).
 

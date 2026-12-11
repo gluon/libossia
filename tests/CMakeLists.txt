@@ -180,6 +180,13 @@ if(OSSIA_PROTOCOL_OSCQUERY)
   ossia_add_test(ReproListenDataTest "${CMAKE_CURRENT_SOURCE_DIR}/Network/ReproListenDataTest.cpp")
   # set_apply_access on the two servers, on and off
   ossia_add_test(OSCQueryAccessTest "${CMAKE_CURRENT_SOURCE_DIR}/Network/OSCQueryAccessTest.cpp")
+  # A server given port 0 says the ports it took; with OSSIA_DNSSD, announces
+  # on the local network for a few seconds
+  ossia_add_test(OSCQueryPortZeroTest "${CMAKE_CURRENT_SOURCE_DIR}/Network/OSCQueryPortZeroTest.cpp")
+  # The ossia-juce module, without a host
+  if(OSSIA_JUCE)
+    add_subdirectory(Juce)
+  endif()
   # Not under Windows: the test itself is POSIX (raw sockets, getifaddrs,
   # posix_spawn and waitpid, files in /tmp)
   if(NOT WIN32)

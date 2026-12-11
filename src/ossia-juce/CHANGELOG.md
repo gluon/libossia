@@ -1,0 +1,67 @@
+# Changelog
+
+All notable changes to **ossia-juce**, the JUCE module of this repository (`src/ossia-juce/ossia_juce`), are documented in this file. Its tags are `ossia-juce/vX.Y.Z`; the rest of libossia has its own changelog at the root.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-11
+
+The first version: a JUCE module that publishes the parameters of a plugin over OSCQuery.
+
+### Added
+
+- `ossia::juce::parameter_server`: publishes the parameters of an `AudioProcessor` over OSCQuery, with one line in the processor. A server per instance, with ports chosen by the system by default (fixed ports as an option), announced over mDNS. It starts at the first `prepareToPlay` or when the editor opens, never while a host scans the plugin; `start()` for an application.
+- The tree: a node per parameter, at its parameter ID. Float, int and bool parameters in their own unit with their range, a choice as a string with `VALS`, any other parameter normalised; meters read-only; the name in `DESCRIPTION`, and the unit for the labels `dB`, `Hz` and `ms`.
+- Values: a thread per binary reads the parameters every 2 ms and sends what changed, at most one value per parameter every 10 ms, the last one always. The audio thread runs no code of the module. A value a client writes is applied on the message thread as a gesture, so a host can record it.
+- Nodes the plugin declares, next to its parameters: `add_value` (a value of a type, an access, a callback on the message thread; `set()` from any thread but the audio thread) and `add_trigger<N>` (an impulse or 1 to 4 floats: each message written is one trigger, delivered to the audio thread by `drain()` through a bounded queue, with no allocation; a full queue refuses and counts).
+- The nodes of the module: `/ossia-juce/instance` (an instance ID drawn at construction and kept in the state), `/ossia-juce/publisher` (`plugin`, `host`, `plugin+host` or `none`) and `/ossia-juce/dropped` (the triggers refused by a full queue).
+- The publish mode, `options::publish_mode`: Auto (default), Yes or No. In Auto, a host of the same program that mounts the plugin publishes it, and the plugin's own server does not start. `save_state` and `restore_state` keep it in the state of the plugin, with the instance ID, the name and the ports; a duplicated track keeps an ID of its own.
+- The host side: `mount` and `unmount` build the tree of a processor under a node of the host's libossia device; `graph_server` publishes the processors of a graph with one OSCQuery server, each under its name, and changes its tree on its network thread.
+- The example `examples/gain`: VST3 and standalone, and AU on macOS; a trigger `/strike [x, y, v]` that plays a click; its window shows the publish mode, who publishes, the server, the instance ID and the strikes dropped. `examples/graph_host`: two instances of the gain in an `AudioProcessorGraph`, under `/bol` and `/verre` of one `graph_server`.
+- `examples/simple_synth`: a polyphonic synth (sawtooth or sine, envelope, resonant low-pass filter, gain; an `AudioProcessorValueTreeState`) built as two plugins from the same sources, `SimpleSynth` (JUCE only) and `SimpleSynthOSCQuery` (with the module and a trigger `/note [pitch, velocity]`). The documentation starts with it: the README of the module opens on the twelve lines between the two plugins, then the README of the synth builds it and plays it from OSCQuery Inspector, a terminal (`/note`), PRISM Automation and a DAW.
+- `graph_server` for a host with a hub (D-0137 of PRISM), optional: `add(processor, name, hook)` gives every value a client writes to the hook on the message thread, one call per message, never merged, in the order of arrival; accepted, it goes to the other clients; refused, its node takes back its value. `set(address, value)` writes the tree and sends to every client; `add_value` adds a node of the host; `options::write_queue` bounds the writes that wait, `dropped_writes()` counts those beyond it. Without a hook, nothing changes. `examples/graph_host --hub` shows it.
+- Tests without a host in `tests/Juce`, the hosting of the example's VST3 and a graph of two instances included, on macOS and Windows; the server frames of `spec/frames` replayed against the module.
+- On Windows, the module starts Winsock (`WSAStartup`) itself.
+- `-DOSSIA_JUCE_EXAMPLES=OFF` (with `-DOSSIA_JUCE=ON`): the module and its tests without the examples and the cases that host their VST3s, for a Linux without the ALSA headers.
+- The documentation, in `docs/`: adding the module to a CMake project of your own, from the fork at a tag (`integration.md`); a plugin (`plugin.md`); a host and its hub (`host.md`); the threads (`threads.md`); checking it works from a terminal, OSCQuery Inspector, PRISM Automation and Max (`check.md`); the whole API (`api.md`). The README says what the module is, the platforms tried, the limits and the license.
+
+### Built on
+
+- libossia 2.1.0+prism.22, merged into the branch of the module.
+
+### Fixed in libossia for the module
+
+- An OSCQuery server (asio) given port 0 says the ports the system chose: `get_osc_port()`, `get_ws_port()`, `HOST_INFO` and the mDNS announcement.
+- `local.cpp` builds with MSVC (`std::span` of an incomplete `bundle_element`).
+
+### Known issues
+
+- REAPER (7.71, its default settings) records the values a client writes only while the window of the plugin is open. Its setting `Parameter automation notifications` (Preferences, Plug-ins, VST), at `Process all notifications`, records them with the window closed. See the README, Known issues.
+- Linux is not tried: the build machine does not have the ALSA headers.
+
+### Known limits
+
+- A choice (`AudioParameterChoice`, a string with `VALS`) cannot be bound in PRISM Automation (0.1.0 to 0.3.0), which binds numbers and booleans only. A client that writes strings, such as OSCQuery Inspector, controls it.
+- On Windows, the mDNS announcement needs the Bonjour service; without it, a client reaches the server at a fixed port.
+- Projucer is not supported: CMake only.
+- The parameters and the declared nodes are read when the processor is published (its server starts, or a host mounts it): one added later is not published until then. Parameter groups are not published as levels of the tree.
+- A host mounts only a processor of its own program: a plugin it loads from a VST3 or AU file has its own copy of the module, and publishes itself. `graph_server` publishes no processor without the module, and does not follow a graph by itself: the host calls `add` and `remove`.
+- The instance ID of a duplicated track is told apart within one plugin binary only: the VST3 and the AU of a plugin do not see each other.
+- A parameter that is not one of JUCE's classes is read by its `getValue()`, from the send thread: it must be safe to call from another thread.
+- With a hook, the messages of an OSC bundle reach the hook one by one, as separate writes. Planned for 0.1.1 (D-0143 of PRISM): a bundle received over OSC reaches the hook as one batch, all or nothing.
+- With a hook, the reason of a refusal goes to the JUCE log only. Planned for 0.1.1 (D-0143 of PRISM): it goes to its writer only, as the message `/host/refused <error> <address>`.
+
+### Tried
+
+| What | On | Result |
+|---|---|---|
+| The module, its tests and the examples, built; the tests without a host | macOS 15 arm64 (Apple clang 17), Windows 11 x64 (MSVC 14.44) | pass |
+| The same tests under ThreadSanitizer; the server frames of `spec/frames` | macOS | no race; pass |
+| The commands of `integration.md` (a plugin from an empty folder, the examples from a clone), of `check.md` from a terminal, and the build of `examples/simple_synth` | macOS, from clones of this repository | as documented; `pluginval` at level 5 passes on the plugin built |
+| `examples/gain` and `examples/simple_synth`, VST3: announced over mDNS, the values of REAPER seen by a client, the values of a client taken by REAPER, `/note` as the README plays it | REAPER 7.71, macOS | pass |
+| PRISM Automation 0.3.0 bound to `/gain`, then to `/cutoff`, an envelope on its slot | REAPER 7.71, macOS | pass |
+| The values a client writes, recorded as automation | REAPER 7.71, macOS, track in Latch | with the window of the plugin open, recorded; closed, recorded only with the setting of Known issues |
+
+Not tried: Linux; OSCQuery Inspector and Max with these plugins; the commands of the documentation as written on Windows, where the same targets are built another way; an AU in a host; a DAW on Windows; any DAW other than REAPER.

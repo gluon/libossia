@@ -22,3 +22,9 @@ endif()
 if(OSSIA_MAX)
   add_subdirectory(ossia-max)
 endif()
+
+# The module itself is taken by a product with juce_add_module; this builds its
+# tests and its example
+if(OSSIA_JUCE)
+  add_subdirectory(ossia-juce)
+endif()
