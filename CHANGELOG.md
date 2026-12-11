@@ -26,6 +26,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   again. The client kept the server's value and the server the client's, for
   good. A bundle already did so. Seen once, under Linux, in the test of
   `network_c` on the value read again after a crossing.
+- Discovery under Windows, in a session that is neither interactive nor a
+  service (ssh, a scheduled task): devices are announced and found when
+  Bonjour runs. Such a session may not ask about a service, and Servus took
+  the refusal for Bonjour not being there: nothing was announced nor found,
+  and nothing said so. `tests/Network/ServusWindowsTest.cpp`.
 
 ## [2.1.0+prism.22] - 2026-12-06
 
