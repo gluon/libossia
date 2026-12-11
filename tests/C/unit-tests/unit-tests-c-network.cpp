@@ -1196,6 +1196,61 @@ TEST_CASE("C API: a mirror reads the value again after a crossing", "[network_c]
   REQUIRE(divergences == 0);
 }
 
+// The same, when the server's value is applied between the two steps of a
+// write of the client: its parameter takes the value, then the value is
+// sent. The write is not recorded when the server's value comes, and no value
+// comes after.
+TEST_CASE("C API: a mirror reads the value again after a crossing inside a write", "[network_c]")
+{
+  auto ctx = std::make_shared<ossia::net::network_context>();
+  const uint16_t osc = free_port(false), ws = free_port(true);
+  auto proto = std::make_unique<ossia::oscquery_asio::oscquery_server_protocol>(ctx, osc, ws);
+  proto->set_crossing_window(std::chrono::milliseconds{0});
+  ossia::net::generic_device dev{std::move(proto), "c_inside_server"};
+  auto& level = *ossia::net::create_node(dev.get_root_node(), "/level")
+                     .create_parameter(ossia::val_type::FLOAT);
+  struct poll_thread
+  {
+    ossia::net::network_context& ctx;
+    std::atomic_bool polling{true};
+    std::thread thread{[this] {
+      while(polling)
+      {
+        ctx.context.poll();
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+      }
+    }};
+    ~poll_thread()
+    {
+      polling = false;
+      thread.join();
+    }
+  } poller{*ctx};
+
+  auto mirror_proto = std::make_unique<ossia::oscquery::oscquery_mirror_protocol>(
+      "ws://127.0.0.1:" + std::to_string(ws), 0);
+  auto& mirror = *mirror_proto;
+  ossia::net::generic_device client{std::move(mirror_proto), "c_inside_mirror"};
+  REQUIRE(mirror.update(client.get_root_node()));
+  auto node = ossia::net::find_node(client.get_root_node(), "/level");
+  REQUIRE(node);
+  auto remote = node->get_parameter();
+  REQUIRE(remote);
+  remote->add_callback([](const ossia::value&) {});
+  std::this_thread::sleep_for(std::chrono::milliseconds(200));
+
+  auto value = [](ossia::net::parameter_base& p) { return ossia::convert<float>(p.value()); };
+  // push_value() of 201, and the server's 101 in the middle of it
+  remote->set_value(201.f);
+  level.push_value(101.f);
+  REQUIRE(wait_for([&] { return value(*remote) == 101.f; }, 2000));
+  std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  mirror.push(*remote, ossia::value{201.f});
+
+  REQUIRE(wait_for([&] { return value(level) == 201.f; }, 2000));
+  CHECK(wait_for([&] { return value(*remote) == 201.f; }, 2000));
+}
+
 // A bool is served as a JSON boolean, as the OSCQuery proposal asks: a
 // client that reads VALUE, or ?VALUE after a crossing, gets its state.
 TEST_CASE("C API: a bool is served as true or false", "[network_c]")

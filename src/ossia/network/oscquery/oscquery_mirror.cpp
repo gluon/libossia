@@ -1418,6 +1418,7 @@ bool oscquery_mirror_protocol::push(
     const auto& osc_addr = addr.get_node().osc_address();
     // Before it leaves: the server's value may come back before this returns
     record_sent(osc_addr, val);
+    reread_if_crossed(addr, v);
     if((!critical || !m_hasWS) && osc_udp_ready())
     {
       if(m_logger.outbound_logger)
@@ -1626,19 +1627,8 @@ bool oscquery_mirror_protocol::push_bundle_impl(const Parameters& parameters, bo
     if constexpr(requires { param.get_node(); })
     {
       const auto& address = param.get_node().osc_address();
-      // A value that is not the one the parameter holds: the application set
-      // it, and a value of the server was applied before it left. The server
-      // sent that one before it gets this one, so the two crossed, though no
-      // write was recorded when the server's came: read again as for any
-      // crossing, unless the server answers it first.
-      const bool crossed = param.value() != val;
       record_sent(address, val);
-      if(crossed)
-      {
-        std::lock_guard lock{m_crossing->mutex};
-        if(m_crossing->alive && m_device)
-          arm_reread(address, std::chrono::steady_clock::now());
-      }
+      reread_if_crossed(param, val);
     }
     else
       record_sent(param.address, val);
@@ -1989,6 +1979,22 @@ void oscquery_mirror_protocol::record_sent(
   std::lock_guard lock{m_crossing->mutex};
   m_crossing->sent.insert_or_assign(
       address, crossing_state::sent_value{std::chrono::steady_clock::now(), v});
+}
+
+// A value that is not the one the parameter holds: the application set it,
+// and a value of the server was applied before it left. The server sent that
+// one before it gets this one, so the two crossed, though no write was
+// recorded when the server's came: read again as for any crossing, unless
+// the server answers it first. After record_sent(): a value of the server
+// that comes once the write is recorded is checked then.
+void oscquery_mirror_protocol::reread_if_crossed(
+    const ossia::net::parameter_base& param, const ossia::value& sent)
+{
+  if(param.value() == sent)
+    return;
+  std::lock_guard lock{m_crossing->mutex};
+  if(m_crossing->alive && m_device)
+    arm_reread(param.get_node().osc_address(), std::chrono::steady_clock::now());
 }
 
 bool oscquery_mirror_protocol::written_since(

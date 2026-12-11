@@ -20,6 +20,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   was read twice. Seen under Windows, one run in five of
   `ReproLargeTreeTest`. `[path-changed-answered]` of
   `tests/Network/ReproLargeTreeTest.cpp`.
+- OSCQuery client: a value of the server applied while the client writes the
+  same address, between the moment its parameter takes the value and the
+  moment the value leaves, is seen as a crossing: the server's value is read
+  again. The client kept the server's value and the server the client's, for
+  good. A bundle already did so. Seen once, under Linux, in the test of
+  `network_c` on the value read again after a crossing.
 
 ## [2.1.0+prism.22] - 2026-12-06
 
