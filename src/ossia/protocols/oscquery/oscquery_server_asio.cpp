@@ -819,6 +819,10 @@ void oscquery_server_protocol_base::answer_crossing(
   auto* param = node ? node->get_parameter() : nullptr;
   if(!param)
     return;
+  // Read under the lock the sends to the clients take: a value the host sets
+  // and sends meanwhile leaves after this one, not before it, and the client
+  // ends on the value the parameter holds last
+  lock_t lock(m_clientsMutex);
   // The client's value differs from what it was sent: it applied the
   // server's value after its own, and keeps it unless it gets the final one
   const auto value = param->value();
@@ -828,7 +832,6 @@ void oscquery_server_protocol_base::answer_crossing(
   using namespace ossia::net;
   using send_visitor = osc_value_send_visitor<
       net::parameter_base, osc_extended_policy, socket_writer<udp_send_socket>>;
-  lock_t lock(m_clientsMutex);
   for(auto& client_p : m_clients)
   {
     auto& client = *client_p;
