@@ -16,8 +16,12 @@
 #include <spdlog/sinks/ostream_sink.h>
 #include <spdlog/spdlog.h>
 
+#include <boost/asio/ip/tcp.hpp>
+#include <boost/beast/websocket/detail/hybi13.hpp>
+
 #include "include_catch.hpp"
 
+#include <condition_variable>
 #include <sstream>
 
 using namespace repro;
@@ -355,4 +359,345 @@ TEST_CASE("Mirror: the NAME of HOST_INFO is read", "[mirror-hostinfo-name]")
               info.name.c_str());
   CHECK(served.find("\"NAME\":\"bench-a\"") != std::string::npos);
   CHECK(info.name == "bench-a");
+}
+
+namespace
+{
+// An OSCQuery server written by hand, as another implementation may be. It
+// answers HOST_INFO only once the test lets it, and stops reading its
+// WebSocket while the test says so. Its tree: /f, a float, and /text, a
+// string. What it receives on its WebSocket and over UDP, in one list, in the
+// order it read it. HTTP and WebSocket on one port, a thread per connection.
+struct holding_server
+{
+  struct arrival
+  {
+    bool udp{};
+    osc_message message;
+  };
+
+  boost::asio::io_context ctx;
+  boost::asio::ip::tcp::acceptor acceptor{ctx};
+  boost::asio::ip::udp::socket udp{ctx};
+  uint16_t port{}, osc{};
+  std::atomic_bool running{true}, paused{false};
+  std::mutex mutex;
+  std::condition_variable released_cv;
+  bool released{};
+  std::vector<arrival> arrivals;
+  std::vector<std::thread> threads;
+  std::thread accept_thread, udp_thread;
+
+  holding_server()
+  {
+    using namespace boost::asio::ip;
+    acceptor.open(tcp::v4());
+    acceptor.bind({make_address("127.0.0.1"), 0});
+    acceptor.listen();
+    acceptor.non_blocking(true);
+    port = acceptor.local_endpoint().port();
+    udp.open(udp::v4());
+    boost::system::error_code ignored;
+    udp.set_option(boost::asio::socket_base::receive_buffer_size(1 << 20), ignored);
+    udp.bind({make_address("127.0.0.1"), 0});
+    udp.non_blocking(true);
+    osc = udp.local_endpoint().port();
+    accept_thread = std::thread([this] { accept_loop(); });
+    udp_thread = std::thread([this] { udp_loop(); });
+  }
+  ~holding_server()
+  {
+    running = false;
+    release_host_info();
+    accept_thread.join();
+    udp_thread.join();
+    for(auto& t : threads)
+      t.join();
+  }
+  std::string url() const { return "ws://127.0.0.1:" + std::to_string(port); }
+  void release_host_info()
+  {
+    {
+      std::lock_guard lock{mutex};
+      released = true;
+    }
+    released_cv.notify_all();
+  }
+  std::vector<arrival> received()
+  {
+    std::lock_guard lock{mutex};
+    return arrivals;
+  }
+
+  void accept_loop()
+  {
+    while(running)
+    {
+      auto s = std::make_shared<boost::asio::ip::tcp::socket>(ctx);
+      boost::system::error_code ec;
+      acceptor.accept(*s, ec);
+      if(ec)
+      {
+        std::this_thread::sleep_for(2ms);
+        continue;
+      }
+      s->non_blocking(true);
+      threads.emplace_back([this, s] { serve(*s); });
+    }
+  }
+  void udp_loop()
+  {
+    std::vector<char> buf(65536);
+    while(running)
+    {
+      boost::system::error_code ec;
+      boost::asio::ip::udp::endpoint from;
+      const auto n = udp.receive_from(boost::asio::buffer(buf), from, 0, ec);
+      if(ec)
+      {
+        std::this_thread::sleep_for(200us);
+        continue;
+      }
+      std::vector<osc_message> got;
+      decode_osc(buf.data(), n, got);
+      std::lock_guard lock{mutex};
+      for(auto& m : got)
+        arrivals.push_back({true, m});
+    }
+  }
+  // n bytes, or false once the server stops or the client closes. While
+  // paused, a WebSocket is not read.
+  bool read_exact(boost::asio::ip::tcp::socket& s, char* p, std::size_t n, bool pausable)
+  {
+    std::size_t got = 0;
+    while(got < n)
+    {
+      if(!running)
+        return false;
+      if(pausable && paused)
+      {
+        std::this_thread::sleep_for(2ms);
+        continue;
+      }
+      boost::system::error_code ec;
+      const auto k = s.read_some(boost::asio::buffer(p + got, n - got), ec);
+      if(ec == boost::asio::error::would_block || ec == boost::asio::error::try_again)
+      {
+        std::this_thread::sleep_for(1ms);
+        continue;
+      }
+      if(ec)
+        return false;
+      got += k;
+    }
+    return true;
+  }
+  bool write_all(boost::asio::ip::tcp::socket& s, const std::string& data)
+  {
+    std::size_t sent = 0;
+    while(sent < data.size() && running)
+    {
+      boost::system::error_code ec;
+      const auto k = s.write_some(boost::asio::buffer(data.data() + sent, data.size() - sent), ec);
+      if(ec == boost::asio::error::would_block || ec == boost::asio::error::try_again)
+      {
+        std::this_thread::sleep_for(1ms);
+        continue;
+      }
+      if(ec)
+        return false;
+      sent += k;
+    }
+    return sent == data.size();
+  }
+  void serve(boost::asio::ip::tcp::socket& s)
+  {
+    std::string head;
+    char c{};
+    while(head.size() < 8192 && head.find("\r\n\r\n") == std::string::npos)
+    {
+      if(!read_exact(s, &c, 1, false))
+        return;
+      head.push_back(c);
+    }
+    const auto sp1 = head.find(' '), sp2 = head.find(' ', sp1 + 1);
+    const std::string target = head.substr(sp1 + 1, sp2 - sp1 - 1);
+    std::string lower = head;
+    for(auto& ch : lower)
+      ch = (char)std::tolower(ch);
+    if(lower.find("upgrade: websocket") != std::string::npos)
+    {
+      std::string key;
+      if(auto k = lower.find("sec-websocket-key:"); k != std::string::npos)
+      {
+        key = head.substr(k + 18, head.find("\r\n", k) - k - 18);
+        key.erase(0, key.find_first_not_of(' '));
+        key.erase(key.find_last_not_of(" \r") + 1);
+      }
+      boost::beast::websocket::detail::sec_ws_accept_type accept;
+      boost::beast::websocket::detail::make_sec_ws_accept(accept, key);
+      if(write_all(
+             s, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                "Sec-WebSocket-Accept: "
+                    + std::string(accept.data(), accept.size()) + "\r\n\r\n"))
+        read_websocket(s);
+    }
+    else
+    {
+      std::string status = "200 OK", body;
+      if(target.find("HOST_INFO") != std::string::npos)
+      {
+        std::unique_lock lock{mutex};
+        released_cv.wait(lock, [this] { return released; });
+        body = "{\"NAME\":\"holding\",\"OSC_PORT\":" + std::to_string(osc)
+               + ",\"OSC_TRANSPORT\":\"UDP\",\"EXTENSIONS\":{\"LISTEN\":true,\"VALUE\":true}}";
+      }
+      else if(target == "/")
+        body = "{\"FULL_PATH\":\"/\",\"ACCESS\":0,\"CONTENTS\":{"
+               "\"f\":{\"FULL_PATH\":\"/f\",\"TYPE\":\"f\",\"ACCESS\":3,\"VALUE\":0.0},"
+               "\"text\":{\"FULL_PATH\":\"/text\",\"TYPE\":\"s\",\"ACCESS\":3,\"VALUE\":\"\"}}}";
+      else
+        status = "204 No Content";
+      write_all(
+          s, "HTTP/1.1 " + status + "\r\nContent-Type: application/json\r\n"
+                 + (body.empty() ? std::string{} : "Content-Length: " + std::to_string(body.size()) + "\r\n")
+                 + "Connection: close\r\n\r\n" + body);
+    }
+    boost::system::error_code ec;
+    s.shutdown(boost::asio::ip::tcp::socket::shutdown_both, ec);
+    s.close(ec);
+  }
+  void read_websocket(boost::asio::ip::tcp::socket& s)
+  {
+    std::string message;
+    int message_opcode = 0;
+    for(;;)
+    {
+      unsigned char h[2];
+      if(!read_exact(s, (char*)h, 2, true))
+        return;
+      const bool fin = h[0] & 0x80;
+      const int opcode = h[0] & 0x0f;
+      uint64_t n = h[1] & 0x7f;
+      if(n == 126 || n == 127)
+      {
+        unsigned char e[8];
+        const int k = n == 126 ? 2 : 8;
+        if(!read_exact(s, (char*)e, k, true))
+          return;
+        n = 0;
+        for(int i = 0; i < k; i++)
+          n = (n << 8) | e[i];
+      }
+      unsigned char mask[4]{};
+      if((h[1] & 0x80) && !read_exact(s, (char*)mask, 4, true))
+        return;
+      std::string payload(std::size_t(n), '\0');
+      if(n > 0 && !read_exact(s, payload.data(), payload.size(), true))
+        return;
+      for(std::size_t i = 0; i < payload.size(); i++)
+        payload[i] = char(payload[i] ^ mask[i % 4]);
+      if(opcode == 8)
+        return;
+      if(opcode == 9 && payload.size() < 126)
+      {
+        std::string pong{char(0x8A), char(payload.size())};
+        write_all(s, pong + payload);
+        continue;
+      }
+      if(opcode >= 8)
+        continue;
+      if(opcode != 0)
+      {
+        message_opcode = opcode;
+        message.clear();
+      }
+      message += payload;
+      if(!fin || message_opcode != 2)
+        continue;
+      std::vector<osc_message> got;
+      decode_osc(message.data(), message.size(), got);
+      std::lock_guard lock{mutex};
+      for(auto& m : got)
+        arrivals.push_back({false, m});
+    }
+  }
+};
+}
+
+// A client writes its values over its WebSocket until it has read the
+// HOST_INFO of the server, then over UDP. Values still waiting on its
+// WebSocket then were overtaken by the next one, sent over UDP at once: the
+// server applied the newer value, then the older ones, and kept an old one.
+// The client goes on over the WebSocket until what waits there has left,
+// then over UDP. (The servers do the same towards their clients:
+// [stream-order] of ReproWebSocketTest.)
+TEST_CASE("Mirror: UDP starts once what waits on the WebSocket has left", "[mirror-stream-order]")
+{
+  holding_server s;
+  auto proto = std::make_unique<ossia::oscquery::oscquery_mirror_protocol>(s.url(), 0);
+  auto* mirror = proto.get();
+  ossia::net::generic_device client{std::move(proto), "holding_client"};
+  // The tree is read; HOST_INFO is not answered yet
+  REQUIRE(mirror->update(client.get_root_node()));
+  auto* f = ossia::net::find_node(client.get_root_node(), "/f");
+  auto* text = ossia::net::find_node(client.get_root_node(), "/text");
+  REQUIRE(f);
+  REQUIRE(text);
+  REQUIRE(!mirror->get_host_info().osc_port);
+
+  // The server stops reading: 16 MiB wait on the client's WebSocket, more
+  // than the system keeps, then the value 1 behind them
+  s.paused = true;
+  const std::string chunk(1 << 16, 'x');
+  for(int i = 0; i < 256; i++)
+    text->get_parameter()->push_value(chunk);
+  f->get_parameter()->push_value(1.f);
+  std::this_thread::sleep_for(300ms);
+
+  // HOST_INFO now: the client could switch to UDP. The value 2, written
+  // after all of them, must not reach the server before them.
+  s.release_host_info();
+  wait_host_info(*mirror);
+  REQUIRE(mirror->get_host_info().osc_port.value_or(0) == s.osc);
+  f->get_parameter()->push_value(2.f);
+  std::this_thread::sleep_for(300ms);
+  bool overtook = false;
+  for(auto& a : s.received())
+    overtook |= a.message.address == "/f";
+
+  // The server reads again: the last value it gets for /f is the last one
+  // written
+  s.paused = false;
+  auto values_of_f = [&] {
+    std::vector<holding_server::arrival> r;
+    for(auto& a : s.received())
+      if(a.message.address == "/f")
+        r.push_back(a);
+    return r;
+  };
+  for(int t = 0; t < 500 && values_of_f().size() < 2; t++)
+    std::this_thread::sleep_for(10ms);
+  std::this_thread::sleep_for(200ms);
+  const auto before = values_of_f();
+  std::string order;
+  for(auto& a : before)
+    order += (order.empty() ? "" : ", ") + std::to_string(int(a.message.value)) + (a.udp ? " (UDP)" : " (WebSocket)");
+
+  // Once nothing waits, the values go over UDP
+  f->get_parameter()->push_value(3.f);
+  bool streams = false;
+  for(int t = 0; t < 100 && !streams; t++)
+  {
+    std::this_thread::sleep_for(10ms);
+    for(auto& a : values_of_f())
+      streams |= a.udp && a.message.value == 3.f;
+  }
+  std::printf("mirror-stream-order: the value written last reached the server before the 256 that waited: %d; the server received for /f: %s; UDP once nothing waits: %d\n",
+              int(overtook), order.c_str(), int(streams));
+  CHECK(!overtook);
+  REQUIRE(before.size() == 2);
+  CHECK(before[0].message.value == 1.f);
+  CHECK(before[1].message.value == 2.f);
+  CHECK(streams);
 }
