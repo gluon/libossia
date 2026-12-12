@@ -160,7 +160,7 @@ A server may cap the rate at which the values of its host leave: one value of a 
 
 `ossia::rate_cap` of this repository does both with `drop(key)`. `reset(key)` would end the interval as well, and the next value of the host would leave at once.
 
-The asio and classic servers of this repository and the server of prism-oscquery 0.6.0 do not cap their rate: the rule does not apply to them. ossia-juce caps its rate and follows the rule from 0.1.1; in 0.1.0, after a client's write, the next value of its host left at once.
+The asio and classic servers of this repository and the server of prism-oscquery 0.6.0 do not cap their rate: the rule does not apply to them. ossia-juce caps its rate and follows the rule from 0.2.0; in 0.1.0, after a client's write, the next value of its host left at once.
 
 Frames: `server/r17-write-keeps-the-interval`, `server/r17-write-drops-the-held-value`. They need `host.interval`: the runner sets an interval of 2 s, long enough for a value that waits to be told from one that leaves at once.
 
