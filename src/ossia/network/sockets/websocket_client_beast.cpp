@@ -4,6 +4,7 @@
 #include <ossia/detail/json.hpp>
 
 #include <boost/asio/dispatch.hpp>
+#include <boost/asio/post.hpp>
 
 namespace ossia::net
 {
@@ -152,6 +153,31 @@ void websocket_client_beast::send_binary_message(std::string_view request)
   enqueue_write(false, std::string(request));
 }
 
+void websocket_client_beast::after_pending_writes(std::function<void()> f)
+{
+  if(!m_open || !m_ws)
+  {
+    f();
+    return;
+  }
+  // Posted, never run in place: called from the thread of the connection,
+  // it still comes after the writes other threads have posted before it
+  boost::asio::post(m_ws->get_executor(), [this, f = std::move(f)]() mutable {
+    if(m_write_queue.empty())
+      f();
+    else
+      m_when_written.push_back(std::move(f));
+  });
+}
+
+void websocket_client_beast::written()
+{
+  auto when = std::move(m_when_written);
+  m_when_written.clear();
+  for(auto& f : when)
+    f();
+}
+
 void websocket_client_beast::enqueue_write(bool text, std::string data)
 {
   if(!m_open || !m_ws)
@@ -203,6 +229,7 @@ void websocket_client_beast::on_write(boost::beast::error_code ec, std::size_t)
     ossia::logger().error("WS send error: {}", ec.message());
     m_write_queue.clear();
     m_queued_bytes = 0;
+    written();
     return;
   }
 
@@ -210,6 +237,8 @@ void websocket_client_beast::on_write(boost::beast::error_code ec, std::size_t)
   m_write_queue.pop_front();
   if(!m_write_queue.empty())
     do_write();
+  else
+    written();
 }
 
 void websocket_client_beast::do_resolve(

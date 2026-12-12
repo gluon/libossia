@@ -40,6 +40,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- OSCQuery client: the values it writes over its WebSocket before it reads
+  the `HOST_INFO` of the server, and that still wait there when it does, are
+  no longer overtaken by the next one, sent over UDP at once. The server
+  applied the newer value, then the older ones, and kept an old one. The
+  client goes on over the WebSocket until what waits there has left, then
+  switches to UDP, as the servers do towards their clients since
+  `2.1.0+prism.21`. `[mirror-stream-order]` of
+  `tests/Network/ReproMirrorUdpTest.cpp`, with a server written by hand that
+  holds its answer to `HOST_INFO` and stops reading its WebSocket.
 - OSCQuery client: a `PATH_CHANGED` that comes between the answer to a
   reading of an ancestor and the end of that reading reads its own address,
   no longer the ancestor once more. Right after a connection, the whole tree

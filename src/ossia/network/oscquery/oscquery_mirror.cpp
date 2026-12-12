@@ -447,6 +447,7 @@ void oscquery_mirror_protocol::stop()
 
 void oscquery_mirror_protocol::cleanup_connections()
 {
+  m_oscPending = 0;
   m_oscTarget = 0;
   try
   {
@@ -1872,6 +1873,7 @@ void oscquery_mirror_protocol::init()
   m_http->context.restart();
   // One socket for OSC: bound here, it receives the values of the server and
   // sends those of the client
+  m_oscPending = 0;
   m_oscTarget = 0;
   m_oscServer = std::make_unique<osc::receiver>(
       m_osc_address, m_osc_port,
@@ -2223,10 +2225,26 @@ void oscquery_mirror_protocol::on_host_info(const rapidjson::Value& data)
         ws_send_message(
             json_writer::start_osc_streaming(m_oscServer->port(), m_oscServer->port()));
       }
-      m_oscTarget = (uint64_t(1) << 48) | (uint64_t(target.address & 0xFFFFFFFFul) << 16)
-                    | uint64_t(target.port);
+      const uint64_t udp = (uint64_t(1) << 48)
+                           | (uint64_t(target.address & 0xFFFFFFFFul) << 16)
+                           | uint64_t(target.port);
+      // The values written so far went over the WebSocket, and some may
+      // still wait there: a value sent over UDP at once would reach the
+      // server before them. UDP starts once they have left.
+      m_oscPending = udp;
+      if(m_hasWS && m_websocketClient)
+        m_websocketClient->after_pending_writes([this, udp] { start_udp(udp); });
+      else
+        start_udp(udp);
     }
   }
+}
+
+void oscquery_mirror_protocol::start_udp(uint64_t target) noexcept
+{
+  // Unless the connection was closed or made again since
+  if(m_oscPending.compare_exchange_strong(target, 0))
+    m_oscTarget = target;
 }
 
 bool oscquery_mirror_protocol::on_WSMessage(

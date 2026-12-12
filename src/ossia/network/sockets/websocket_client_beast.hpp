@@ -13,9 +13,11 @@
 #include <chrono>
 #include <cstddef>
 #include <deque>
+#include <functional>
 #include <mutex>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace ossia::net
 {
@@ -60,6 +62,7 @@ public:
   void send_message(const std::string& request) override;
   void send_message(const rapidjson::StringBuffer& request) override;
   void send_binary_message(std::string_view request) override;
+  void after_pending_writes(std::function<void()> f) override;
 
 private:
   void do_resolve(const std::string& host, const std::string& port, const std::string& path);
@@ -85,6 +88,8 @@ private:
   void enqueue_write(bool text, std::string data);
   void do_write();
   void on_write(boost::beast::error_code ec, std::size_t bytes);
+  // Nothing waits any more: calls what after_pending_writes() was given
+  void written();
 
   std::unique_ptr<boost::asio::io_context> m_owned_context;
   boost::asio::io_context& m_context;
@@ -101,6 +106,8 @@ private:
   // Outbound queue, only touched on the stream strand. {is_text, payload}.
   std::deque<std::pair<bool, std::string>> m_write_queue;
   std::size_t m_queued_bytes{};
+  // Called once the queue is empty, on the stream strand
+  std::vector<std::function<void()>> m_when_written;
   std::atomic<std::size_t> m_write_queue_limit{default_write_queue_limit};
   std::chrono::milliseconds m_ping_interval{default_ping_interval};
   std::chrono::milliseconds m_idle_timeout{default_idle_timeout};
