@@ -50,7 +50,7 @@ struct options
 | `ws_port` | the WebSocket and HTTP port. 0: as above |
 | `start_when_used` | true: the server starts when the plugin is used, at its first `prepareToPlay` or when its editor opens, never while a host scans it. false: at `start()` only |
 | `publish_mode` | the publish setting. Ignored by `graph_server` |
-| `send_interval_ms` | at most one value of a parameter or node goes to the clients per this many milliseconds: the first of a burst at once, the last one always. 0: each change leaves when the send thread reads it, every 2 ms. Ignored by `graph_server`: the processors it mounts keep their own. `set_options` applies it at once, without restarting the server |
+| `send_interval_ms` | at most one value of a parameter or node goes to the clients per this many milliseconds: the first of a burst at once, the last one always. A value a client writes does not restart it: the next value of the host waits for its end. 0: each change leaves when the send thread reads it, every 2 ms. Ignored by `graph_server`: the processors it mounts keep their own. `set_options` applies it at once, without restarting the server |
 | `write_queue` | `graph_server` only: how many writes of clients may wait for the hooks. A write beyond is dropped and counted (`dropped_writes()`) |
 
 ## value and node_info

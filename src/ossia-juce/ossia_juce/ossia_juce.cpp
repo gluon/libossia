@@ -1480,7 +1480,9 @@ struct parameter_server::impl final
   // writer's clients hold is the value of its node: nothing more leaves if the
   // entry holds it too. If it took another one (an int rounded, a value out of
   // its range), that one leaves for every client, the writer included (R2). A
-  // local value held by the cap is older than this write: it is dropped.
+  // local value held by the cap is older than this write: it is dropped. The
+  // interval of the last value that left goes on: the next value of the host
+  // waits for its end, as if the write had not come (R17).
   void settle(int i, int writer)
   {
     auto& e = m_entries[std::size_t(i)];
@@ -1491,7 +1493,7 @@ struct parameter_server::impl final
     for(auto& t : m_trees)
       if(t.id != writer)
         push_to(t, i, now);
-    m_cap.reset(i);
+    m_cap.drop(i);
     if(held && same(e, now, held->first))
       e.offered = now;
     else
