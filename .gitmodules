@@ -27,7 +27,7 @@
     url = https://github.com/jcelerier/websocketpp
 [submodule "3rdparty/Servus"]
     path = 3rdparty/Servus
-    url = https://github.com/gluon/Servus-ossia
+    url = https://github.com/jcelerier/Servus-ossia
 [submodule "3rdparty/whereami"]
     path = 3rdparty/whereami
     url = https://github.com/jcelerier/whereami
