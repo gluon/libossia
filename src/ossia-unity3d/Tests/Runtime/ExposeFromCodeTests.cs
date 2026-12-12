@@ -5,6 +5,7 @@ using System.Linq;
 using System.Net;
 using System.Net.Sockets;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -461,9 +462,15 @@ namespace Ossia.Tests
       UnityEngine.Object.Destroy (marked.gameObject);
       yield return Frames (2);
       CollectionAssert.AreEqual (new[] { "/", "/light", "/light/level", "/show", "/show/time" }, Addresses ());
-      // A value that comes for it, and the script that uses it no more
+      // A value that comes for it, and the script that uses it no more.
+      // Frames give the server no time: without a window, three of them may
+      // pass before it reads its socket. It reads its packets in the order
+      // they came: once the value of the light is applied, the one before
+      // was read, while the address was free.
       Send ("/robot/speed", 2);
-      yield return Frames (3);
+      Send ("/light/level", 3);
+      yield return Until (() => key.intensity == 3);
+      Assert.AreEqual (3f, key.intensity);
 
       // The same addresses for the objects that replace them
       robot = Add<CodeRobot> ("Some robot");
