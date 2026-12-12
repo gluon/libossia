@@ -444,6 +444,7 @@ Everything `2.1.0+prism.1` to `2.1.0+prism.22` add to ossia 2.1.0, one line per 
 | The last value of each slot handed from one thread to another, without allocating, locking or waiting | `ossia::last_value_mailbox<T>` | .21 | CHANGELOG, `[2.1.0+prism.21]` | `tests/Detail/LastValueMailboxTest.cpp` |
 | At most one value per key per interval, the last one always leaving | `ossia::rate_cap<Value>` | .21 | CHANGELOG, `[2.1.0+prism.21]` | `tests/Detail/RateCapTest.cpp` |
 | The value held for a key forgotten, its interval kept | `ossia::rate_cap<Value>::drop` | .23 | CHANGELOG, `[Unreleased]` | `[R15]` of `tests/Detail/RateCapTest.cpp` |
+| A value of a key sent by another way: its interval starts then, and the value held for it is dropped | `ossia::rate_cap<Value>::sent` | .23 | CHANGELOG, `[Unreleased]` | `[R16]` of `tests/Detail/RateCapTest.cpp` |
 | How the PRISM products and the releases build this library | `tools/prism/` | .21 | [`tools/prism/README.md`](tools/prism/README.md) | `tools/prism/test.sh` |
 | A release built from a branch of another name, with the submodules of the tree, and with files added on purpose | `tools/prism/release.sh`: `--branch`, `--added` | .22 | [`tools/prism/README.md`](tools/prism/README.md) | no automated test; the release of `2.1.0+prism.22` |
 

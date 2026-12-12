@@ -2,7 +2,7 @@
 // SPDX-FileContributor: Julien Bayle, PRISM <https://www.prism.cnrs.fr/>
 
 // ossia::rate_cap: each guarantee of the class has its test, tagged [R1] to
-// [R15], on a clock the test sets: no sleep, no timing margin. [B1] runs a
+// [R16], on a clock the test sets: no sleep, no timing margin. [B1] runs a
 // last_value_mailbox and a rate_cap together, on the steady clock.
 #include <ossia/detail/last_value_mailbox.hpp>
 #include <ossia/detail/rate_cap.hpp>
@@ -308,6 +308,8 @@ TEST_CASE("R14 no allocation after the constructor", "[rate_cap][R14]")
           c.reset((i * 7) % keys);
         if(i % 11 == 0)
           c.drop((i * 5) % keys);
+        if(i % 17 == 0)
+          c.sent((i * 3) % keys, t);
         if(auto d = c.next_deadline())
           checksum += double(*d);
       }
@@ -366,6 +368,66 @@ TEST_CASE("R15 drop forgets the held value and keeps the interval", "[rate_cap][
   {
     c.drop(0);
     CHECK(r.offer(c, 0, 3.f, 5 * ms) == offered::held);
+  }
+}
+
+TEST_CASE("R16 sent starts the interval at its time and drops the held value", "[rate_cap][R16]")
+{
+  cap c(2, 10 * ms);
+  recorder r;
+
+  SECTION("a key that sent nothing waits for the end of the interval")
+  {
+    c.sent(0, 2 * ms);
+    CHECK(!c.held(0));
+    CHECK(r.offer(c, 0, 1.f, 3 * ms) == offered::held);
+    CHECK(c.next_deadline() == 12 * ms);
+    r.due(c, 12 * ms - 1);
+    CHECK(r.out.empty());
+    r.due(c, 12 * ms);
+    REQUIRE(r.out.size() == 1);
+    CHECK(r.out[0].key == 0);
+    CHECK(r.out[0].value == 1.f);
+  }
+
+  SECTION("the value held never leaves, and the interval runs from the time given")
+  {
+    r.offer(c, 0, 1.f, 0);
+    r.offer(c, 1, 5.f, 0);
+    CHECK(r.offer(c, 0, 2.f, 1 * ms) == offered::held);
+    CHECK(r.offer(c, 1, 6.f, 1 * ms) == offered::held);
+    REQUIRE(r.out.size() == 2);
+
+    c.sent(0, 4 * ms);
+    CHECK(!c.held(0));
+    // The other key keeps its value and its interval
+    CHECK(c.held(1));
+    CHECK(c.next_deadline() == 10 * ms);
+    r.due(c, 10 * ms);
+    REQUIRE(r.out.size() == 3);
+    CHECK(r.out[2].key == 1);
+    CHECK(r.out[2].value == 6.f);
+    CHECK(c.next_deadline() == std::nullopt);
+    r.flush(c, 11 * ms);
+    CHECK(r.out.size() == 3);
+
+    // Its next value waits for 4 ms + 10 ms, not for 0 + 10 ms
+    CHECK(r.offer(c, 0, 3.f, 12 * ms) == offered::held);
+    CHECK(c.next_deadline() == 14 * ms);
+    r.due(c, 14 * ms - 1);
+    CHECK(r.out.size() == 3);
+    r.due(c, 14 * ms);
+    REQUIRE(r.out.size() == 4);
+    CHECK(r.out[3].key == 0);
+    CHECK(r.out[3].value == 3.f);
+  }
+
+  SECTION("a value after the interval leaves at once")
+  {
+    c.sent(0, 2 * ms);
+    CHECK(r.offer(c, 0, 1.f, 12 * ms) == offered::sent);
+    REQUIRE(r.out.size() == 1);
+    CHECK(r.out[0].value == 1.f);
   }
 }
 

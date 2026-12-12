@@ -16,6 +16,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `ossia::rate_cap::drop(key)`: forgets the value held for a key and keeps
   its interval, so that its next value waits for the end of it. `reset(key)`
   forgets the interval too. `[R15]` of `tests/Detail/RateCapTest.cpp`.
+- `ossia::rate_cap::sent(key, now)`: a value of a key sent by another way
+  than `offer()`, such as a correction sent to a client, starts the interval
+  of the key at `now`, and the value held for the key, older than the one
+  sent, is dropped. `[R16]` of `tests/Detail/RateCapTest.cpp`.
 - Unity: `Ossia.Controller.main.Expose("/robot/speed", robot,
   nameof(Robot.speed), min: 0, max: 10)` exposes a field or a property of any
   object at a full address, from any script: that object needs no attribute and

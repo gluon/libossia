@@ -152,6 +152,17 @@ public:
     release(key);
   }
 
+  // A value of a key sent at now_ns by another way than offer(), such as a
+  // correction sent to a client: the interval of the key starts at now_ns, as
+  // if offer() had sent it, and the value held for the key, older than the
+  // one sent, is dropped.
+  void sent(int key, std::int64_t now_ns) noexcept
+  {
+    assert(key >= 0 && key < keys());
+    mark_sent(m_state[key], now_ns);
+    release(key);
+  }
+
   bool held(int key) const noexcept
   {
     assert(key >= 0 && key < keys());
