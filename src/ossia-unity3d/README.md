@@ -245,7 +245,7 @@ What is read: the public fields declared in the script's own class, and its publ
 - A write-only parameter (`Access = Ossia.ossia_access_mode.SET`, `ACCESS` 2) gives its value to no client since `2.1.0+prism.21`. Its `VALUE` is left out of the tree and `?VALUE` is refused. Send Updates sends its changes to no client, not even to those that listen to it. Clients can still write it. A parameter that clients should read is `GET` (read-only, `ACCESS` 1) or `BI` (the default, `ACCESS` 3).
 - The node of a script is its full class name: a class `Params` in the namespace `MyGame` gives `/<GameObject>/MyGame.Params/...`.
 - The GameObject's name is read once, when the scene starts: renaming it in Play does not move its parameters.
-- Adding or removing a parameter during Play waits until the network thread has applied what came in, in the editor as in a player: usually much less than a millisecond, longer while a client reads a very large tree.
+- Adding or removing a parameter during Play waits until the network thread has applied what came in, in the editor as in a player: usually much less than a millisecond, longer while a client reads a very large tree. A value a client sends meanwhile is never set on a parameter being removed (`ARemovalWaitsForAValueBeingApplied` of `Tests/Runtime/ExposeFromCodeTests.cs`).
 - `Expose` finds a property by its name when the scene runs. In a player built with IL2CPP, a property of Unity that nothing else uses may have been stripped from the build (Managed Stripping Level); not tested. Two functions, which use it in your code, keep it.
 
 ### ExposeComponents

@@ -791,6 +791,81 @@ namespace Ossia.Tests
       Assert.AreEqual (0, failures);
     }
 
+    // The library itself: a callback on a parameter is called on the thread
+    // that sets its value, the thread of the network for a client's value
+    static class Native
+    {
+      public delegate void ValueCallback (IntPtr ctx, IntPtr value);
+
+      [DllImport ("ossia")]
+      public static extern IntPtr ossia_node_get_parameter (IntPtr node);
+
+      [DllImport ("ossia")]
+      public static extern IntPtr ossia_parameter_add_callback (IntPtr parameter, IntPtr callback, IntPtr ctx);
+
+      [DllImport ("ossia")]
+      public static extern void ossia_parameter_remove_callback (IntPtr parameter, IntPtr index);
+
+      [DllImport ("ossia")]
+      public static extern void ossia_value_free (IntPtr value);
+    }
+
+    static readonly Native.ValueCallback holdTheValue = HoldTheValue;
+    static readonly ManualResetEventSlim valueHeld = new ManualResetEventSlim ();
+    static readonly ManualResetEventSlim removalDone = new ManualResetEventSlim ();
+    static readonly ManualResetEventSlim valueLeft = new ManualResetEventSlim ();
+    static int mainThread, toHold;
+    static volatile bool removedWhileHeld;
+
+    // On the thread of the network, the first value only: held until a
+    // removal asked meanwhile is done, one second at most
+    [AOT.MonoPInvokeCallback (typeof (Native.ValueCallback))]
+    static void HoldTheValue (IntPtr ctx, IntPtr value)
+    {
+      Native.ossia_value_free (value);
+      if (Thread.CurrentThread.ManagedThreadId == mainThread || Interlocked.Exchange (ref toHold, 0) == 0)
+        return;
+      valueHeld.Set ();
+      removedWhileHeld = removalDone.Wait (1000);
+      valueLeft.Set ();
+    }
+
+    // The thread of the network applies the values of the clients, the main
+    // thread adds and removes nodes: they take turns, or a value may be set
+    // on a parameter being deleted. While the thread of the network holds a
+    // value, a removal asked on the main thread waits until it is applied.
+    [UnityTest]
+    public IEnumerator ARemovalWaitsForAValueBeingApplied ()
+    {
+      yield return Setup ();
+      ExposeTheStage ();
+      yield return Frames (2);
+      var node = Node.FindNode (controller.SceneNode (), "/robot/speed");
+      var parameter = Native.ossia_node_get_parameter (node.GetNode ());
+      Assert.AreNotEqual (IntPtr.Zero, parameter);
+      mainThread = Thread.CurrentThread.ManagedThreadId;
+      valueHeld.Reset ();
+      removalDone.Reset ();
+      valueLeft.Reset ();
+      removedWhileHeld = false;
+      Volatile.Write (ref toHold, 1);
+      var index = Native.ossia_parameter_add_callback (parameter, Marshal.GetFunctionPointerForDelegate (holdTheValue), IntPtr.Zero);
+      try {
+        Send ("/robot/speed", 2);
+        Assert.IsTrue (valueHeld.Wait (3000), "no value applied on the thread of the network");
+        Assert.IsTrue (controller.Unexpose ("/light/level"));
+        removalDone.Set ();
+        Assert.IsTrue (valueLeft.Wait (3000));
+        Assert.IsFalse (removedWhileHeld, "/light/level was removed while the thread of the network applied a value");
+      } finally {
+        Volatile.Write (ref toHold, 0);
+        valueLeft.Wait (3000);
+        Native.ossia_parameter_remove_callback (parameter, index);
+      }
+      yield return Until (() => robot.speed == 2);
+      Assert.AreEqual (2f, robot.speed);
+    }
+
     // What a script looked up and dropped is finalized on a thread of its
     // own, after the node it showed was removed
     [UnityTest]

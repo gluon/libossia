@@ -33,7 +33,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the new object was at `/Robot.1`. An object with `ExposeAttributes` or
   `ExposeComponents` that asks for its name or one of its full addresses while
   another object still has them, as one destroyed with `Destroy` in the same
-  frame does, registers one frame later.
+  frame does, registers one frame later. The thread of the server and the
+  main thread take turns: a value a client sends while a parameter is
+  removed is applied before the removal, never on the parameter being
+  removed. `ARemovalWaitsForAValueBeingApplied`.
 
 ### Fixed
 
