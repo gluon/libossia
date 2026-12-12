@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- `options::send_interval_ms`: the interval of the cap, 10 ms by default as before. 0 sends each change at the next read of the send thread. `set_options` applies it without restarting the server. `[r17]` of `tests/Juce/JuceTest.cpp`, given at construction and once the server runs.
+
 ## [0.1.0] - 2026-12-11
 
 The first version: a JUCE module that publishes the parameters of a plugin over OSCQuery.

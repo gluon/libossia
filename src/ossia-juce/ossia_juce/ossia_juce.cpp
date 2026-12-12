@@ -1003,6 +1003,15 @@ struct parameter_server::impl final
     for(auto& e : m_entries)
       e.offered = read(e);
     m_cap.resize(int(m_entries.size()));
+    apply_interval();
+  }
+
+  // Under m_mutex: options::send_interval_ms, to every entry
+  void apply_interval()
+  {
+    const auto ns = std::int64_t(std::max(0, m_options.send_interval_ms)) * 1'000'000;
+    for(int i = 0; i < m_cap.keys(); i++)
+      m_cap.set_interval(i, ns);
   }
 
   ossia::net::parameter_base*
@@ -1596,6 +1605,12 @@ void parameter_server::set_options(options opts)
 {
   auto& d = *m_impl;
   const auto& o = d.m_options;
+  if(o.send_interval_ms != opts.send_interval_ms)
+  {
+    std::lock_guard lock{d.m_mutex};
+    d.m_options.send_interval_ms = opts.send_interval_ms;
+    d.apply_interval();
+  }
   const bool restart = o.name != opts.name || o.osc_port != opts.osc_port
                        || o.ws_port != opts.ws_port || o.start_when_used != opts.start_when_used;
   if(!restart && o.publish_mode == opts.publish_mode)
