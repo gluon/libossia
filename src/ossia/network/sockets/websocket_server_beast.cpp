@@ -182,70 +182,21 @@ void beast_ws_connection::on_read_http(boost::beast::error_code ec, std::size_t)
   // treat as a TEXT message with the URI as payload, send back the reply.
   // The answer is made under the lock of the server and written after it,
   // without holding the thread of the context: a client slow to read a large
-  // tree keeps neither the other clients nor stop() waiting.
-  namespace http = boost::beast::http;
+  // tree keeps neither the other clients nor stop() waiting. A subtree read,
+  // when the server builds those apart, is built on the thread of the answers
+  // and written from there.
   bool answered = false;
   {
     std::unique_lock lock{m_life->mutex};
     auto* server = m_life->server;
     if(server && server->m_on_message)
     {
+      if(server->build_apart()
+         && m_http_req.target().find('?') == boost::beast::string_view::npos
+         && server->queue_answer(shared_from_this()))
+        return;
+      make_http_answer(*server);
       answered = true;
-      // An error keeps its own status: an address that does not exist is not a
-      // failure of the server
-      auto status = [this](http::status code) {
-        m_http_res = http::response<http::string_body>{code, m_http_req.version()};
-        m_http_res.set(http::field::server, "ossia");
-        m_http_res.set(http::field::access_control_allow_origin, "*");
-        m_http_res.set(http::field::connection, "close");
-      };
-      try
-      {
-        auto resource = std::string(m_http_req.target());
-        auto reply = server->m_on_message(shared_from_this(), ws_opcode::text, resource);
-
-        if(reply.type == server_reply::data_type::no_content)
-        {
-          // Nothing to say, as for an attribute the server does not know
-          status(http::status::no_content);
-        }
-        else
-        {
-          status(http::status::ok);
-          switch(reply.type)
-          {
-            case server_reply::data_type::json:
-              m_http_res.set(http::field::content_type, "application/json; charset=utf-8");
-              break;
-            case server_reply::data_type::html:
-              m_http_res.set(http::field::content_type, "text/html; charset=utf-8");
-              break;
-            default:
-              break;
-          }
-          m_http_res.body() = std::move(reply.data);
-        }
-      }
-      catch(const ossia::node_not_found_error&)
-      {
-        status(http::status::not_found);
-      }
-      catch(const ossia::bad_request_error& e)
-      {
-        ossia::logger().error(
-            "Error in request: {} ==> {}", std::string(m_http_req.target()), e.what());
-        status(http::status::bad_request);
-      }
-      catch(const std::exception& e)
-      {
-        ossia::logger().error("Error in request: {}", e.what());
-        status(http::status::internal_server_error);
-      }
-      catch(...)
-      {
-        ossia::logger().error("Error in request");
-        status(http::status::internal_server_error);
-      }
     }
   }
 
@@ -259,6 +210,94 @@ void beast_ws_connection::on_read_http(boost::beast::error_code ec, std::size_t)
   boost::beast::error_code close_ec;
   boost::beast::get_lowest_layer(m_ws).socket().shutdown(
       boost::asio::ip::tcp::socket::shutdown_send, close_ec);
+}
+
+void beast_ws_connection::make_http_answer(websocket_server_beast& server)
+{
+  namespace http = boost::beast::http;
+  // An error keeps its own status: an address that does not exist is not a
+  // failure of the server
+  auto status = [this](http::status code) {
+    m_http_res = http::response<http::string_body>{code, m_http_req.version()};
+    m_http_res.set(http::field::server, "ossia");
+    m_http_res.set(http::field::access_control_allow_origin, "*");
+    m_http_res.set(http::field::connection, "close");
+  };
+  try
+  {
+    auto resource = std::string(m_http_req.target());
+    auto reply = server.m_on_message(shared_from_this(), ws_opcode::text, resource);
+
+    if(reply.type == server_reply::data_type::no_content)
+    {
+      // Nothing to say, as for an attribute the server does not know
+      status(http::status::no_content);
+    }
+    else
+    {
+      status(http::status::ok);
+      switch(reply.type)
+      {
+        case server_reply::data_type::json:
+          m_http_res.set(http::field::content_type, "application/json; charset=utf-8");
+          break;
+        case server_reply::data_type::html:
+          m_http_res.set(http::field::content_type, "text/html; charset=utf-8");
+          break;
+        default:
+          break;
+      }
+      m_http_res.body() = std::move(reply.data);
+    }
+  }
+  catch(const ossia::node_not_found_error&)
+  {
+    status(http::status::not_found);
+  }
+  catch(const ossia::bad_request_error& e)
+  {
+    ossia::logger().error(
+        "Error in request: {} ==> {}", std::string(m_http_req.target()), e.what());
+    status(http::status::bad_request);
+  }
+  catch(const std::exception& e)
+  {
+    ossia::logger().error("Error in request: {}", e.what());
+    status(http::status::internal_server_error);
+  }
+  catch(...)
+  {
+    ossia::logger().error("Error in request");
+    status(http::status::internal_server_error);
+  }
+}
+
+void beast_ws_connection::answer_apart(websocket_server_beast& server)
+{
+  // Its client gone while it waited: nothing to build, nothing to write
+  if(client_gone())
+    return;
+  make_http_answer(server);
+  boost::asio::post(m_ws.get_executor(), [self = shared_from_this()] { self->write_http(); });
+}
+
+bool beast_ws_connection::client_gone()
+{
+  // On the thread of the answers, while the connection has no operation in
+  // flight: nothing else uses its socket. A peek that finds the end of the
+  // stream, or a connection reset, is a client gone; one that would block,
+  // or finds bytes, a client still there.
+  auto& socket = tcp_socket();
+  boost::system::error_code ec;
+  socket.non_blocking(true, ec);
+  if(ec)
+    return false;
+  char byte{};
+  socket.receive(boost::asio::buffer(&byte, 1), boost::asio::socket_base::message_peek, ec);
+  boost::system::error_code ignored;
+  socket.non_blocking(false, ignored);
+  return ec == boost::asio::error::eof || ec == boost::asio::error::connection_reset
+         || ec == boost::asio::error::connection_aborted;
 }
 
 void beast_ws_connection::write_http()
@@ -377,8 +416,10 @@ websocket_server_beast::websocket_server_beast(ossia::net::network_context_ptr c
     , m_life{std::make_shared<detail::beast_server_life>()}
     , m_acceptor{boost::asio::make_strand(m_context->context)}
     , m_accept_retry{boost::asio::make_strand(m_context->context)}
+    , m_builder{std::make_shared<detail::beast_answer_builder>()}
 {
   m_life->server = this;
+  m_builder->server = this;
 }
 
 websocket_server_beast::~websocket_server_beast()
@@ -495,6 +536,8 @@ void websocket_server_beast::stop()
     std::lock_guard life{m_life->mutex};
     m_life->server = nullptr;
   }
+  // No answer built apart from now on; this waits for the one being built
+  stop_building();
 
   boost::beast::error_code ec;
   if(m_acceptor.is_open())
@@ -507,6 +550,86 @@ void websocket_server_beast::stop()
   for(auto& conn : m_connections)
     conn->close();
   m_connections.clear();
+}
+
+bool websocket_server_beast::queue_answer(std::shared_ptr<beast_ws_connection> conn)
+{
+  auto& b = *m_builder;
+  std::lock_guard lock{b.mutex};
+  if(b.stopping)
+    return false;
+  if(!b.thread.joinable())
+  {
+    try
+    {
+      b.thread = std::thread{build_answers, m_builder};
+    }
+    catch(...)
+    {
+      // No thread: the answer is built on the thread of the context
+      return false;
+    }
+  }
+  b.waiting.push_back(std::move(conn));
+  b.wake.notify_one();
+  return true;
+}
+
+void websocket_server_beast::build_answers(std::shared_ptr<detail::beast_answer_builder> b)
+{
+  for(;;)
+  {
+    std::shared_ptr<beast_ws_connection> conn;
+    websocket_server_beast* server{};
+    {
+      std::unique_lock lock{b->mutex};
+      b->wake.wait(lock, [&] { return b->stopping || !b->waiting.empty(); });
+      if(b->stopping)
+        return;
+      conn = std::move(b->waiting.front());
+      b->waiting.pop_front();
+      server = b->server;
+    }
+    // The server lives until it is stopped, and stop() waits for this. An
+    // exception out of a thread would end the process: the answer is lost
+    try
+    {
+      conn->answer_apart(*server);
+    }
+    catch(...)
+    {
+      ossia::logger().error("Error in an HTTP answer built apart");
+    }
+  }
+}
+
+void websocket_server_beast::stop_building()
+{
+  auto& b = *m_builder;
+  std::deque<std::shared_ptr<beast_ws_connection>> dropped;
+  std::thread thread;
+  {
+    std::lock_guard lock{b.mutex};
+    b.stopping = true;
+    b.server = nullptr;
+    dropped.swap(b.waiting);
+    thread = std::move(b.thread);
+  }
+  b.wake.notify_all();
+  if(!thread.joinable())
+    return;
+  // Stopped by a handler of an answer built apart: its thread ends once the
+  // handler returns, and touches the server no more
+  if(thread.get_id() == std::this_thread::get_id())
+    thread.detach();
+  else
+    thread.join();
+}
+
+std::size_t websocket_server_beast::answers_waiting() const
+{
+  std::lock_guard lock{m_builder->mutex};
+  return m_builder->waiting.size();
 }
 
 void websocket_server_beast::close(ws_connection_handle hdl)

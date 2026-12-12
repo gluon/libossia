@@ -12,12 +12,14 @@
 
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <deque>
 #include <functional>
 #include <memory>
 #include <mutex>
 #include <set>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -67,6 +69,11 @@ public:
 private:
   void do_read_http();
   void on_read_http(boost::beast::error_code ec, std::size_t bytes);
+  // Builds the answer to the plain HTTP request read, in m_http_res
+  void make_http_answer(websocket_server_beast& server);
+  // On the thread of the answers built apart
+  void answer_apart(websocket_server_beast& server);
+  bool client_gone();
   void write_http();
   void do_accept_ws();
   void on_accept_ws(boost::beast::error_code ec);
@@ -92,6 +99,22 @@ private:
   // The answer to a plain HTTP request, while it is written
   boost::beast::http::response<boost::beast::http::string_body> m_http_res;
 };
+
+namespace detail
+{
+// The thread that builds the answers apart, and the connections whose answer
+// waits for it. Shared with that thread: a handler that stops the server from
+// it leaves the thread to end once the handler returns.
+struct beast_answer_builder
+{
+  std::mutex mutex;
+  std::condition_variable wake;
+  std::deque<std::shared_ptr<beast_ws_connection>> waiting;
+  websocket_server_beast* server{};
+  bool stopping{};
+  std::thread thread;
+};
+}
 
 /// Beast-based WebSocket + HTTP server implementing websocket_server_interface.
 class OSSIA_EXPORT websocket_server_beast final : public websocket_server_interface
@@ -120,6 +143,24 @@ public:
   {
     m_life->write_queue_limit = bytes;
   }
+  //! Whether the answers to the plain HTTP requests that read a subtree, the
+  //! GETs without a query, are built on a thread of their own, one after the
+  //! other; off by default. On, the thread of the network context goes on
+  //! accepting, reading and writing while such an answer is built: a
+  //! HOST_INFO, a WebSocket message or an OSC message does not wait behind a
+  //! large tree. The answer of a client gone before its turn is not built; a
+  //! client that closes its side after its request is taken for gone. The
+  //! message handler is then called from two threads at once, and the tree it
+  //! reads may change meanwhile: for a host whose tree is already changed on
+  //! another thread than the one of the context. Off, everything is done on
+  //! the thread of the context, as in ossia.
+  void set_build_apart(bool apart) noexcept
+  {
+    m_build_apart.store(apart, std::memory_order_relaxed);
+  }
+  bool build_apart() const noexcept { return m_build_apart.load(std::memory_order_relaxed); }
+  //! The answers waiting to be built apart, the one being built not counted
+  std::size_t answers_waiting() const;
   //! How long a client has to read the answer to a plain HTTP request
   static constexpr std::chrono::seconds http_timeout{30};
   bool dual_stack() const noexcept { return m_dual_stack; }
@@ -155,6 +196,11 @@ private:
   void add_connection(std::shared_ptr<beast_ws_connection> conn);
   void remember_local_port();
   void remove_connection(std::shared_ptr<beast_ws_connection> conn);
+  //! Hands the request of a connection to the thread of the answers; false
+  //! when that thread cannot be started
+  bool queue_answer(std::shared_ptr<beast_ws_connection> conn);
+  static void build_answers(std::shared_ptr<detail::beast_answer_builder> builder);
+  void stop_building();
 
   std::shared_ptr<beast_ws_connection> find_connection(const ws_connection_handle& hdl);
 
@@ -164,6 +210,8 @@ private:
   boost::asio::steady_timer m_accept_retry;
   int m_accept_failures_in_a_row{};
   bool m_dual_stack{};
+  std::atomic<bool> m_build_apart{};
+  std::shared_ptr<detail::beast_answer_builder> m_builder;
   // The port the acceptor is bound to, read once it is bound
   std::atomic<uint16_t> m_local_port{};
   std::set<std::shared_ptr<beast_ws_connection>> m_connections;

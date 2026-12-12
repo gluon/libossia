@@ -20,6 +20,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   than `offer()`, such as a correction sent to a client, starts the interval
   of the key at `now`, and the value held for the key, older than the one
   sent, is dropped. `[R16]` of `tests/Detail/RateCapTest.cpp`.
+- OSCQuery server: `set_build_apart(true)` builds the answers to the HTTP
+  requests that read a subtree, the GETs without a query, on a thread of
+  their own, one after the other, off by default. The thread of the network
+  context goes on accepting, reading and writing meanwhile: a `HOST_INFO`, a
+  WebSocket message or an OSC message no longer waits behind a large tree.
+  The answer of a client gone before its turn is not built, and `stop()`
+  waits for the answer being built. The tree is then read on two threads at
+  once: for a host whose tree already changes on another thread than the one
+  of the context, as the REAPER server. Measured before it on the REAPER
+  server, prism.22, 2 240 tracks: one thread built every `/tracks`, 202 ms
+  each, 136 `HOST_INFO` of 144 got no answer during a burst of reads, and 85 %
+  of the trees built went to a client already gone.
+  `tests/Network/HttpBuildApartTest.cpp`.
 - Unity: `Ossia.Controller.main.Expose("/robot/speed", robot,
   nameof(Robot.speed), min: 0, max: 10)` exposes a field or a property of any
   object at a full address, from any script: that object needs no attribute and

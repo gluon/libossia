@@ -564,6 +564,18 @@ void oscquery_server_protocol_base::set_force_ws(bool forceWS) noexcept
   m_forceWS.store(forceWS, std::memory_order_relaxed);
 }
 
+void oscquery_server_protocol_base::set_build_apart(bool apart) noexcept
+{
+  if(auto* ws = dynamic_cast<ossia::net::websocket_server_beast*>(m_websocketServer.get()))
+    ws->set_build_apart(apart);
+}
+
+bool oscquery_server_protocol_base::build_apart() const noexcept
+{
+  auto* ws = dynamic_cast<const ossia::net::websocket_server_beast*>(m_websocketServer.get());
+  return ws && ws->build_apart();
+}
+
 oscquery_client*
 oscquery_server_protocol_base::find_client(const connection_handler& hdl)
 {

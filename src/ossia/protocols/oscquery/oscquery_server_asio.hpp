@@ -114,6 +114,14 @@ public:
   bool force_ws() const noexcept { return m_forceWS.load(std::memory_order_relaxed); }
   void set_force_ws(bool forceWS) noexcept;
 
+  //! Whether the answers to the HTTP requests that read a subtree, the GETs
+  //! without a query, are built on a thread of their own; off by default. See
+  //! ossia::net::websocket_server_beast::set_build_apart: on, the thread of
+  //! the network context answers HOST_INFO, WebSocket and OSC meanwhile, and
+  //! the tree is read on two threads at once.
+  void set_build_apart(bool apart) noexcept;
+  bool build_apart() const noexcept;
+
   /**
    * @brief Whether the server applies the ACCESS of its parameters to what
    * clients do, as the OSCQuery proposal says.
