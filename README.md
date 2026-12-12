@@ -7,8 +7,8 @@ Julien Bayle, PRISM (CNRS), https://www.prism.cnrs.fr/
 
 | Package | Latest version | Documentation | Changes | Binaries |
 |---|---|---|---|---|
-| ossia-prism (Max) | `2.1.0+prism.22` | [this README](#ossia-prism-for-max) | [CHANGELOG](CHANGELOG.md) | [Release `v2.1.0+prism.22`](https://gitlab.prism.cnrs.fr/labo/outils/libossia/-/releases/v2.1.0%2Bprism.22) |
-| ossia (PRISM), `io.ossia.ossia-unity` (Unity) | `2.1.0+prism.22` | [README](src/ossia-unity3d/README.md) | [CHANGELOG](CHANGELOG.md) | [Release `v2.1.0+prism.22`](https://gitlab.prism.cnrs.fr/labo/outils/libossia/-/releases/v2.1.0%2Bprism.22) |
+| ossia-prism (Max) | `2.1.0+prism.23` | [this README](#ossia-prism-for-max) | [CHANGELOG](CHANGELOG.md) | [Release `v2.1.0+prism.23`](https://gitlab.prism.cnrs.fr/labo/outils/libossia/-/releases/v2.1.0%2Bprism.23) |
+| ossia (PRISM), `io.ossia.ossia-unity` (Unity) | `2.1.0+prism.23` | [README](src/ossia-unity3d/README.md) | [CHANGELOG](CHANGELOG.md) | [Release `v2.1.0+prism.23`](https://gitlab.prism.cnrs.fr/labo/outils/libossia/-/releases/v2.1.0%2Bprism.23) |
 | ossia-juce (JUCE module, source) | `0.1.0` | [README](src/ossia-juce/README.md) | [CHANGELOG](src/ossia-juce/CHANGELOG.md) | [Release `ossia-juce/v0.1.0`](https://gitlab.prism.cnrs.fr/labo/outils/libossia/-/releases/ossia-juce%2Fv0.1.0) |
 
 The Max and Unity packages are published for macOS universal (Apple Silicon and Intel); Windows x64 to come, same version, added to the Release later. Every version is on the [Releases](https://gitlab.prism.cnrs.fr/labo/outils/libossia/-/releases) page. Questions and defects: the [issues](https://gitlab.prism.cnrs.fr/labo/outils/libossia/-/issues) of this repository.
@@ -243,7 +243,7 @@ The help patcher (right click on the object, Open Help) has three tabs: Basic, S
 
 ### What PRISM adds to ossia 2.1.0
 
-Everything `2.1.0+prism.1` to `2.1.0+prism.22` add to ossia 2.1.0, one line per function: the fixes are here too, since a function that now works is what they add. **Since** is the version that brought it, from the [CHANGELOG](CHANGELOG.md) (`.N` for `2.1.0+prism.N`). `.N (unreleased)` marks what the sources hold and no Release has yet; its section of the CHANGELOG is `[Unreleased]`. **Documentation**: a section of this README or of the [Unity README](src/ossia-unity3d/README.md), or the help or the reference page of the object in Max (`src/ossia-max/help`, `src/ossia-max/docs/refpages`). **Proven by**: a test of this repository: a name in `tests/C/unit-tests/unit-tests-c-network.cpp` (`C API: ...`), `tests/Network/V8ConnectorTest.cpp`, `tests/Network/OSCQueryTest.cpp` or `tests/Network/OSCQueryColorTest.cpp`, a line of `tests/Max/check_max.py`, or `Class.Method` under `src/ossia-unity3d/Tests`. "No automated test" says so where a function has none.
+Everything `2.1.0+prism.1` to `2.1.0+prism.23` add to ossia 2.1.0, one line per function: the fixes are here too, since a function that now works is what they add. **Since** is the version that brought it, from the [CHANGELOG](CHANGELOG.md) (`.N` for `2.1.0+prism.N`). `.N (unreleased)` marks what the sources hold and no Release has yet; its section of the CHANGELOG is `[Unreleased]`. **Documentation**: a section of this README or of the [Unity README](src/ossia-unity3d/README.md), or the help or the reference page of the object in Max (`src/ossia-max/help`, `src/ossia-max/docs/refpages`). **Proven by**: a test of this repository: a name in `tests/C/unit-tests/unit-tests-c-network.cpp` (`C API: ...`), `tests/Network/V8ConnectorTest.cpp`, `tests/Network/OSCQueryTest.cpp` or `tests/Network/OSCQueryColorTest.cpp`, a line of `tests/Max/check_max.py`, or `Class.Method` under `src/ossia-unity3d/Tests`. "No automated test" says so where a function has none.
 
 #### Max package
 
@@ -363,6 +363,9 @@ Everything `2.1.0+prism.1` to `2.1.0+prism.22` add to ossia 2.1.0, one line per 
 | A value received in the frame whose bundle still carries a value published is held back until the bundle has left, then applied if newer, whatever order it and the echo come out in | `impl/ParameterBindings.cs`, `impl/Published.cs` | .21 | CHANGELOG, `[2.1.0+prism.21]` | `SendUpdatesTests.ValueReceivedWhileTheBundleWaitsKeepsFieldAndParameterTogether`, `ForwardTests.ClientValueQueuedWithTheEchoIsApplied`, `ForwardTests.ClientValueQueuedWithTheEchoIsAppliedWithoutBundles`, `ForwardTests.CrossedWritesConverge` |
 | The Client waits for a large tree up to 35 s, and stops waiting when disconnected | `Client.treeTimeoutMs` | .21 | CHANGELOG, `[2.1.0+prism.21]` | `ClientTests.LargeTreeIsWaitedFor`, `ClientTests.DisconnectWhileTheTreeComesDoesNotHold`, `[large-tree-c]` |
 | The device sends its bundles, and withdraws its announcement when Play stops | the server of the C API | .21 | CHANGELOG, `[2.1.0+prism.21]` | `[server-bundles]`, `[server-bundle-split]`, `[zeroconf-stop]` |
+| Any object exposed at a full address from a script, with no attribute and no component, and taken away by `Unexpose` | `Ossia.Controller.Expose`, `Unexpose` | .23 | [Unity README, From a script, for any object](src/ossia-unity3d/README.md#from-a-script-for-any-object) | `ExposeFromCodeTests.ExactlyWhatTheScriptExposes`, `AClientDrivesThemAndFollowsThem` |
+| A name that starts with `/` in the attribute is the full address of the parameter | `[Ossia.Expose("/robot/speed")]` | .23 | [Unity README, From a script, for any object](src/ossia-unity3d/README.md#from-a-script-for-any-object) | `ExposeFromCodeTests.AFullAddressInTheAttribute` |
+| The addresses of an object destroyed during Play go away with it; an object that asks for an address another one still holds registers a frame later; a value a client sends while a parameter is removed is applied before the removal | `ExposeAttributes`, `ExposeComponents`, `Expose` | .23 | CHANGELOG, `[2.1.0+prism.23]`, Changed | `ExposeFromCodeTests.TheAddressOfADestroyedObjectGoesAway`, `AnExposedObjectReplacedInTheSameFrame`, `ARemovalWaitsForAValueBeingApplied` |
 
 #### The core, the C API and the tools
 
@@ -443,18 +446,25 @@ Everything `2.1.0+prism.1` to `2.1.0+prism.22` add to ossia 2.1.0, one line per 
 | The PRISM OSCQuery specification 1.0.0, its frames, and what each implementation gives on them | `spec/` | .21 | `spec/rules.md`, `spec/conformance.md` | `[spec]` of `tests/Network/SpecFramesTest.cpp` |
 | The last value of each slot handed from one thread to another, without allocating, locking or waiting | `ossia::last_value_mailbox<T>` | .21 | CHANGELOG, `[2.1.0+prism.21]` | `tests/Detail/LastValueMailboxTest.cpp` |
 | At most one value per key per interval, the last one always leaving | `ossia::rate_cap<Value>` | .21 | CHANGELOG, `[2.1.0+prism.21]` | `tests/Detail/RateCapTest.cpp` |
-| The value held for a key forgotten, its interval kept | `ossia::rate_cap<Value>::drop` | .23 | CHANGELOG, `[Unreleased]` | `[R15]` of `tests/Detail/RateCapTest.cpp` |
-| A value of a key sent by another way: its interval starts then, and the value held for it is dropped | `ossia::rate_cap<Value>::sent` | .23 | CHANGELOG, `[Unreleased]` | `[R16]` of `tests/Detail/RateCapTest.cpp` |
-| The HTTP reads of a subtree built on a thread of their own, off by default: the network thread answers meanwhile, the answer of a client gone is not built | `oscquery_server_protocol_base::set_build_apart`, `websocket_server_beast::set_build_apart` | .23 | CHANGELOG, `[Unreleased]` | `[build-apart-probe]`, `[build-apart-gone]`, `[build-apart-stop]`, `[build-apart-oscquery]` |
+| The value held for a key forgotten, its interval kept | `ossia::rate_cap<Value>::drop` | .23 | CHANGELOG, `[2.1.0+prism.23]` | `[R15]` of `tests/Detail/RateCapTest.cpp` |
+| A value of a key sent by another way: its interval starts then, and the value held for it is dropped | `ossia::rate_cap<Value>::sent` | .23 | CHANGELOG, `[2.1.0+prism.23]` | `[R16]` of `tests/Detail/RateCapTest.cpp` |
+| The HTTP reads of a subtree built on a thread of their own, off by default: the network thread answers meanwhile, the answer of a client gone is not built | `oscquery_server_protocol_base::set_build_apart`, `websocket_server_beast::set_build_apart` | .23 | CHANGELOG, `[2.1.0+prism.23]` | `[build-apart-probe]`, `[build-apart-gone]`, `[build-apart-stop]`, `[build-apart-oscquery]` |
+| A server given port 0 says the ports the system chose, in `HOST_INFO`, in its announcement and to `get_osc_port()` and `get_ws_port()` | `oscquery_server_protocol`; `websocket_server_interface::local_port()` | .23 | CHANGELOG, `[2.1.0+prism.23]` | `tests/Network/OSCQueryPortZeroTest.cpp` |
+| A `PATH_CHANGED` that comes while an ancestor is being read reads its own address, not the ancestor again | `oscquery_mirror.cpp` | .23 | CHANGELOG, `[2.1.0+prism.23]` | `[path-changed-answered]` of `tests/Network/ReproLargeTreeTest.cpp` |
+| A value of the server applied while the client writes the same address is a crossing, and is read again | `oscquery_mirror.cpp` | .23 | CHANGELOG, `[2.1.0+prism.23]` | `C API: a mirror reads the value again after a crossing inside a write` (`[network_c]`) |
+| Discovery under Windows in a session neither interactive nor a service (ssh, a scheduled task), when Bonjour runs | Servus | .23 | CHANGELOG, `[2.1.0+prism.23]` | `tests/Network/ServusWindowsTest.cpp` |
+| The PRISM OSCQuery specification 1.1.0: rule R17, a server that caps its rate keeps its interval after a client's write | `spec/rules.md` | .23 | `spec/rules.md`; CHANGELOG, `[2.1.0+prism.23]` | no frame: none of the servers the runners replay can show it |
 | How the PRISM products and the releases build this library | `tools/prism/` | .21 | [`tools/prism/README.md`](tools/prism/README.md) | `tools/prism/test.sh` |
 | A release built from a branch of another name, with the submodules of the tree, and with files added on purpose | `tools/prism/release.sh`: `--branch`, `--added` | .22 | [`tools/prism/README.md`](tools/prism/README.md) | no automated test; the release of `2.1.0+prism.22` |
 
 
 ### Differences from ossia 2.1.0
 
-State on 2026-12-06, `2.1.0+prism.22`; the changes of the Unity package and of the C API are in the [CHANGELOG](CHANGELOG.md). "Fixed" means fixed in ossia-prism, not in ossia.
+State on 2026-12-12, `2.1.0+prism.23`; the changes of the Unity package and of the C API are in the [CHANGELOG](CHANGELOG.md). "Fixed" means fixed in ossia-prism, not in ossia.
 
 Since `2.1.0+prism.14` the base is not ossia 2.1.0 as released but its pull request [ossia#876](https://github.com/ossia/libossia/pull/876): the WebSocket server and client are Boost.Beast, `websocket_server.hpp` and `websocket_client.hpp` are gone, and the sockets speak IPv6, except the OSCQuery server, which listens on IPv4 as in ossia 2.1.0 (a client that came over IPv6 got no values, the OSC side being IPv4; the dual stack stays behind `set_dual_stack`, which nothing of the packages sets). Every difference below is a difference from ossia, not from that branch, and each one is on it with its test; the CHANGELOG, `[2.1.0+prism.14]`, says which of them had to be written again for it.
+
+Changed in `2.1.0+prism.23`, in the Unity package only: the addresses of an object destroyed during Play go away with it, and an object created later can have them (CHANGELOG, `[2.1.0+prism.23]`, Changed). The HTTP reads built apart are off by default: with them off, the servers behave as in `2.1.0+prism.22`.
 
 `2.1.0+prism.22` changes no behavior: its fixes are in the CHANGELOG, `[2.1.0+prism.22]`.
 

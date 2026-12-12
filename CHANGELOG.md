@@ -4,7 +4,14 @@ All notable changes to **ossia-prism**, the Max package built from this reposito
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow [Semantic Versioning](https://semver.org/) as `UPSTREAM+prism.N`: the ossia version the package is built from, then the number of the ossia-prism release on top of it.
 
-## [Unreleased]
+## [2.1.0+prism.23] - 2026-12-12
+
+Unity: any object exposed from code at a full address, and the addresses of a
+destroyed object go away with it. OSCQuery server: the HTTP reads of a
+subtree built on a thread of their own, on option, off by default; a server
+given port 0 says the ports chosen. `ossia::rate_cap`: `drop()` and `sent()`.
+Fixes of the OSCQuery client and of discovery under Windows. For the Max
+package, the fixes of the client and of port 0 only.
 
 ### Added
 
@@ -31,7 +38,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   of the context, as the REAPER server. Measured before it on the REAPER
   server, prism.22, 2 240 tracks: one thread built every `/tracks`, 202 ms
   each, 136 `HOST_INFO` of 144 got no answer during a burst of reads, and 85 %
-  of the trees built went to a client already gone.
+  of the trees built went to a client already gone. With it, on the same
+  burst: no `HOST_INFO` of 358 without an answer, and the trees of the
+  clients gone not built (see Known issues).
   `tests/Network/HttpBuildApartTest.cpp`.
 - Unity: `Ossia.Controller.main.Expose("/robot/speed", robot,
   nameof(Robot.speed), min: 0, max: 10)` exposes a field or a property of any
@@ -41,6 +50,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `Tests/Runtime/ExposeFromCodeTests.cs`.
 - Unity: a name that starts with `/` in `[Ossia.Expose("/robot/speed")]` is the
   full address of the parameter. Its `/` were replaced by `_`.
+- The `src/ossia-juce` module, a JUCE module that publishes the parameters
+  of an AudioProcessor over OSCQuery, is in the tree. It is released apart
+  (ossia-juce 0.1.0, `src/ossia-juce/CHANGELOG.md`) and is in neither
+  package.
 
 ### Changed
 
@@ -74,6 +87,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Bonjour runs. Such a session may not ask about a service, and Servus took
   the refusal for Bonjour not being there: nothing was announced nor found,
   and nothing said so. `tests/Network/ServusWindowsTest.cpp`.
+- OSCQuery server: a server given port 0 says the ports the system chose.
+  `get_osc_port()` and `get_ws_port()` returned 0, `HOST_INFO` gave
+  `OSC_PORT` 0 and `WS_PORT` 0, and the announcement port 0: no client could
+  reach it. A port another program holds now throws before anything is
+  announced. `tests/Network/OSCQueryPortZeroTest.cpp`.
+
+### Known issues
+
+- OSCQuery server, `set_build_apart(true)`: a client that reads a large
+  subtree again at each change it is told of, as OSCQuery Inspector 0.7.0
+  does, gets fewer answers. Its reads wait their turn, one at a time, and
+  most are reached once their client has left. On the REAPER burst, 53 reads
+  of 4 480 were answered, against 383 of 1 464 with the option off; with
+  either, the last reads of such a client fail. A client that closes its
+  side right after its request is taken for gone and gets no answer.
+- Unchanged since `2.1.0+prism.22` (see there): the C API pointer freed after
+  a new device took its address, N5, LB-5 and LB-8 of the Max package, and
+  Windows without an mDNS responder.
 
 ## [2.1.0+prism.22] - 2026-12-06
 
