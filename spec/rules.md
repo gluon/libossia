@@ -162,7 +162,7 @@ A server may cap the rate at which the values of its host leave: one value of a 
 
 The asio and classic servers of this repository and the server of prism-oscquery 0.6.0 do not cap their rate: the rule does not apply to them. ossia-juce 0.1.0 caps its rate and does not follow the rule yet: after a client's write, the next value of its host leaves at once.
 
-Frames: none. Of the servers the runners replay, only ossia-juce caps its rate, with a fixed interval of 10 ms: with the generous times of a frame, a value that waits that long cannot be told from one that leaves at once.
+Frames: `server/r17-write-keeps-the-interval`, `server/r17-write-drops-the-held-value`. They need `host.interval`: the runner sets an interval of 2 s, long enough for a value that waits to be told from one that leaves at once.
 
 ## Found by the frames, not decided
 

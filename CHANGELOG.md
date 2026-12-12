@@ -8,6 +8,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- `spec/` 1.2.0: the frames of rule R17, `server/r17-write-keeps-the-interval`
+  and `server/r17-write-drops-the-held-value`, with the need `host.interval`
+  and the host step `interval`, which sets the interval of a server that caps
+  its rate. ossia-juce gives it (`options::send_interval_ms`, ossia-juce
+  0.1.1); the other servers of this repository do not cap their rate, and the
+  frames are not applicable to them.
 - `spec/` 1.1.0: rule R17, a server that caps its rate keeps its interval
   after a client's write. It drops the value of the host it holds, and the
   next value of the host waits for the end of the interval. No frame: none of
