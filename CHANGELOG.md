@@ -7,15 +7,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [2.1.0+prism.23] - 2026-12-13
 
 Unity: any object exposed from code at a full address, and the addresses of a
-destroyed object go away with it. OSCQuery server: the HTTP reads of a
-subtree built on a thread of their own, on option, off by default; a server
-given port 0 says the ports chosen; the answer to a write that crosses a
-value of the host leaves after that value (a cause of N5).
-`ossia::rate_cap`: `drop()` and `sent()`. Fixes of the OSCQuery client, the
+destroyed object go away with it. OSCQuery server: the HTTP reads of a subtree
+built on a thread of their own, on option, off by default; a server given port
+0 says the ports chosen; the answer to a write that crosses a value of the
+host leaves after that value (a cause of N5); a filter of the OSC addresses
+clients send, empty by default. OSCQuery client: limits on the bytes and the
+leaves of the tree, none set by default beyond the 256 MiB it had, and
+`host_info_read()`. `ossia::rate_cap`: `drop()` and `sent()`;
+`ossia::last_value_mailbox`: `take_one()`. Fixes of the OSCQuery client, the
 order of the values it writes before `HOST_INFO` among them, and of discovery
-under Windows. `spec/` 1.2.0, with the frames of R17. ossia-juce 0.2.0,
-released apart. For the Max package, the fixes of the client, of port 0 and
-of the answer to a crossing write only.
+under Windows. `spec/` 1.2.0, with the frames of R17, and the adapter that
+replays them against PRISM Automation. ossia-juce 0.2.0, released apart. For
+the Max package, the fixes of the client, of port 0 and of the answer to a
+crossing write only.
 
 ### Added
 
@@ -169,9 +173,13 @@ of the answer to a crossing write only.
   of 4 480 were answered, against 383 of 1 464 with the option off; with
   either, the last reads of such a client fail. A client that closes its
   side right after its request is taken for gone and gets no answer.
-- N5, OSCQuery servers: one cause is fixed (see Fixed). Whether it was the
-  only one, `[simultaneous]` under load will tell; it has not been run so
-  since the fix.
+- N5, OSCQuery servers: one cause is fixed (see Fixed), proven by
+  `[crossing-answer-order]`, which fails without the fix. `[simultaneous]`
+  under load, busy threads and three network tests looping on the loopback,
+  gave no divergence in 1 500 rounds on each server with the fix, on Linux
+  and macOS; but it gave none either with the value read outside the lock
+  again, on Linux: that load does not reproduce the race, and whether the
+  cause fixed was the only one is not known.
 - Unchanged since `2.1.0+prism.22` (see there): the C API pointer freed after
   a new device took its address, LB-5 and LB-8 of the Max package, and
   Windows without an mDNS responder.
