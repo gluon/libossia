@@ -15,11 +15,15 @@
 #include <ossia/network/oscquery/oscquery_mirror.hpp>
 #include <ossia/network/sockets/websocket_server_beast.hpp>
 #include <ossia/network/value/value_conversion.hpp>
+// After value_conversion.hpp: the template calls ossia::convert
+#include <ossia/network/common/device_parameter_t.hpp>
 
 #include "include_catch.hpp"
 
+#include <condition_variable>
 #include <functional>
 #include <map>
+#include <mutex>
 
 using namespace repro;
 
@@ -1234,6 +1238,154 @@ TEST_CASE("WebSocket: a write and a change of the host at once end on the same v
 TEST_CASE("WebSocket: a write and a change of the host at once end on the same value, C API server", "[simultaneous]")
 {
   check_simultaneous_change_converges(false);
+}
+
+namespace
+{
+// A float parameter whose read can be held. Armed, the first read that finds
+// `after`, on another thread than the one that armed it, waits with what it
+// read until that thread says it is done, 500 ms at most: a thread preempted
+// right after it read.
+class held_read_parameter final : public ossia::net::device_parameter_t<float>
+{
+public:
+  explicit held_read_parameter(ossia::net::node_base& node)
+      : device_parameter_t{node}
+  {
+    set_repetition_filter(ossia::repetition_filter::OFF);
+  }
+
+  void arm(float after)
+  {
+    std::lock_guard lock{m_mutex};
+    m_after = after;
+    m_armed = true;
+    m_holding = m_done = false;
+    m_arming = std::this_thread::get_id();
+  }
+  // Whether a read is held, within timeout
+  bool wait_held(std::chrono::milliseconds timeout)
+  {
+    std::unique_lock lock{m_mutex};
+    return m_cv.wait_for(lock, timeout, [this] { return m_holding; });
+  }
+  void done()
+  {
+    std::lock_guard lock{m_mutex};
+    m_done = true;
+    m_cv.notify_all();
+  }
+
+  ossia::value value() const override
+  {
+    std::unique_lock lock{m_mutex};
+    const float v = m_value;
+    if(m_armed && v == m_after && std::this_thread::get_id() != m_arming)
+    {
+      m_armed = false;
+      m_holding = true;
+      m_cv.notify_all();
+      m_cv.wait_for(lock, 500ms, [this] { return m_done; });
+    }
+    return v;
+  }
+  ossia::value set_value(const ossia::value& v) override
+  {
+    if(!v.valid())
+      return {};
+    {
+      std::lock_guard lock{m_mutex};
+      m_value = ossia::convert<float>(v);
+    }
+    send(v);
+    return v;
+  }
+  ossia::value set_value(ossia::value&& v) override { return set_value(v); }
+  ossia::access_mode get_access() const noexcept override
+  {
+    return ossia::access_mode::BI;
+  }
+
+private:
+  mutable std::mutex m_mutex;
+  mutable std::condition_variable m_cv;
+  float m_value{};
+  float m_after{};
+  mutable bool m_armed{}, m_holding{};
+  bool m_done{};
+  std::thread::id m_arming;
+};
+}
+
+// A client's write crossed a value the server had sent it: the server answers
+// with the value its parameter holds, read, then sent. When the host gives the
+// parameter a new value and sends it between that read and that send, the
+// answer, older, leaves after it: the writer ends on its own value, the server
+// on the host's. The parameter of this test holds the network thread right
+// after the read while the host sets and sends its value; under load, it
+// happened on its own, rarely ([simultaneous]).
+static void check_crossing_answer_order(bool use_asio)
+{
+  held_read_parameter* p{};
+  server_under_test s{use_asio, [&](auto& root) {
+    auto& n = ossia::net::create_node(root, "/f");
+    auto param = std::make_unique<held_read_parameter>(n);
+    p = param.get();
+    n.set_parameter(std::move(param));
+  }};
+  // Long enough for the write to be seen as crossing the first value
+  if(use_asio)
+    s.asio->server->set_crossing_window(2s);
+  else
+    static_cast<ossia::oscquery::oscquery_server_protocol&>(s.dev().get_protocol())
+        .set_crossing_window(2s);
+  ws_client c{s.ws()};
+  REQUIRE(c.connected());
+  c.command("LISTEN", "/f");
+  std::this_thread::sleep_for(300ms);
+  c.take();
+
+  const float first = 1.f, theirs = 2.f, mine = 3.f;
+  p->push_value(first); // the server sends the client a value
+  bool received = false;
+  for(int t = 0; t < 200 && !received; t++)
+  {
+    std::this_thread::sleep_for(10ms);
+    for(auto& m : ws_client::messages(c.take(), "/f"))
+      received = received || m.value == first;
+  }
+  REQUIRE(received);
+
+  p->arm(theirs);
+  c.send_binary(osc_float("/f", theirs)); // the client writes: it crosses first
+  const bool held = p->wait_held(2s);     // the answer has read theirs
+  p->push_value(mine);                    // the host sets and sends its value
+  p->done();
+  std::this_thread::sleep_for(500ms);
+
+  float client = theirs;
+  std::string order;
+  for(auto& m : ws_client::messages(c.take(), "/f"))
+  {
+    client = m.value; // the client applies what it receives after its write
+    order += (order.empty() ? "" : " ") + std::to_string(int(m.value));
+  }
+  const float server = as_float(p->value());
+  std::printf("crossing-answer-order: %s: read held %d; the writer received [%s], holds %g, the server %g\n",
+              s.name(), int(held), order.c_str(), client, server);
+  REQUIRE(held);
+  CHECK(server == mine);
+  CHECK(client == server);
+}
+
+TEST_CASE("WebSocket: the answer to a crossing write leaves before a later value of the host, asio server", "[crossing-answer-order]")
+{
+  check_crossing_answer_order(true);
+}
+
+TEST_CASE("WebSocket: the answer to a crossing write leaves before a later value of the host, C API server", "[crossing-answer-order]")
+{
+  check_crossing_answer_order(false);
 }
 
 // A client that opens its UDP stream while values sent to it still wait on

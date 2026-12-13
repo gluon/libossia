@@ -79,6 +79,15 @@ package, the fixes of the client and of port 0 only.
   `2.1.0+prism.21`. `[mirror-stream-order]` of
   `tests/Network/ReproMirrorUdpTest.cpp`, with a server written by hand that
   holds its answer to `HOST_INFO` and stops reading its WebSocket.
+- OSCQuery servers: the answer to a client's write that crossed a value of
+  the server reads the value of the parameter under the lock the sends to
+  the clients take. It read it before: a value the host set and sent between
+  that read and the send left first, the answer, older, after it, and the
+  writer ended on its own value while the server held the host's. A cause of
+  N5 (Known issues of `2.1.0+prism.22`), shown by
+  `[crossing-answer-order]` of `tests/Network/ReproWebSocketTest.cpp`, both
+  servers, where a parameter holds the network thread right after that read.
+  Whether it is the only one, `[simultaneous]` under load will tell.
 - OSCQuery client: a `PATH_CHANGED` that comes between the answer to a
   reading of an ancestor and the end of that reading reads its own address,
   no longer the ancestor once more. Right after a connection, the whole tree
