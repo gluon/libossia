@@ -1108,6 +1108,9 @@ struct server_adapter
   // host.deferred_writes: the writes of clients wait until apply_writes
   virtual void defer_writes() { throw step_failed("this host applies the writes of clients at once"); }
   virtual void apply_writes() { }
+  // host.interval: the server sends at most one value of a parameter per
+  // interval of time, and the application sets that interval
+  virtual void interval(int) { throw step_failed("this server does not cap the rate of its host's values"); }
   ossia::net::node_base& root() { return device().get_root_node(); }
 
   void add(const std::string& address, const json& leaf)
@@ -1564,6 +1567,8 @@ inline void replay_server(const json& frame, server_adapter& adapter, const std:
           adapter.defer_writes();
         else if(what == "apply_writes")
           adapter.apply_writes();
+        else if(what == "interval")
+          adapter.interval(num(step, "interval_ms", 0));
         else
           throw step_failed("unknown step: host " + what);
       }

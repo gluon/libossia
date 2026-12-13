@@ -358,6 +358,81 @@ TEST_CASE("The cap: a burst leaves at most one value per 10 ms, the last one alw
   CHECK(double(n) <= ms / 10. + 3.);
 }
 
+// R17 of spec/rules.md (D-0153 of PRISM): a client's write drops the value of
+// the host the cap holds, and does not restart the interval. The next value of
+// the host waits for the end of the interval opened by the last one that left.
+// An interval of 1 s makes the wait plain; it is given at construction, or set
+// once the server runs.
+TEST_CASE("R17: a client's write does not restart the interval", "[r17]")
+{
+  using clock = std::chrono::steady_clock;
+  const auto ms = [](clock::duration d) { return std::chrono::duration<double, std::milli>(d).count(); };
+  const bool set_later = GENERATE(false, true);
+  juce::ScopedJuceInitialiser_GUI juce;
+  ossia::juce::options o;
+  if(!set_later)
+    o.send_interval_ms = 1000;
+  test_processor p{o};
+  p.oscquery.start();
+  if(set_later)
+  {
+    auto later = p.oscquery.get_options();
+    later.send_interval_ms = 1000;
+    p.oscquery.set_options(later);
+  }
+  ws_client a, b;
+  REQUIRE(a.connect(p.oscquery.ws_port()));
+  REQUIRE(b.connect(p.oscquery.ws_port()));
+  a.listen("/gain");
+  b.listen("/gain");
+  run_until({&a, &b}, [] { return false; }, 100);
+  const auto last_is = [&](float v) {
+    auto m = a.last_for("/gain");
+    return m && near(as_float(*m), v);
+  };
+  const auto host_to = [&](float v) { std::thread{[&] { host_set(*p.gain, p.gain->convertTo0to1(v)); }}.join(); };
+
+  // The value held when a client writes never leaves. The host's value
+  // leaves at once and opens the interval; its next one is held; b writes:
+  // the plugin takes it, a gets it (R1). Past the end of the interval,
+  // nothing more has come.
+  const auto t0 = clock::now();
+  host_to(-10.f);
+  REQUIRE(run_until({&a, &b}, [&] { return last_is(-10.f); }));
+  host_to(-15.f);
+  run_until({&a, &b}, [] { return false; }, 50);
+  b.write("/gain", -20.f);
+  REQUIRE(run_until({&a, &b}, [&] { return last_is(-20.f) && near(p.gain->get(), -20.f); }));
+  const auto after_write = a.messages_for("/gain").size();
+  REQUIRE(ms(clock::now() - t0) < 800.);
+  run_until({&a, &b}, [&] { return ms(clock::now() - t0) > 1400.; }, 3000);
+  const auto came = a.messages_for("/gain").size() - after_write;
+
+  // The interval goes on after a write. The host's value leaves at once and
+  // opens a new interval; b writes; the host's next value waits for the end
+  // of the interval opened at t1.
+  const auto t1 = clock::now();
+  host_to(-25.f);
+  REQUIRE(run_until({&a, &b}, [&] { return last_is(-25.f); }));
+  b.write("/gain", -35.f);
+  REQUIRE(run_until({&a, &b}, [&] { return last_is(-35.f) && near(p.gain->get(), -35.f); }));
+  host_to(-45.f);
+  const auto t2 = clock::now();
+  REQUIRE(run_until({&a, &b}, [&] { return last_is(-45.f); }, 3000));
+  const auto t3 = clock::now();
+  run_until({&a, &b}, [] { return false; }, 100);
+
+  std::printf("r17: interval %s; after the write, %zu value(s) came in 1.4 s; the next value of the host left %.0f ms after it was set, %.0f ms after the one before the write (written %.0f ms after it)\n",
+              set_later ? "set once running" : "at construction", came, ms(t3 - t2), ms(t3 - t1), ms(t2 - t1));
+  CHECK(came == 0);
+  // Under 800 ms, a value that left at once could not be taken for one that
+  // waited
+  REQUIRE(ms(t2 - t1) < 800.);
+  CHECK(ms(t3 - t1) >= 995.);
+  auto vb = b.last_for("/gain");
+  CHECK((vb && near(as_float(*vb), -45.f)));
+}
+
 // D-0133: the send thread reads the parameters while the host writes them from
 // its own threads. Under ThreadSanitizer this case is where a read that is not
 // atomic shows: the parameters of JUCE keep their value in a std::atomic<float>.

@@ -1,4 +1,4 @@
-# API reference, 0.1.0
+# API reference, 0.2.0
 
 Everything is in `namespace ossia::juce`, declared in `ossia_juce/ossia_juce.h` (with `ossia_juce/ossia_juce_queue.h`). With `juce_generate_juce_header`, `#include <JuceHeader.h>` brings it; otherwise `#include <ossia_juce/ossia_juce.h>`. The threads of each call are in [threads.md](threads.md).
 
@@ -38,6 +38,7 @@ struct options
   uint16_t ws_port = 0;
   bool start_when_used = true;
   publish publish_mode = publish::automatic;
+  int send_interval_ms = 10;
   int write_queue = 4096;
 };
 ```
@@ -49,6 +50,7 @@ struct options
 | `ws_port` | the WebSocket and HTTP port. 0: as above |
 | `start_when_used` | true: the server starts when the plugin is used, at its first `prepareToPlay` or when its editor opens, never while a host scans it. false: at `start()` only |
 | `publish_mode` | the publish setting. Ignored by `graph_server` |
+| `send_interval_ms` | at most one value of a parameter or node goes to the clients per this many milliseconds: the first of a burst at once, the last one always. A value a client writes does not restart it: the next value of the host waits for its end. 0: each change leaves when the send thread reads it, every 2 ms. Ignored by `graph_server`: the processors it mounts keep their own. `set_options` applies it at once, without restarting the server |
 | `write_queue` | `graph_server` only: how many writes of clients may wait for the hooks. A write beyond is dropped and counted (`dropped_writes()`) |
 
 ## value and node_info

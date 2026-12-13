@@ -12,7 +12,8 @@
 // own thread (setValueNotifyingHost), and "host expect" reads it. The module
 // applies the writes of clients on the message thread, later: the adapter
 // provides host.deferred_writes, by holding the message thread between
-// "defer_writes" and "apply_writes".
+// "defer_writes" and "apply_writes", and host.interval, by
+// options::send_interval_ms.
 //
 // On macOS the message thread of JUCE is the main thread: run_frame runs the
 // message loop there, and the runner on a thread of its own.
@@ -131,7 +132,7 @@ struct juce_adapter final : server_adapter
   std::condition_variable hold_cv;
   bool holding{};
 
-  juce_adapter() { provides = {"host.deferred_writes"}; }
+  juce_adapter() { provides = {"host.deferred_writes", "host.interval"}; }
 
   ossia::net::generic_device& device() override { throw step_failed("ossia-juce has no ossia device to give"); }
 
@@ -203,6 +204,22 @@ struct juce_adapter final : server_adapter
     if(auto* b = dynamic_cast<juce::AudioParameterBool*>(p))
       return values{{'b', b->get() ? 1. : 0., {}}};
     return values{};
+  }
+
+  void interval(int ms) override
+  {
+    if(!processor)
+      throw step_failed("no server to set");
+    std::pair<juce_adapter*, int> args{this, ms};
+    juce::MessageManager::getInstance()->callFunctionOnMessageThread(
+        [](void* a) -> void* {
+          auto& [self, interval_ms] = *static_cast<std::pair<juce_adapter*, int>*>(a);
+          auto o = self->processor->oscquery.get_options();
+          o.send_interval_ms = interval_ms;
+          self->processor->oscquery.set_options(o);
+          return nullptr;
+        },
+        &args);
   }
 
   // The message thread waits until apply_writes: the module applies nothing

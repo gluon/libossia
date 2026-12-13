@@ -27,7 +27,7 @@ A value a client writes reaches the parameter on the message thread as a gesture
 
 A value written by a client goes to the other clients that listen, not back to its writer. If the parameter takes another value (an int rounded, a value snapped to its interval, out of its range), that one goes to every client, the writer included.
 
-A value the plugin or the host gives a parameter goes to every client that listens: at most one value per parameter every 10 ms, the first of a burst at once, the last one always.
+A value the plugin or the host gives a parameter goes to every client that listens: at most one value per parameter every 10 ms (`options::send_interval_ms`), the first of a burst at once, the last one always. A value a client writes does not restart that interval: the next value of the plugin or the host waits for its end, and a value of theirs still waiting when the client writes never leaves.
 
 ## Nodes that are not parameters
 

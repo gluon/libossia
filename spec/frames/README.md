@@ -38,7 +38,7 @@ Everything runs on the loopback, `127.0.0.1`, on ports chosen at run time.
 |---|---|
 | `frame` | version of the format: `1` |
 | `id` | the file name without `.json`; starts with the rule, `r04-` |
-| `rule` | `R1` to `R16` |
+| `rule` | `R1` to `R17` |
 | `title` | what the frame checks, one sentence |
 | `role` | `server` or `client`: what the implementation is |
 | `kind` | absent for a rule; `case` for one precise situation in which implementations were found to differ; `observation` for a frame that records and judges nothing; `manual` for a frame no runner can replay alone |
@@ -134,6 +134,7 @@ Where a frame compares a `VALUE`, it accepts the array of the proposal, `{"VALUE
 | `add` | `address`, `leaf` | (needs `host.add`) |
 | `defer_writes` | | From now on the application applies the writes of clients itself (needs `host.deferred_writes`) |
 | `apply_writes` | | It applies the writes it received, as written |
+| `interval` | `interval_ms` | From now on the server sends at most one value of a parameter per `interval_ms`, the first at once, the last one always (needs `host.interval`) |
 | `stop` | | The server stops |
 
 `{"expect_converged": {"address": ..., "peers": [...], "for_ms": ...}}` is a step of its own: after `for_ms`, the application and each named peer hold the same value. What a peer holds is the last value it sent or received for the address.
@@ -221,6 +222,7 @@ A frame lists in `needs` what it cannot do without. A runner whose adapter canno
 | `host.touch` | the application can say a user holds a control |
 | `host.rename`, `host.remove`, `host.add` | the application can change the tree while the server runs |
 | `host.deferred_writes` | the application can apply the writes of clients itself, later |
+| `host.interval` | the server sends at most one value of a parameter per interval of time, and the application sets that interval |
 | `client.udp` | the client writes over UDP when the server offers it; an adapter may have to set its client so |
 
 ## Results

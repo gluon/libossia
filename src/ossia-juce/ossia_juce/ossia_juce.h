@@ -8,7 +8,7 @@
 
   ID:                 ossia_juce
   vendor:             ossia
-  version:            0.1.0
+  version:            0.2.0
   name:               ossia-juce
   description:        Publishes the parameters of a JUCE AudioProcessor over OSCQuery, with libossia
   website:            https://ossia.io
@@ -95,6 +95,13 @@ struct options
   bool start_when_used = true;
   //! Whether the plugin's own server publishes it. Ignored by graph_server.
   publish publish_mode = publish::automatic;
+  //! At most one value of a parameter or node goes to the clients per this
+  //! many milliseconds: the first value of a burst at once, the last one
+  //! always. A value a client writes does not restart it: the next value of
+  //! the host waits for its end. 0: each change leaves when the send thread
+  //! reads it, every 2 ms. Ignored by graph_server: the processors it mounts
+  //! keep their own.
+  int send_interval_ms = 10;
   //! graph_server only: how many writes of clients may wait for the hooks of
   //! the host. A write beyond is dropped and counted (dropped_writes()).
   int write_queue = 4096;

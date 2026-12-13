@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- `options::send_interval_ms`: the interval of the cap, 10 ms by default as before. 0 sends each change at the next read of the send thread. `set_options` applies it without restarting the server. `[r17]` of `tests/Juce/JuceTest.cpp`, given at construction and once the server runs.
+
+### Changed
+
+- A value a client writes no longer restarts the interval of the cap (rule R17 of `spec/rules.md`). The value of the host the cap held is still dropped, but the next one waits for the end of the interval opened by the last value that left, as if the write had not come. In 0.1.0 it left at once. `[r17]` of `tests/Juce/JuceTest.cpp`, and the frame `server/r17-write-keeps-the-interval` of `spec/`.
+
+### Known issues
+
+- The two changes prism-host asked for a hook (D-0143 of PRISM), planned for 0.1.1 in the notes of 0.1.0, are not in this version: a bundle received over OSC still reaches the hook message by message, and the reason of a refusal still goes to the JUCE log only.
+
 ## [0.1.0] - 2026-12-11
 
 The first version: a JUCE module that publishes the parameters of a plugin over OSCQuery.

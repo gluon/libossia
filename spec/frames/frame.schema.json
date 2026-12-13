@@ -16,7 +16,7 @@
     "note": {"type": "string"},
     "needs": {
       "type": "array",
-      "items": {"enum": ["host.set_many", "host.tick", "host.touch", "host.rename", "host.remove", "host.add", "host.deferred_writes", "client.udp"]}
+      "items": {"enum": ["host.set_many", "host.tick", "host.touch", "host.rename", "host.remove", "host.add", "host.deferred_writes", "host.interval", "client.udp"]}
     },
     "tree": {
       "type": "object",
@@ -128,7 +128,7 @@
           "required": ["host"],
           "additionalProperties": false,
           "properties": {
-            "host": {"enum": ["set", "set_many", "expect", "expect_stays", "pulse", "expect_pulses", "touch", "rename", "remove", "add", "defer_writes", "apply_writes", "stop"]},
+            "host": {"enum": ["set", "set_many", "expect", "expect_stays", "pulse", "expect_pulses", "touch", "rename", "remove", "add", "defer_writes", "apply_writes", "interval", "stop"]},
             "address": {"type": "string"},
             "value": {"type": "array"},
             "values": {"type": "object"},
@@ -136,6 +136,7 @@
             "from": {"type": "string"},
             "to": {"type": "string"},
             "leaf": {"$ref": "#/$defs/leaf"},
+            "interval_ms": {"$ref": "#/$defs/ms"},
             "within_ms": {"$ref": "#/$defs/ms"},
             "for_ms": {"$ref": "#/$defs/ms"},
             "when": {"$ref": "#/$defs/when"}

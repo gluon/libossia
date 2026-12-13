@@ -1003,6 +1003,15 @@ struct parameter_server::impl final
     for(auto& e : m_entries)
       e.offered = read(e);
     m_cap.resize(int(m_entries.size()));
+    apply_interval();
+  }
+
+  // Under m_mutex: options::send_interval_ms, to every entry
+  void apply_interval()
+  {
+    const auto ns = std::int64_t(std::max(0, m_options.send_interval_ms)) * 1'000'000;
+    for(int i = 0; i < m_cap.keys(); i++)
+      m_cap.set_interval(i, ns);
   }
 
   ossia::net::parameter_base*
@@ -1471,7 +1480,9 @@ struct parameter_server::impl final
   // writer's clients hold is the value of its node: nothing more leaves if the
   // entry holds it too. If it took another one (an int rounded, a value out of
   // its range), that one leaves for every client, the writer included (R2). A
-  // local value held by the cap is older than this write: it is dropped.
+  // local value held by the cap is older than this write: it is dropped. The
+  // interval of the last value that left goes on: the next value of the host
+  // waits for its end, as if the write had not come (R17).
   void settle(int i, int writer)
   {
     auto& e = m_entries[std::size_t(i)];
@@ -1482,7 +1493,7 @@ struct parameter_server::impl final
     for(auto& t : m_trees)
       if(t.id != writer)
         push_to(t, i, now);
-    m_cap.reset(i);
+    m_cap.drop(i);
     if(held && same(e, now, held->first))
       e.offered = now;
     else
@@ -1596,6 +1607,12 @@ void parameter_server::set_options(options opts)
 {
   auto& d = *m_impl;
   const auto& o = d.m_options;
+  if(o.send_interval_ms != opts.send_interval_ms)
+  {
+    std::lock_guard lock{d.m_mutex};
+    d.m_options.send_interval_ms = opts.send_interval_ms;
+    d.apply_interval();
+  }
   const bool restart = o.name != opts.name || o.osc_port != opts.osc_port
                        || o.ws_port != opts.ws_port || o.start_when_used != opts.start_when_used;
   if(!restart && o.publish_mode == opts.publish_mode)

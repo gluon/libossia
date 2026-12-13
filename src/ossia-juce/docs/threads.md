@@ -14,7 +14,7 @@ The parameters themselves are read from another thread (below). JUCE's parameter
 |---|---|---|
 | message thread | JUCE's | builds, starts, stops and destroys the servers; applies each value a client writes to a parameter, as a gesture; calls the callbacks of value nodes; calls the hooks of `graph_server`; `mount`, `unmount`, `add`, `remove` |
 | network thread | one per binary, libossia's | receives what clients write and answers their requests; pushes triggers into their queues; changes the tree of a `graph_server` |
-| send thread | one per binary | every 2 ms, reads the parameters of every instance and sends what changed: at most one value per parameter every 10 ms, the first of a burst at once, the last one always; sends what `value_node::set()` gave |
+| send thread | one per binary | every 2 ms, reads the parameters of every instance and sends what changed: at most one value per parameter every 10 ms (`options::send_interval_ms`), the first of a burst at once, the last one always; sends what `value_node::set()` gave |
 
 The network and send threads are shared by every server of the binary: ten instances of a plugin in a DAW make ten servers, one network thread and one send thread. They start with the first server, and stop with the last one.
 
