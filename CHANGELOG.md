@@ -87,6 +87,10 @@ of the answer to a crossing write only.
   says whether the server answered `HOST_INFO`. For a host that bounds the
   memory a server can make it take, as PRISM Automation does.
   `tests/Network/MirrorTreeLimitTest.cpp`.
+- `tests/spec-adapters/prism-automation`: the client frames of `spec/`
+  replayed against the engine of PRISM Automation by the runner of this
+  repository, built apart from a checkout of the plugin. `replay_client` of
+  `tests/Network/SpecFramesTest.cpp` takes any client adapter.
 
 ### Changed
 

@@ -11,6 +11,8 @@
 //   (ossia::oscquery::oscquery_server_protocol, the server of the C API).
 //   Both with the echo of the device on, as ossia-max sets it.
 // - `client` frames run against "mirror", ossia::oscquery::oscquery_mirror_protocol.
+//   replay_client takes another client adapter too: that of PRISM Automation,
+//   in tests/spec-adapters/prism-automation, built apart.
 //
 // The other side of the wire is played here on POSIX sockets, with a JSON
 // and an OSC reader of its own: what judges an implementation is not that
@@ -2098,7 +2100,11 @@ private:
   std::vector<std::thread> m_serving;
 };
 
-inline void replay_client(const json& frame, mirror_adapter& adapter, const std::function<void(outcome)>& report)
+// Any client adapter with the members of mirror_adapter: the adapter of
+// PRISM Automation (tests/spec-adapters/prism-automation) replays the client
+// frames against the engine of the plugin with this function.
+template <typename Adapter>
+inline void replay_client(const json& frame, Adapter& adapter, const std::function<void(outcome)>& report)
 {
   if(str(frame, "kind") == "manual")
     return report({"manual", -1, {}});
