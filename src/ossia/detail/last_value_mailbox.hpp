@@ -163,6 +163,44 @@ public:
     }
   }
 
+  // take() for one slot: if the slot was written or pulsed, and published,
+  // since it was last taken, f(int slot, sample latest, std::uint32_t pulses)
+  // as take() calls it, and true; otherwise false, and f is not called. The
+  // other slots stay marked, with their pulses, for the next take() or
+  // take_one(): a consumer that needs one slot now (a target switched on or
+  // off) takes it alone, and keeps no marks of its own for the others.
+  // If f throws, the slot stays marked, with its pulses.
+  template <typename F>
+  bool take_one(int slot, F&& f) noexcept(
+      std::is_nothrow_invocable_v<F&, int, sample, std::uint32_t>)
+  {
+    assert(slot >= 0 && slot < m_slots);
+    const std::size_t w = std::size_t(slot) / 64;
+    const std::uint64_t bit = std::uint64_t(1) << (slot % 64);
+    if((m_marks[w].fetch_and(~bit, std::memory_order_acquire) & bit) == 0)
+      return false;
+    const std::uint32_t pulses = m_pulses[slot].exchange(0, std::memory_order_relaxed);
+    if constexpr(std::is_nothrow_invocable_v<F&, int, sample, std::uint32_t>)
+    {
+      f(slot, load(slot), pulses);
+    }
+    else
+    {
+      try
+      {
+        f(slot, load(slot), pulses);
+      }
+      catch(...)
+      {
+        if(pulses != 0)
+          m_pulses[slot].fetch_add(pulses, std::memory_order_relaxed);
+        m_marks[w].fetch_or(bit, std::memory_order_relaxed);
+        throw;
+      }
+    }
+    return true;
+  }
+
   // The value and the sequence of a slot now, reported or not.
   sample load(int slot) const noexcept
   {

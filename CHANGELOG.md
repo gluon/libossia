@@ -73,6 +73,11 @@ of the answer to a crossing write only.
   (`*`, `?`, `[]`, `{}`, `//`) over UDP as over the WebSocket. Empty by
   default: every packet is applied, as in ossia. Not set by either package.
   `tests/Network/OSCAddressFilterTest.cpp`.
+- `ossia::last_value_mailbox::take_one(slot, f)`: the consumer takes one slot
+  alone, with its value and its pulses; the other slots stay marked for the
+  next `take()`. For a consumer that needs one slot at once, a target
+  switched on or off, and kept the marks of the others itself. `[M13]` to
+  `[M15]` of `tests/Detail/LastValueMailboxTest.cpp`.
 
 ### Changed
 

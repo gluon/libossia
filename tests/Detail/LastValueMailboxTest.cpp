@@ -2,7 +2,7 @@
 // SPDX-FileContributor: Julien Bayle, PRISM <https://www.prism.cnrs.fr/>
 
 // ossia::last_value_mailbox: each guarantee of the class has its test, tagged
-// [M1] to [M12]. The concurrent ones are [M7], [M8] and [M9].
+// [M1] to [M15]. The concurrent ones are [M7], [M8], [M9] and [M14].
 #include <ossia/detail/last_value_mailbox.hpp>
 
 #include "CountAllocations.hpp"
@@ -333,4 +333,112 @@ TEST_CASE("M12 a float and a bool come back bit for bit", "[last_value_mailbox][
     value = s.value;
   });
   CHECK(value);
+}
+
+TEST_CASE("M13 take_one takes its slot alone; the others stay for take", "[last_value_mailbox][M13]")
+{
+  mailbox m(130);
+  m.write(1, 10);
+  m.pulse(1);
+  m.write(2, 20);
+  m.pulse(2);
+  m.pulse(2);
+  m.write(70, 30);
+  m.write(129, 40);
+  m.publish();
+
+  std::vector<report> one;
+  auto keep = [&](int slot, mailbox::sample s, std::uint32_t pulses) {
+    one.push_back({slot, s.value, s.sequence, pulses});
+  };
+  CHECK(m.take_one(2, keep));
+  CHECK(m.take_one(70, keep));
+  REQUIRE(one.size() == 2);
+  CHECK(one[0].slot == 2);
+  CHECK(one[0].value == 20);
+  CHECK(one[0].pulses == 2);
+  CHECK(one[1].slot == 70);
+  CHECK(one[1].value == 30);
+  CHECK(one[1].sequence == 1);
+
+  // A slot taken, or never written, is not taken again
+  one.clear();
+  CHECK_FALSE(m.take_one(2, keep));
+  CHECK_FALSE(m.take_one(3, keep));
+  CHECK(one.empty());
+
+  // The others, with their pulses, for take
+  const auto r = take_all(m);
+  REQUIRE(r.size() == 2);
+  CHECK(r[0].slot == 1);
+  CHECK(r[0].value == 10);
+  CHECK(r[0].pulses == 1);
+  CHECK(r[1].slot == 129);
+  CHECK(r[1].value == 40);
+
+  // Taken by take: not by take_one
+  CHECK_FALSE(m.take_one(1, keep));
+  m.pulse(1);
+  m.publish();
+  CHECK(m.take_one(1, keep));
+  REQUIRE(one.size() == 1);
+  CHECK(one[0].pulses == 1);
+  CHECK(one[0].value == 10);
+}
+
+TEST_CASE("M14 the pulses that take_one and take report add up to the pulses made", "[last_value_mailbox][M14][concurrent]")
+{
+  constexpr std::uint32_t pulses = 500'000;
+  mailbox m(70);
+  std::atomic<bool> done{false};
+  std::thread producer{[&] {
+    for(std::uint32_t i = 0; i < pulses; ++i)
+    {
+      m.pulse(0);
+      m.pulse(65);
+      m.write(1, i);
+      m.publish();
+    }
+    done.store(true, std::memory_order_release);
+  }};
+
+  std::uint64_t reported[70]{};
+  auto f = [&](int slot, mailbox::sample, std::uint32_t n) noexcept { reported[slot] += n; };
+  long rounds = 0;
+  while(!done.load(std::memory_order_acquire))
+  {
+    m.take_one(0, f);
+    if(++rounds % 3 == 0)
+      m.take(f);
+    m.take_one(65, f);
+  }
+  producer.join();
+  m.take_one(0, f);
+  m.take(f);
+
+  INFO("rounds: " << rounds);
+  CHECK(reported[0] == pulses);
+  CHECK(reported[65] == pulses);
+  CHECK(m.load(1).value == pulses - 1);
+}
+
+TEST_CASE("M15 take_one with a callback that throws keeps its slot and its pulses", "[last_value_mailbox][M15]")
+{
+  mailbox m(4);
+  m.write(1, 2);
+  m.pulse(1);
+  m.pulse(1);
+  m.write(3, 4);
+  m.publish();
+
+  REQUIRE_THROWS_AS(
+      m.take_one(1, [](int, mailbox::sample, std::uint32_t) { throw std::runtime_error{"refused"}; }),
+      std::runtime_error);
+
+  const auto r = take_all(m);
+  REQUIRE(r.size() == 2);
+  CHECK(r[0].slot == 1);
+  CHECK(r[0].value == 2);
+  CHECK(r[0].pulses == 2);
+  CHECK(r[1].slot == 3);
 }
