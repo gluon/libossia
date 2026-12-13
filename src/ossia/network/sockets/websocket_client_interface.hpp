@@ -50,6 +50,11 @@ public:
   virtual void send_message(const rapidjson::StringBuffer& request) = 0;
   virtual void send_binary_message(std::string_view request) = 0;
 
+  /// Calls f once every message given so far has been written to the
+  /// connection; at once when none waits or when it is not open. f takes no
+  /// lock and may be called from the thread of the client.
+  virtual void after_pending_writes(std::function<void()> f);
+
   Nano::Signal<void()> on_open;
   Nano::Signal<void()> on_close;
   Nano::Signal<void()> on_fail;

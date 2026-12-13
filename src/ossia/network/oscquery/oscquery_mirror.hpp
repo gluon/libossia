@@ -351,7 +351,12 @@ private:
 
   void start_http();
 
-  void on_ws_disconnected() { m_hasWS = false; }
+  void on_ws_disconnected()
+  {
+    m_hasWS = false;
+    if(auto target = m_oscPending.exchange(0))
+      m_oscTarget = target;
+  }
 
   template <typename Parameters>
   bool push_bundle_impl(const Parameters& parameters, bool bounded = false);
@@ -377,6 +382,10 @@ private:
   // then its IPv4 address and its port; 0 until then (the values then go over
   // the WebSocket)
   std::atomic<uint64_t> m_oscTarget{0};
+  // The same, read in HOST_INFO while values written before still wait on the
+  // WebSocket: m_oscTarget once they have left, or once the WebSocket is gone
+  std::atomic<uint64_t> m_oscPending{0};
+  void start_udp(uint64_t target) noexcept;
   bool osc_udp_ready() const noexcept { return m_oscTarget.load() != 0; }
   void osc_udp_send(const char* data, std::size_t size);
   std::unique_ptr<ossia::net::websocket_client_interface> m_websocketClient;
