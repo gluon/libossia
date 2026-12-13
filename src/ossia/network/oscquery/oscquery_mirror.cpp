@@ -97,7 +97,8 @@ struct http_path_error
   {
     req.close();
     if(req.body_too_large())
-      self.on_subtree_too_large(path, max_bytes);
+      self.on_subtree_too_large(
+          path, tree_too_large_error::limit_kind::bytes, max_bytes, 0);
     else if(req.status() == 404)
       self.on_path_gone(path);
   }
@@ -116,7 +117,7 @@ struct http_namespace_error
   {
     req.close();
     if(req.body_too_large())
-      self.on_namespace_too_large(max_bytes);
+      self.on_namespace_too_large(tree_too_large_error::limit_kind::bytes, max_bytes, 0);
     else
       self.on_namespace_failed(req.status());
   }
@@ -1279,6 +1280,9 @@ void oscquery_mirror_protocol::on_path_read(
   std::shared_ptr<rapidjson::Document> doc = json_parser::parse(message);
   if(doc->IsNull() || !doc->IsObject())
     return;
+  if(const auto leaves = leaves_over_limit(*doc))
+    return on_subtree_too_large(
+        path, tree_too_large_error::limit_kind::leaves, max_tree_leaves(), leaves);
   note_tree_read(path);
   if(m_polled)
   {
@@ -1318,23 +1322,71 @@ void oscquery_mirror_protocol::on_namespace_failed(unsigned int status)
   }
 }
 
-tree_too_large_error::tree_too_large_error(const std::string& host, std::size_t max)
-    : ossia::connection_error{"the tree of " + host + " is larger than " + std::to_string(max) + " bytes"}
-    , max_bytes{max}
+namespace
+{
+std::string too_large(
+    const std::string& tree, tree_too_large_error::limit_kind kind, std::size_t limit,
+    std::size_t counted)
+{
+  if(kind == tree_too_large_error::limit_kind::bytes)
+    return tree + " is larger than " + std::to_string(limit) + " bytes";
+  return tree + " has " + std::to_string(counted) + " leaves, more than "
+         + std::to_string(limit);
+}
+
+// The nodes with a TYPE in a tree as the server describes it, its CONTENTS
+// within CONTENTS
+std::size_t count_leaves(const rapidjson::Value& tree)
+{
+  std::size_t n = 0;
+  std::vector<const rapidjson::Value*> todo{&tree};
+  while(!todo.empty())
+  {
+    const auto* v = todo.back();
+    todo.pop_back();
+    if(!v->IsObject())
+      continue;
+    if(v->HasMember("TYPE"))
+      ++n;
+    const auto contents = v->FindMember("CONTENTS");
+    if(contents != v->MemberEnd() && contents->value.IsObject())
+      for(auto it = contents->value.MemberBegin(); it != contents->value.MemberEnd(); ++it)
+        todo.push_back(&it->value);
+  }
+  return n;
+}
+}
+
+tree_too_large_error::tree_too_large_error(
+    const std::string& host, limit_kind k, std::size_t lim, std::size_t n)
+    : ossia::connection_error{too_large("the tree of " + host, k, lim, n)}
+    , kind{k}
+    , limit{lim}
+    , counted{n}
 {
 }
 
 tree_too_large_error::~tree_too_large_error() = default;
 
-void oscquery_mirror_protocol::on_namespace_too_large(std::size_t max_bytes)
+std::size_t oscquery_mirror_protocol::leaves_over_limit(const rapidjson::Value& tree) const
+{
+  const std::size_t max = max_tree_leaves();
+  if(max == 0)
+    return 0;
+  const std::size_t n = count_leaves(tree);
+  return n > max ? n : 0;
+}
+
+void oscquery_mirror_protocol::on_namespace_too_large(
+    tree_too_large_error::limit_kind kind, std::size_t limit, std::size_t counted)
 {
   ossia::logger().error(
-      "the tree of {} is larger than {} bytes: not read", m_queryHost, max_bytes);
+      "{}: not built", too_large("the tree of " + m_queryHost, kind, limit, counted));
   std::lock_guard lock{m_namespaceMutex};
   try
   {
-    m_namespacePromise.set_exception(
-        std::make_exception_ptr(tree_too_large_error{m_queryHost, max_bytes}));
+    m_namespacePromise.set_exception(std::make_exception_ptr(
+        tree_too_large_error{m_queryHost, kind, limit, counted}));
   }
   catch(const std::future_error&)
   {
@@ -1343,11 +1395,12 @@ void oscquery_mirror_protocol::on_namespace_too_large(std::size_t max_bytes)
 }
 
 void oscquery_mirror_protocol::on_subtree_too_large(
-    const std::string& path, std::size_t max_bytes)
+    const std::string& path, tree_too_large_error::limit_kind kind, std::size_t limit,
+    std::size_t counted)
 {
   ossia::logger().error(
-      "the tree at {} of {} is larger than {} bytes: not read", path, m_queryHost,
-      max_bytes);
+      "{}: not built",
+      too_large("the tree at " + path + " of " + m_queryHost, kind, limit, counted));
 }
 
 void oscquery_mirror_protocol::on_path_gone(const std::string& path)
@@ -2334,6 +2387,12 @@ bool oscquery_mirror_protocol::on_WSMessage(
           break;
         }
         case message_type::Namespace: {
+          if(const auto leaves = leaves_over_limit(*data))
+          {
+            on_namespace_too_large(
+                tree_too_large_error::limit_kind::leaves, max_tree_leaves(), leaves);
+            break;
+          }
           // Its values are fresh: not read one by one now
           note_tree_read("/");
           if(m_polled)

@@ -1,10 +1,11 @@
 // SPDX-FileCopyrightText: 2026 CNRS
 // SPDX-FileContributor: Julien Bayle, PRISM <https://www.prism.cnrs.fr/>
 
-// set_max_tree_bytes of the OSCQuery client (oscquery_mirror_protocol): a
-// tree, or a subtree read after a PATH_CHANGED, larger than the limit is not
-// built, and update_async's future gets a tree_too_large_error; HOST_INFO is
-// settled when that future is. The mirror is polled, as a host that applies
+// set_max_tree_bytes and set_max_tree_leaves of the OSCQuery client
+// (oscquery_mirror_protocol): a tree, or a subtree read after a PATH_CHANGED,
+// larger than the limit or with more leaves is not built, and update_async's
+// future gets a tree_too_large_error; HOST_INFO is settled when that future
+// is. The mirror is polled, as a host that applies
 // the tree on its own thread polls it. The server is the one of the large tree
 // bench (LargeTreeCommon.hpp), on the loopback.
 #include "LargeTreeCommon.hpp"
@@ -23,15 +24,18 @@ struct polled_mirror
   std::unique_ptr<ossia::net::generic_device> dev;
   ossia::oscquery::oscquery_mirror_protocol* mirror{};
 
-  // max_bytes: 0 for the default
-  polled_mirror(const std::string& url, std::size_t max_bytes)
+  // max_bytes: 0 for the default; max_leaves: 0 for none
+  polled_mirror(const std::string& url, std::size_t max_bytes, std::size_t max_leaves = 0)
   {
     auto p = std::make_unique<ossia::oscquery::oscquery_mirror_protocol>(
         url, bench_server::free_udp_port());
     mirror = p.get();
     CHECK(mirror->max_tree_bytes() == ossia::oscquery::oscquery_mirror_protocol::default_max_tree_bytes);
+    CHECK(mirror->max_tree_leaves() == 0);
     if(max_bytes)
       mirror->set_max_tree_bytes(max_bytes);
+    if(max_leaves)
+      mirror->set_max_tree_leaves(max_leaves);
     mirror->set_polled(true);
     dev = std::make_unique<ossia::net::generic_device>(std::move(p), "limit");
   }
@@ -79,6 +83,17 @@ std::size_t json_size(synthetic_tree& t, const std::string& path)
   REQUIRE(t.json(path, out));
   return out.size();
 }
+
+// Its leaves, each with a TYPE, as a host counts them in the text
+std::size_t json_leaves(synthetic_tree& t, const std::string& path)
+{
+  std::string out;
+  REQUIRE(t.json(path, out));
+  std::size_t n = 0;
+  for(auto at = out.find("\"TYPE\""); at != std::string::npos; at = out.find("\"TYPE\"", at + 6))
+    ++n;
+  return n;
+}
 }
 
 TEST_CASE("Mirror tree limit: a tree larger than the limit is refused", "[mirror-tree-limit]")
@@ -100,7 +115,8 @@ TEST_CASE("Mirror tree limit: a tree larger than the limit is refused", "[mirror
     catch(const ossia::oscquery::tree_too_large_error& e)
     {
       caught = true;
-      CHECK(e.max_bytes == size - 1);
+      CHECK(e.kind == ossia::oscquery::tree_too_large_error::limit_kind::bytes);
+      CHECK(e.limit == size - 1);
       CHECK(std::string(e.what()).find("larger than " + std::to_string(size - 1) + " bytes")
             != std::string::npos);
       // A connection_error to whoever catches those
@@ -199,4 +215,86 @@ TEST_CASE("Mirror tree limit: a server without HOST_INFO has its tree read", "[m
   CHECK_FALSE(m.mirror->host_info_read());
   m.poll_for(200);
   CHECK(m.tracks() == 1);
+}
+
+TEST_CASE("Mirror tree limit: a tree with more leaves than the limit is not built", "[mirror-tree-limit]")
+{
+  synthetic_tree tree{small_shape(2)};
+  bench_server srv{tree, 0};
+  const std::size_t leaves = json_leaves(tree, "/");
+  INFO("tree of " << leaves << " leaves");
+  REQUIRE(leaves > 10);
+
+  {
+    polled_mirror m{srv.url(), 0, leaves - 1};
+    auto f = m.mirror->update_async(m.dev->get_root_node());
+    REQUIRE(m.poll_until(f, 5000));
+    bool caught = false;
+    try
+    {
+      f.get();
+    }
+    catch(const ossia::oscquery::tree_too_large_error& e)
+    {
+      caught = true;
+      CHECK(e.kind == ossia::oscquery::tree_too_large_error::limit_kind::leaves);
+      CHECK(e.limit == leaves - 1);
+      CHECK(e.counted == leaves);
+      CHECK(std::string(e.what()).find("has " + std::to_string(leaves) + " leaves, more than "
+                                       + std::to_string(leaves - 1))
+            != std::string::npos);
+    }
+    catch(...)
+    {
+    }
+    CHECK(caught);
+    m.poll_for(200);
+    CHECK(m.tracks() == -1);
+    CHECK(m.mirror->host_info_read());
+  }
+
+  // As many leaves as the limit: built
+  {
+    polled_mirror m{srv.url(), 0, leaves};
+    auto f = m.mirror->update_async(m.dev->get_root_node());
+    REQUIRE(m.poll_until(f, 5000));
+    CHECK_NOTHROW(f.get());
+    m.poll_for(200);
+    CHECK(m.tracks() == 2);
+  }
+}
+
+TEST_CASE("Mirror tree limit: a subtree with more leaves than the limit is not built", "[mirror-tree-limit]")
+{
+  synthetic_tree tree{small_shape(1)};
+  bench_server srv{tree, 0};
+  const std::size_t root = json_leaves(tree, "/");
+  tree.present = 2;
+  const std::size_t both = json_leaves(tree, "/tracks");
+  tree.present = 1;
+  const std::size_t limit = (root + both) / 2;
+  INFO("tree " << root << " leaves, /tracks of two tracks " << both << ", limit " << limit);
+  REQUIRE(root < limit);
+  REQUIRE(limit < both);
+
+  polled_mirror m{srv.url(), 0, limit};
+  auto f = m.mirror->update_async(m.dev->get_root_node());
+  REQUIRE(m.poll_until(f, 5000));
+  REQUIRE_NOTHROW(f.get());
+  m.poll_for(200);
+  REQUIRE(m.tracks() == 1);
+
+  tree.present = 2;
+  srv.path_changed("/tracks");
+  for(int t = 0; t < 5000 && srv.count("/tracks") < 1; t += 5)
+    m.poll_for(5);
+  REQUIRE(srv.count("/tracks") == 1);
+  m.poll_for(500);
+  CHECK(m.tracks() == 1);
+
+  m.mirror->set_max_tree_leaves(0);
+  srv.path_changed("/tracks");
+  for(int t = 0; t < 5000 && m.tracks() < 2; t += 5)
+    m.poll_for(5);
+  CHECK(m.tracks() == 2);
 }

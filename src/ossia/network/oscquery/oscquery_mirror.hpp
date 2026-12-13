@@ -47,15 +47,26 @@ struct http_responder;
 
 /**
  * The tree of a server, read by an oscquery_mirror_protocol, is larger than
- * its set_max_tree_bytes(): update_async's future gets it. A
- * connection_error, so that a caller that catches those catches it too;
- * what() names the host and the limit.
+ * its set_max_tree_bytes() or has more leaves than its set_max_tree_leaves():
+ * update_async's future gets it. A connection_error, so that a caller that
+ * catches those catches it too; what() names the host, the limit and, for
+ * leaves, their number.
  */
 struct OSSIA_EXPORT tree_too_large_error final : public ossia::connection_error
 {
-  tree_too_large_error(const std::string& host, std::size_t max_bytes);
+  enum class limit_kind
+  {
+    bytes,
+    leaves
+  };
+  tree_too_large_error(
+      const std::string& host, limit_kind kind, std::size_t limit, std::size_t counted);
   ~tree_too_large_error() override;
-  std::size_t max_bytes{};
+  limit_kind kind{};
+  //! The limit passed
+  std::size_t limit{};
+  //! The leaves of the tree; for bytes, 0: the tree is not read past the limit
+  std::size_t counted{};
 };
 
 class OSSIA_EXPORT oscquery_mirror_protocol final : public ossia::net::protocol_base
@@ -260,6 +271,23 @@ public:
    * changed at any time, for the readings that start after.
    */
   static constexpr std::size_t default_max_tree_bytes = std::size_t(256) << 20;
+
+  /**
+   * The most leaves (nodes with a TYPE) of the tree the mirror builds, 0 for
+   * no limit, the default. Counted on the JSON once read, before any node is
+   * built: the namespace with more is not built, and update_async's future
+   * gets a tree_too_large_error; a subtree read after a PATH_ADDED or a
+   * PATH_CHANGED with more, counted alone, is left as it was, with an error in
+   * the log. Set it before the device; it may be changed at any time.
+   */
+  void set_max_tree_leaves(std::size_t leaves) noexcept
+  {
+    m_maxTreeLeaves.store(leaves, std::memory_order_relaxed);
+  }
+  std::size_t max_tree_leaves() const noexcept
+  {
+    return m_maxTreeLeaves.load(std::memory_order_relaxed);
+  }
   void set_max_tree_bytes(std::size_t bytes) noexcept
   {
     m_maxTreeBytes.store(bytes, std::memory_order_relaxed);
@@ -295,9 +323,15 @@ private:
   void on_path_gone(const std::string& path);
   // The namespace could not be read: update_async's future gets the error
   void on_namespace_failed(unsigned int status);
-  // The namespace, or a subtree, larger than max_tree_bytes()
-  void on_namespace_too_large(std::size_t max_bytes);
-  void on_subtree_too_large(const std::string& path, std::size_t max_bytes);
+  // The namespace, or a subtree, larger than max_tree_bytes() or with more
+  // leaves than max_tree_leaves(): nothing is built from it
+  void on_namespace_too_large(
+      tree_too_large_error::limit_kind kind, std::size_t limit, std::size_t counted);
+  void on_subtree_too_large(
+      const std::string& path, tree_too_large_error::limit_kind kind, std::size_t limit,
+      std::size_t counted);
+  // The leaves of a tree read, over max_tree_leaves(): 0 when within it
+  std::size_t leaves_over_limit(const rapidjson::Value& tree) const;
   bool on_BinaryWSMessage(connection_handler hdl, const std::string& message);
   void
   on_OSCMessage(const oscpack::ReceivedMessage& m, const oscpack::IpEndpointName& ip);
@@ -513,6 +547,7 @@ private:
   mutable std::mutex m_host_info_mutex;
   std::atomic_bool m_hostInfoRead{};
   std::atomic<std::size_t> m_maxTreeBytes{default_max_tree_bytes};
+  std::atomic<std::size_t> m_maxTreeLeaves{};
 
   ossia::net::message_origin_identifier m_id;
 
