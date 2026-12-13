@@ -182,6 +182,8 @@ if(OSSIA_PROTOCOL_OSCQUERY)
   ossia_add_test(ReproListenDataTest "${CMAKE_CURRENT_SOURCE_DIR}/Network/ReproListenDataTest.cpp")
   # set_apply_access on the two servers, on and off
   ossia_add_test(OSCQueryAccessTest "${CMAKE_CURRENT_SOURCE_DIR}/Network/OSCQueryAccessTest.cpp")
+  # set_osc_address_filter of the asio server, over UDP and WebSocket
+  ossia_add_test(OSCAddressFilterTest "${CMAKE_CURRENT_SOURCE_DIR}/Network/OSCAddressFilterTest.cpp")
   # A server given port 0 says the ports it took; with OSSIA_DNSSD, announces
   # on the local network for a few seconds
   ossia_add_test(OSCQueryPortZeroTest "${CMAKE_CURRENT_SOURCE_DIR}/Network/OSCQueryPortZeroTest.cpp")

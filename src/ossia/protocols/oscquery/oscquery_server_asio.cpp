@@ -676,8 +676,47 @@ void oscquery_server_protocol_base::process_raw_osc_data(
       }
     }
   }
+  // Every address of the packet before any of its values: a bundle is
+  // applied whole or not at all
+  if(auto filter = osc_filter())
+  {
+    bool accepted = false;
+    try
+    {
+      accepted = ossia::net::osc_packet_addresses(
+          data, sz, [&f = *filter](std::string_view address) { return f(address); });
+    }
+    catch(...)
+    {
+      // Its addresses cannot all be read: refused
+    }
+    if(!accepted)
+    {
+      m_oscPacketsRefused.fetch_add(1, std::memory_order_relaxed);
+      return;
+    }
+  }
   auto on_message = [this, origin](auto&& msg) { this->on_osc_message(msg, origin); };
   ossia::net::osc_packet_processor<decltype(on_message)>{on_message}(data, sz);
+}
+
+void oscquery_server_protocol_base::set_osc_address_filter(osc_address_filter filter)
+{
+  std::shared_ptr<const osc_address_filter> f;
+  if(filter)
+    f = std::make_shared<const osc_address_filter>(std::move(filter));
+  std::lock_guard lock{m_oscFilterMutex};
+  m_hasOscFilter.store(bool(f), std::memory_order_relaxed);
+  m_oscFilter = std::move(f);
+}
+
+std::shared_ptr<const oscquery_server_protocol_base::osc_address_filter>
+oscquery_server_protocol_base::osc_filter() const
+{
+  if(!m_hasOscFilter.load(std::memory_order_relaxed))
+    return {};
+  std::lock_guard lock{m_oscFilterMutex};
+  return m_oscFilter;
 }
 
 void oscquery_server_protocol_base::record_sender(const std::string& ip, uint16_t port)

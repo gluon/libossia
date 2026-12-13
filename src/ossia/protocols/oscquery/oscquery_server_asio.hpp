@@ -16,6 +16,9 @@
 
 #include <atomic>
 #include <chrono>
+#include <functional>
+#include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -152,6 +155,33 @@ public:
     return std::chrono::milliseconds{m_crossingWindow.load(std::memory_order_relaxed)};
   }
 
+  /**
+   * @brief A filter of the addresses that clients send OSC to, over UDP or in
+   * binary WebSocket frames.
+   *
+   * Called with the address of each message of a packet, those of its
+   * bundles included, before any value of the packet is applied. One address
+   * refused drops the whole packet: no message of it is applied, and
+   * osc_packets_refused() grows by one. A packet too malformed for its
+   * addresses to be read is refused too. ossia::traversal::is_pattern tells a
+   * pattern (`*`, `?`, `[]`, `{}`, `//`) from an address, for a host that
+   * refuses patterns:
+   *   server.set_osc_address_filter([](std::string_view a) {
+   *     return !ossia::traversal::is_pattern(a); });
+   * Empty by default: every packet is applied, patterns included, as in
+   * ossia. Set it before the clients write; it may be changed at any time,
+   * from any thread, and a packet already being read keeps the filter it
+   * started with. Called on the thread of the network context: it must not
+   * block. The text messages of the WebSocket (JSON) are not filtered.
+   */
+  using osc_address_filter = std::function<bool(std::string_view address)>;
+  void set_osc_address_filter(osc_address_filter filter);
+  //! The OSC packets the filter refused since the server was made
+  uint64_t osc_packets_refused() const noexcept
+  {
+    return m_oscPacketsRefused.load(std::memory_order_relaxed);
+  }
+
   const std::vector<ossia::net::osc_server_configuration>&
   get_transports() const noexcept
   {
@@ -269,6 +299,14 @@ protected:
   // By address, the last value the server sent each client on its own
   ossia::oscquery::detail::sent_values m_sent;
   std::atomic<int64_t> m_crossingWindow{default_crossing_window.count()};
+
+  // See set_osc_address_filter. m_hasOscFilter spares the lock to a server
+  // without one.
+  std::shared_ptr<const osc_address_filter> osc_filter() const;
+  mutable std::mutex m_oscFilterMutex;
+  std::shared_ptr<const osc_address_filter> m_oscFilter;
+  std::atomic_bool m_hasOscFilter{};
+  std::atomic<uint64_t> m_oscPacketsRefused{};
 
   struct sender_stats
   {

@@ -63,6 +63,16 @@ of the answer to a crossing write only.
   of an AudioProcessor over OSCQuery, is in the tree. It is released apart
   (ossia-juce 0.2.0, `src/ossia-juce/CHANGELOG.md`) and is in neither
   package.
+- OSCQuery server (asio, the server of ossia-max and of the Unity package):
+  `set_osc_address_filter(f)` checks the address of each message of an OSC
+  packet a client sends, over UDP or in a binary WebSocket frame, before any
+  value of the packet is applied. One address refused drops the whole
+  packet, a bundle with all its messages, and `osc_packets_refused()` counts
+  it; a packet whose addresses cannot be read is refused too. With
+  `!ossia::traversal::is_pattern(address)`, a host refuses the OSC patterns
+  (`*`, `?`, `[]`, `{}`, `//`) over UDP as over the WebSocket. Empty by
+  default: every packet is applied, as in ossia. Not set by either package.
+  `tests/Network/OSCAddressFilterTest.cpp`.
 
 ### Changed
 
