@@ -25,6 +25,10 @@ ossia_add_test(WSLoggerTest "${CMAKE_CURRENT_SOURCE_DIR}/Network/WSLogger.cpp")
 ossia_add_test(LastValueMailboxTest "${CMAKE_CURRENT_SOURCE_DIR}/Detail/LastValueMailboxTest.cpp")
 ossia_add_test(RateCapTest          "${CMAKE_CURRENT_SOURCE_DIR}/Detail/RateCapTest.cpp")
 
+# tools/prism/oscquery-submodules.txt holds the submodules its submodules build
+add_test(NAME ossia_submodule_list
+         COMMAND ${CMAKE_COMMAND} "-DROOT=${CMAKE_CURRENT_SOURCE_DIR}/.." -P "${CMAKE_CURRENT_SOURCE_DIR}/submodule_list.cmake")
+
 if(NOT OSSIA_CI)
   # this test is too slow to run on CI
   ossia_add_test(DeviceTest   "${CMAKE_CURRENT_SOURCE_DIR}/Network/DeviceTest.cpp")

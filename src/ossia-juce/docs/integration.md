@@ -24,7 +24,7 @@ git -C third_party/libossia checkout "$TAG"
 third_party/libossia/tools/prism/submodules.sh
 ```
 
-`submodules.sh` fetches the 26 submodules of libossia that an OSCQuery server needs, each at the commit the tag records, and no other. `git -C third_party/libossia submodule update --init --recursive` fetches all of them instead: more downloads, the same build.
+`submodules.sh` fetches the 27 submodules of libossia that an OSCQuery server needs, each at the commit the tag records, and no other. `git -C third_party/libossia submodule update --init --recursive` fetches all of them instead: more downloads, the same build.
 
 Then two files. `CMakeLists.txt`:
 

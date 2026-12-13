@@ -106,6 +106,11 @@ of the answer to a crossing write only.
   requests went at once; the tree now waits for one more answer.
 - `ossia::connection_error` is no longer `final`, so that
   `tree_too_large_error` derives from it.
+- `tools/prism/oscquery-submodules.txt` lists dnssd, within Servus, which
+  Servus builds where the system has no DNS-SD, Windows without Bonjour: 27
+  submodules. A product that fetched it apart no longer needs to.
+  `tests/submodule_list.cmake` checks that every submodule a listed one
+  builds is listed.
 
 ### Fixed
 

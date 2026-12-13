@@ -13,7 +13,7 @@ releases, the Max package `ossia-prism` and the Unity package
 | File | What it does |
 |---|---|
 | `Libossia.cmake` | builds libossia as a static library with hidden symbols, OSCQuery only, with Boost pinned by its hash; another libossia tree can be given; sets the version to write in the binary |
-| `oscquery-submodules.txt` | the 26 submodules of libossia that an OSCQuery client or server needs |
+| `oscquery-submodules.txt` | the 27 submodules of libossia that an OSCQuery client or server needs, dnssd within Servus included |
 | `submodules.sh` | fetches those submodules, each at the commit of the tree, and no other; in an unpacked archive, checks they are there |
 | `check_binary.sh` | checks a built binary or bundle: universal, its entry points exported and nothing else, its signature |
 | `release.sh` | builds and checks the two packages of a release of this fork |

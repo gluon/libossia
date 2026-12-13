@@ -5,11 +5,14 @@
 # Libossia.cmake needs, as paths in this tree. submodules.sh fetches these
 # and no other, each at the commit this tree records. The others are for the
 # Max and Unity packages, the other protocols and the tests. A product lists
-# them in its THIRD-PARTY.md too, with their licences.
+# them in its THIRD-PARTY.md too, with their licences. A submodule within a
+# submodule is listed when the one that holds it builds it: dnssd, which
+# Servus builds where the system has no DNS-SD (Windows without Bonjour).
 cmake/cmake-modules
 3rdparty/ios-cmake
 3rdparty/verdigris
 3rdparty/Servus
+3rdparty/Servus/3rdparty/dnssd
 3rdparty/oscpack
 3rdparty/websocketpp
 3rdparty/rapidjson
