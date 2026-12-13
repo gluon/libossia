@@ -4,14 +4,18 @@ All notable changes to **ossia-prism**, the Max package built from this reposito
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow [Semantic Versioning](https://semver.org/) as `UPSTREAM+prism.N`: the ossia version the package is built from, then the number of the ossia-prism release on top of it.
 
-## [2.1.0+prism.23] - 2026-12-12
+## [2.1.0+prism.23] - 2026-12-13
 
 Unity: any object exposed from code at a full address, and the addresses of a
 destroyed object go away with it. OSCQuery server: the HTTP reads of a
 subtree built on a thread of their own, on option, off by default; a server
-given port 0 says the ports chosen. `ossia::rate_cap`: `drop()` and `sent()`.
-Fixes of the OSCQuery client and of discovery under Windows. For the Max
-package, the fixes of the client and of port 0 only.
+given port 0 says the ports chosen; the answer to a write that crosses a
+value of the host leaves after that value (a cause of N5).
+`ossia::rate_cap`: `drop()` and `sent()`. Fixes of the OSCQuery client, the
+order of the values it writes before `HOST_INFO` among them, and of discovery
+under Windows. `spec/` 1.2.0, with the frames of R17. ossia-juce 0.2.0,
+released apart. For the Max package, the fixes of the client, of port 0 and
+of the answer to a crossing write only.
 
 ### Added
 
@@ -23,9 +27,8 @@ package, the fixes of the client and of port 0 only.
   frames are not applicable to them.
 - `spec/` 1.1.0: rule R17, a server that caps its rate keeps its interval
   after a client's write. It drops the value of the host it holds, and the
-  next value of the host waits for the end of the interval. No frame: none of
-  the servers the runners replay can show it. ossia-juce 0.1.0 does not follow
-  it yet.
+  next value of the host waits for the end of the interval. Its frames came
+  with `spec/` 1.2.0, above, and ossia-juce follows it from 0.2.0.
 - `ossia::rate_cap::drop(key)`: forgets the value held for a key and keeps
   its interval, so that its next value waits for the end of it. `reset(key)`
   forgets the interval too. `[R15]` of `tests/Detail/RateCapTest.cpp`.
@@ -58,7 +61,7 @@ package, the fixes of the client and of port 0 only.
   full address of the parameter. Its `/` were replaced by `_`.
 - The `src/ossia-juce` module, a JUCE module that publishes the parameters
   of an AudioProcessor over OSCQuery, is in the tree. It is released apart
-  (ossia-juce 0.1.0, `src/ossia-juce/CHANGELOG.md`) and is in neither
+  (ossia-juce 0.2.0, `src/ossia-juce/CHANGELOG.md`) and is in neither
   package.
 
 ### Changed
@@ -126,8 +129,11 @@ package, the fixes of the client and of port 0 only.
   of 4 480 were answered, against 383 of 1 464 with the option off; with
   either, the last reads of such a client fail. A client that closes its
   side right after its request is taken for gone and gets no answer.
+- N5, OSCQuery servers: one cause is fixed (see Fixed). Whether it was the
+  only one, `[simultaneous]` under load will tell; it has not been run so
+  since the fix.
 - Unchanged since `2.1.0+prism.22` (see there): the C API pointer freed after
-  a new device took its address, N5, LB-5 and LB-8 of the Max package, and
+  a new device took its address, LB-5 and LB-8 of the Max package, and
   Windows without an mDNS responder.
 
 ## [2.1.0+prism.22] - 2026-12-06

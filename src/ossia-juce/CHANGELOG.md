@@ -4,7 +4,9 @@ All notable changes to **ossia-juce**, the JUCE module of this repository (`src/
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.2.0] - 2026-12-13
+
+The interval of the cap becomes an option, and a value a client writes no longer restarts it.
 
 ### Added
 
@@ -14,9 +16,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - A value a client writes no longer restarts the interval of the cap (rule R17 of `spec/rules.md`). The value of the host the cap held is still dropped, but the next one waits for the end of the interval opened by the last value that left, as if the write had not come. In 0.1.0 it left at once. `[r17]` of `tests/Juce/JuceTest.cpp`, and the frame `server/r17-write-keeps-the-interval` of `spec/`.
 
+### Built on
+
+- libossia 2.1.0+prism.23: the module comes from the same commit.
+
 ### Known issues
 
 - The two changes prism-host asked for a hook (D-0143 of PRISM), planned for 0.1.1 in the notes of 0.1.0, are not in this version: a bundle received over OSC still reaches the hook message by message, and the reason of a refusal still goes to the JUCE log only.
+- Linux is still not tried. On the build machine, the examples, which the tests host, do not compile: its image lacks two headers JUCE asks for, `X11/extensions/XInput2.h` (package `libxi-dev`) and `alsa/asoundlib.h` (package `libasound2-dev`). The files of the module compile there, and the core of libossia passes; the tests of the module, `[r17]` among them, have not run on Linux.
+
+### Tried
+
+| What | On | Result |
+|---|---|---|
+| The module and its tests without a host, the hosting of the example's VST3 included | macOS 15 arm64, Windows 11 x64 | pass |
+| The same tests under ThreadSanitizer, `[r17]` and the cases of concurrency three times each | macOS 15 arm64 | no race; pass. Two mutants of the module that race are reported |
+| `[r17]`: a client's write drops the value held and keeps the interval, interval given at construction and set once running | macOS 15 arm64, Windows 11 x64 | pass |
+| The server frames of `spec/frames` for R1, R2, R12 and R17, against the module | macOS 15 arm64 | pass |
+| The same R17 frames against the module put back to `reset()` | macOS 15 arm64 | `r17-write-keeps-the-interval` fails, as it must |
+| Five mutants of the module on R17 (the write restarts the interval, the held value is kept, the interval of the options not applied or not kept) | macOS 15 arm64 | each one caught by `[r17]` |
+
+Not tried: Linux; a DAW, OSCQuery Inspector, PRISM Automation and Max with this version.
 
 ## [0.1.0] - 2026-12-11
 

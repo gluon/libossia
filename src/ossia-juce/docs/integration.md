@@ -207,4 +207,4 @@ On macOS, add the target `OssiaJuceGain_AU`. The binaries:
 
 `examples/simple_synth` builds the same way, targets `SimpleSynth_VST3`, `SimpleSynthOSCQuery_VST3` and their standalones: its [README](../examples/simple_synth/README.md) gives the lines, and how to play it.
 
-On Linux, the examples need the ALSA headers (`libasound2-dev`), as every JUCE program with audio devices does. Without them, add `-DOSSIA_JUCE_EXAMPLES=OFF` to the configure line and build the target `ossia_JuceTest` alone: the module and its tests, without the examples and without the cases that host their VST3s.
+On Linux, the examples need the ALSA headers (`libasound2-dev`), as every JUCE program with audio devices does, and the XInput2 header (`libxi-dev`), which the windows of JUCE ask for. Without them, add `-DOSSIA_JUCE_EXAMPLES=OFF` to the configure line and build the target `ossia_JuceTest` alone: the module and its tests, without the examples and without the cases that host their VST3s.

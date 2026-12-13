@@ -109,7 +109,7 @@ Then, in this order:
 
 | Platform | Formats | Compiler | Tried |
 |---|---|---|---|
-| macOS 15, arm64 | VST3, AU, standalone | Apple clang 17 (Xcode 26.3) | built; the tests without a host pass, under ThreadSanitizer too |
+| macOS 15, arm64 | VST3, AU, standalone | Apple clang 17 (Xcode 26.3) | built; the tests without a host pass, under ThreadSanitizer too in 0.2.0 |
 | Windows 11, x64 | VST3, standalone | MSVC 14.44 (Visual Studio 2022 Build Tools 17.14) | built; the tests without a host pass |
 | Linux, x86_64 | VST3, standalone | GCC 14 (Ubuntu 24.04) | not yet: [Known issues](#known-issues) |
 
@@ -118,7 +118,7 @@ One DAW has run the module: REAPER 7.71 on macOS, with the VST3s of `examples/ga
 ## Known issues
 
 - **REAPER records the values a client writes only while the window of the plugin is open.** Seen in REAPER 7.71, its settings left at their defaults, a track in Latch: with the window closed, the parameter follows the client and nothing is recorded; and a parameter that already has an envelope goes back to it at once. The module announces each value as a gesture, window open or not; it is REAPER that ignores it. To record with the window closed, in REAPER: Preferences, Plug-ins, VST, set `Parameter automation notifications` to `Process all notifications` (its default is `Ignore when plug-in window is not open`); tried, all the values are recorded. Other DAWs have not been tried.
-- **Linux is not tried.** Nothing of the module has been built there yet: the build machine does not have the ALSA headers JUCE asks for (`libasound2-dev`). What a Linux build takes is in [docs/integration.md](docs/integration.md).
+- **Linux is not tried.** On the build machine, the files of the module compile, but the examples, which the tests host, do not: its image lacks two headers JUCE asks for, `libxi-dev` and `libasound2-dev`, so the tests have not run there. What a Linux build takes is in [docs/integration.md](docs/integration.md).
 
 ## Known limits of 0.2.0
 

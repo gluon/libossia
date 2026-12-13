@@ -9,7 +9,7 @@ Julien Bayle, PRISM (CNRS), https://www.prism.cnrs.fr/
 |---|---|---|---|---|
 | ossia-prism (Max) | `2.1.0+prism.23` | [this README](#ossia-prism-for-max) | [CHANGELOG](CHANGELOG.md) | [Release `v2.1.0+prism.23`](https://gitlab.prism.cnrs.fr/labo/outils/libossia/-/releases/v2.1.0%2Bprism.23) |
 | ossia (PRISM), `io.ossia.ossia-unity` (Unity) | `2.1.0+prism.23` | [README](src/ossia-unity3d/README.md) | [CHANGELOG](CHANGELOG.md) | [Release `v2.1.0+prism.23`](https://gitlab.prism.cnrs.fr/labo/outils/libossia/-/releases/v2.1.0%2Bprism.23) |
-| ossia-juce (JUCE module, source) | `0.1.0` | [README](src/ossia-juce/README.md) | [CHANGELOG](src/ossia-juce/CHANGELOG.md) | [Release `ossia-juce/v0.1.0`](https://gitlab.prism.cnrs.fr/labo/outils/libossia/-/releases/ossia-juce%2Fv0.1.0) |
+| ossia-juce (JUCE module, source) | `0.2.0` | [README](src/ossia-juce/README.md) | [CHANGELOG](src/ossia-juce/CHANGELOG.md) | [Release `ossia-juce/v0.2.0`](https://gitlab.prism.cnrs.fr/labo/outils/libossia/-/releases/ossia-juce%2Fv0.2.0) |
 
 The Max and Unity packages are published for macOS universal (Apple Silicon and Intel); Windows x64 to come, same version, added to the Release later. Every version is on the [Releases](https://gitlab.prism.cnrs.fr/labo/outils/libossia/-/releases) page. Questions and defects: the [issues](https://gitlab.prism.cnrs.fr/labo/outils/libossia/-/issues) of this repository.
 
@@ -452,15 +452,17 @@ Everything `2.1.0+prism.1` to `2.1.0+prism.23` add to ossia 2.1.0, one line per 
 | A server given port 0 says the ports the system chose, in `HOST_INFO`, in its announcement and to `get_osc_port()` and `get_ws_port()` | `oscquery_server_protocol`; `websocket_server_interface::local_port()` | .23 | CHANGELOG, `[2.1.0+prism.23]` | `tests/Network/OSCQueryPortZeroTest.cpp` |
 | A `PATH_CHANGED` that comes while an ancestor is being read reads its own address, not the ancestor again | `oscquery_mirror.cpp` | .23 | CHANGELOG, `[2.1.0+prism.23]` | `[path-changed-answered]` of `tests/Network/ReproLargeTreeTest.cpp` |
 | A value of the server applied while the client writes the same address is a crossing, and is read again | `oscquery_mirror.cpp` | .23 | CHANGELOG, `[2.1.0+prism.23]` | `C API: a mirror reads the value again after a crossing inside a write` (`[network_c]`) |
+| The values a client writes over its WebSocket before it reads `HOST_INFO` keep their order: its UDP starts once what waits on its WebSocket has left | `oscquery_mirror.cpp`, `websocket_client_beast.cpp` | .23 | CHANGELOG, `[2.1.0+prism.23]` | `[mirror-stream-order]` of `tests/Network/ReproMirrorUdpTest.cpp` |
+| The answer to a write that crosses a value of the host reads the value under the lock of the sends, and leaves after a value the host sent meanwhile | both servers: `answer_crossing` | .23 | CHANGELOG, `[2.1.0+prism.23]` | `[crossing-answer-order]` of `tests/Network/ReproWebSocketTest.cpp` |
 | Discovery under Windows in a session neither interactive nor a service (ssh, a scheduled task), when Bonjour runs | Servus | .23 | CHANGELOG, `[2.1.0+prism.23]` | `tests/Network/ServusWindowsTest.cpp` |
-| The PRISM OSCQuery specification 1.1.0: rule R17, a server that caps its rate keeps its interval after a client's write | `spec/rules.md` | .23 | `spec/rules.md`; CHANGELOG, `[2.1.0+prism.23]` | no frame: none of the servers the runners replay can show it |
+| The PRISM OSCQuery specification 1.2.0: rule R17, a server that caps its rate keeps its interval after a client's write, and its frames | `spec/rules.md`, `spec/frames/server/r17-*` | .23 | `spec/rules.md`, `spec/conformance.md`; CHANGELOG, `[2.1.0+prism.23]` | the frames `server/r17-*` on ossia-juce (`ossia_JuceSpecFramesTest`) and `[r17]` of `tests/Juce/JuceTest.cpp`; not applicable to the asio and classic servers, which do not cap their rate |
 | How the PRISM products and the releases build this library | `tools/prism/` | .21 | [`tools/prism/README.md`](tools/prism/README.md) | `tools/prism/test.sh` |
 | A release built from a branch of another name, with the submodules of the tree, and with files added on purpose | `tools/prism/release.sh`: `--branch`, `--added` | .22 | [`tools/prism/README.md`](tools/prism/README.md) | no automated test; the release of `2.1.0+prism.22` |
 
 
 ### Differences from ossia 2.1.0
 
-State on 2026-12-12, `2.1.0+prism.23`; the changes of the Unity package and of the C API are in the [CHANGELOG](CHANGELOG.md). "Fixed" means fixed in ossia-prism, not in ossia.
+State on 2026-12-13, `2.1.0+prism.23`; the changes of the Unity package and of the C API are in the [CHANGELOG](CHANGELOG.md). "Fixed" means fixed in ossia-prism, not in ossia.
 
 Since `2.1.0+prism.14` the base is not ossia 2.1.0 as released but its pull request [ossia#876](https://github.com/ossia/libossia/pull/876): the WebSocket server and client are Boost.Beast, `websocket_server.hpp` and `websocket_client.hpp` are gone, and the sockets speak IPv6, except the OSCQuery server, which listens on IPv4 as in ossia 2.1.0 (a client that came over IPv6 got no values, the OSC side being IPv4; the dual stack stays behind `set_dual_stack`, which nothing of the packages sets). Every difference below is a difference from ossia, not from that branch, and each one is on it with its test; the CHANGELOG, `[2.1.0+prism.14]`, says which of them had to be written again for it.
 
