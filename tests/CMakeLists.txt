@@ -207,6 +207,11 @@ if(OSSIA_PROTOCOL_OSCQUERY)
     # GetExtendedTcpTable: the client's connections, counted without lsof
     target_link_libraries(ossia_ReproLargeTreeTest PUBLIC iphlpapi)
   endif()
+  # set_max_tree_bytes of the client, and its tree read once HOST_INFO is
+  ossia_add_test(MirrorTreeLimitTest "${CMAKE_CURRENT_SOURCE_DIR}/Network/MirrorTreeLimitTest.cpp")
+  if(WIN32)
+    target_link_libraries(ossia_MirrorTreeLimitTest PUBLIC iphlpapi)
+  endif()
   # What the client reads and removes: value answers, cancelled reads, read
   # errors, bulk refresh, sliced removals; ossia-max's change batch
   ossia_add_test(ReproMirrorReadsTest

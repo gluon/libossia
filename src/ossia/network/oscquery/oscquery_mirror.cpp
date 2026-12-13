@@ -96,9 +96,12 @@ struct http_path_error
   void operator()(T& req)
   {
     req.close();
-    if(req.status() == 404)
+    if(req.body_too_large())
+      self.on_subtree_too_large(path, max_bytes);
+    else if(req.status() == 404)
       self.on_path_gone(path);
   }
+  std::size_t max_bytes{};
 };
 
 // The namespace could not be read: whoever waits for it knows at once
@@ -106,11 +109,16 @@ struct http_namespace_error
 {
   oscquery_mirror_protocol& self;
 
+  std::size_t max_bytes{};
+
   template <typename T>
   void operator()(T& req)
   {
     req.close();
-    self.on_namespace_failed(req.status());
+    if(req.body_too_large())
+      self.on_namespace_too_large(max_bytes);
+    else
+      self.on_namespace_failed(req.status());
   }
   // 204 for the tree: there is none to wait for
   template <typename T>
@@ -382,6 +390,9 @@ struct oscquery_mirror_protocol::http_queues
     bool name_space{};
   };
   std::optional<tree_reading> tree_current;
+  // HOST_INFO answered or failed: the tree is read from then on, so that
+  // get_host_info() is settled when update_async's future is
+  bool host_info_done{};
   // The server answered it; it is under way until its answer is applied
   bool tree_answered{};
   std::deque<tree_reading> tree_pending;
@@ -563,6 +574,7 @@ void oscquery_mirror_protocol::queue_value_request(std::string target)
 
 void oscquery_mirror_protocol::queue_host_info_request()
 {
+  m_hostInfoRead.store(false, std::memory_order_release);
   {
     std::lock_guard lock{m_queues->mutex};
     if(!m_queues->alive)
@@ -632,7 +644,7 @@ void oscquery_mirror_protocol::pump_value_queue()
   // Once the connections are gone (alive false), this is not touched again
   auto finished = [this, weak = std::weak_ptr<http_queues>{queues},
                    read_of = next.read ? next.read->address : std::string{},
-                   was_read = bool(next.read)] {
+                   was_read = bool(next.read), was_host_info = next.host_info] {
     auto q = weak.lock();
     if(!q)
       return;
@@ -643,8 +655,13 @@ void oscquery_mirror_protocol::pump_value_queue()
       q->value_busy = false;
       if(was_read)
         q->read_done(read_of);
+      if(was_host_info)
+        q->host_info_done = true;
     }
     pump_value_queue();
+    // The tree waited for it
+    if(was_host_info)
+      pump_tree_queue();
   };
   if(next.read)
   {
@@ -1036,7 +1053,8 @@ void oscquery_mirror_protocol::pump_tree_queue()
   http_queues::tree_reading next;
   {
     std::lock_guard lock{queues->mutex};
-    if(!queues->alive || queues->tree_current || queues->tree_pending.empty())
+    if(!queues->alive || !queues->host_info_done || queues->tree_current
+       || queues->tree_pending.empty())
       return;
     queues->tree_current = std::move(queues->tree_pending.front());
     queues->tree_answered = false;
@@ -1055,12 +1073,14 @@ void oscquery_mirror_protocol::pump_tree_queue()
     }
     pump_tree_queue();
   };
+  const std::size_t max_bytes = max_tree_bytes();
   if(next.name_space)
   {
     using request = ossia::net::http_get_request<http_namespace_answer, http_namespace_error>;
     auto hrq = std::make_shared<request>(
-        http_namespace_answer{*this}, http_namespace_error{*this}, m_http->context,
-        m_httpHost, next.path);
+        http_namespace_answer{*this}, http_namespace_error{*this, max_bytes},
+        m_http->context, m_httpHost, next.path);
+    hrq->set_body_limit(max_bytes);
     hrq->on_finished(std::move(finished));
     hrq->resolve(m_httpHost, m_queryPort);
   }
@@ -1068,8 +1088,9 @@ void oscquery_mirror_protocol::pump_tree_queue()
   {
     using request = ossia::net::http_get_request<http_path_answer, http_path_error>;
     auto hrq = std::make_shared<request>(
-        http_path_answer{*this, next.path}, http_path_error{*this, next.path},
+        http_path_answer{*this, next.path}, http_path_error{*this, next.path, max_bytes},
         m_http->context, m_httpHost, next.path);
+    hrq->set_body_limit(max_bytes);
     hrq->on_finished(std::move(finished));
     hrq->resolve(m_httpHost, m_queryPort);
   }
@@ -1295,6 +1316,38 @@ void oscquery_mirror_protocol::on_namespace_failed(unsigned int status)
   {
     // A namespace nobody waits for any more
   }
+}
+
+tree_too_large_error::tree_too_large_error(const std::string& host, std::size_t max)
+    : ossia::connection_error{"the tree of " + host + " is larger than " + std::to_string(max) + " bytes"}
+    , max_bytes{max}
+{
+}
+
+tree_too_large_error::~tree_too_large_error() = default;
+
+void oscquery_mirror_protocol::on_namespace_too_large(std::size_t max_bytes)
+{
+  ossia::logger().error(
+      "the tree of {} is larger than {} bytes: not read", m_queryHost, max_bytes);
+  std::lock_guard lock{m_namespaceMutex};
+  try
+  {
+    m_namespacePromise.set_exception(
+        std::make_exception_ptr(tree_too_large_error{m_queryHost, max_bytes}));
+  }
+  catch(const std::future_error&)
+  {
+    // A namespace nobody waits for any more
+  }
+}
+
+void oscquery_mirror_protocol::on_subtree_too_large(
+    const std::string& path, std::size_t max_bytes)
+{
+  ossia::logger().error(
+      "the tree at {} of {} is larger than {} bytes: not read", path, m_queryHost,
+      max_bytes);
 }
 
 void oscquery_mirror_protocol::on_path_gone(const std::string& path)
@@ -2188,6 +2241,7 @@ void oscquery_mirror_protocol::on_host_info(const rapidjson::Value& data)
     std::lock_guard lock{m_host_info_mutex};
     m_host_info = info;
   }
+  m_hostInfoRead.store(true, std::memory_order_release);
   // From here on, the copy: get_host_info() reads m_host_info on other threads
   const auto declares = [&info](std::string_view extension) {
     auto it = info.extensions.find(extension);

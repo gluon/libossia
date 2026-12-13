@@ -5,6 +5,7 @@
 #include <ossia/detail/lockfree_queue.hpp>
 #include <ossia/network/base/listening.hpp>
 #include <ossia/network/base/protocol.hpp>
+#include <ossia/network/exceptions.hpp>
 #include <ossia/network/oscquery/host_info.hpp>
 #include <ossia/network/value/value.hpp>
 
@@ -43,6 +44,19 @@ namespace oscquery
 struct osc_outbound_visitor;
 struct http_client_context;
 struct http_responder;
+
+/**
+ * The tree of a server, read by an oscquery_mirror_protocol, is larger than
+ * its set_max_tree_bytes(): update_async's future gets it. A
+ * connection_error, so that a caller that catches those catches it too;
+ * what() names the host and the limit.
+ */
+struct OSSIA_EXPORT tree_too_large_error final : public ossia::connection_error
+{
+  tree_too_large_error(const std::string& host, std::size_t max_bytes);
+  ~tree_too_large_error() override;
+  std::size_t max_bytes{};
+};
 
 class OSSIA_EXPORT oscquery_mirror_protocol final : public ossia::net::protocol_base
 {
@@ -225,6 +239,35 @@ public:
   bool get_zombie_on_remove() const noexcept { return m_zombie_on_remove; }
 
   host_info get_host_info() const noexcept;
+  //! The server answered HOST_INFO with an object, since the last connect():
+  //! get_host_info() holds what it said. Every member of HOST_INFO is
+  //! optional, NAME included. The tree is read only once HOST_INFO is
+  //! answered or failed: when update_async's future is ready, with a value or
+  //! an exception, this is settled.
+  bool host_info_read() const noexcept
+  {
+    return m_hostInfoRead.load(std::memory_order_acquire);
+  }
+
+  /**
+   * The largest JSON of the tree the mirror reads, in bytes: the namespace
+   * that update() and update_async() read, and the subtree it reads after a
+   * PATH_ADDED or a PATH_CHANGED. A larger one is not read past the limit, nor
+   * past its header when the server gives its Content-Length, and nothing is
+   * built from it: update_async's future gets a tree_too_large_error, and a
+   * subtree is left as it was, with an error in the log. 256 MiB by default,
+   * the limit the mirror always had. Set it before the device; it may be
+   * changed at any time, for the readings that start after.
+   */
+  static constexpr std::size_t default_max_tree_bytes = std::size_t(256) << 20;
+  void set_max_tree_bytes(std::size_t bytes) noexcept
+  {
+    m_maxTreeBytes.store(bytes, std::memory_order_relaxed);
+  }
+  std::size_t max_tree_bytes() const noexcept
+  {
+    return m_maxTreeBytes.load(std::memory_order_relaxed);
+  }
 
   //! The UDP port bound for OSC, the one the system chose for port 0; 0
   //! before connect()
@@ -252,6 +295,9 @@ private:
   void on_path_gone(const std::string& path);
   // The namespace could not be read: update_async's future gets the error
   void on_namespace_failed(unsigned int status);
+  // The namespace, or a subtree, larger than max_tree_bytes()
+  void on_namespace_too_large(std::size_t max_bytes);
+  void on_subtree_too_large(const std::string& path, std::size_t max_bytes);
   bool on_BinaryWSMessage(connection_handler hdl, const std::string& message);
   void
   on_OSCMessage(const oscpack::ReceivedMessage& m, const oscpack::IpEndpointName& ip);
@@ -465,6 +511,8 @@ private:
   std::unique_ptr<http_client_context> m_http;
   host_info m_host_info;
   mutable std::mutex m_host_info_mutex;
+  std::atomic_bool m_hostInfoRead{};
+  std::atomic<std::size_t> m_maxTreeBytes{default_max_tree_bytes};
 
   ossia::net::message_origin_identifier m_id;
 

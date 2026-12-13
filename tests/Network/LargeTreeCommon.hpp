@@ -361,6 +361,11 @@ public:
   double host_ms_per_tree_reading = 0;
   unsigned root_status = 200;
   std::atomic_bool hold_root{false};
+  // HOST_INFO answered with this status; held, it is answered only by
+  // release_host_info()
+  unsigned host_info_status = 200;
+  std::atomic_bool hold_host_info{false};
+  void release_host_info();
   std::atomic_bool distinct_values{false};
   std::atomic<double> value_ms{0};
   // Every text message of a WebSocket, on the network thread: unset, they
@@ -484,6 +489,7 @@ private:
   std::vector<std::weak_ptr<ws_session>> sessions;
   std::mutex held_mutex;
   std::vector<std::shared_ptr<void>> held;
+  std::vector<std::pair<std::shared_ptr<http_session>, std::string>> held_host_info;
 };
 
 class bench_server::ws_session : public std::enable_shared_from_this<ws_session>
@@ -579,6 +585,8 @@ private:
 
 class bench_server::http_session : public std::enable_shared_from_this<http_session>
 {
+  friend class bench_server;
+
 public:
   http_session(bench_server& s, tcp::socket&& sock)
       : srv{s}
@@ -642,6 +650,15 @@ private:
       body = "{\"NAME\":\"large_tree\",\"OSC_PORT\":" + std::to_string(srv.osc_port)
              + ",\"OSC_TRANSPORT\":\"UDP\",\"EXTENSIONS\":{\"ACCESS\":true,\"VALUE\":true,"
                "\"RANGE\":true,\"TYPE\":true,\"LISTEN\":true,\"PATH_CHANGED\":true}}";
+      status = srv.host_info_status;
+      if(status != 200)
+        body.clear();
+      else if(srv.hold_host_info)
+      {
+        std::lock_guard lock{srv.held_mutex};
+        srv.held_host_info.emplace_back(shared_from_this(), std::move(body));
+        return;
+      }
     }
     else if(query == "VALUE")
     {
@@ -723,6 +740,17 @@ private:
   bool http{true};
 };
 
+inline void bench_server::release_host_info()
+{
+  hold_host_info = false;
+  std::lock_guard lock{held_mutex};
+  for(auto& [session, body] : held_host_info)
+    asio::post(session->stream.get_executor(), [s = session, b = std::move(body)]() mutable {
+      s->write(200, std::move(b));
+    });
+  held_host_info.clear();
+}
+
 inline void bench_server::accept()
 {
   acceptor.async_accept(asio::make_strand(ioc), [this](beast::error_code ec, tcp::socket sock) {
@@ -758,6 +786,7 @@ inline void bench_server::stop()
       s->close();
     std::lock_guard l2{held_mutex};
     held.clear();
+    held_host_info.clear();
   });
   ioc.stop();
   if(net.joinable())

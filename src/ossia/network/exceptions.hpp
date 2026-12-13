@@ -27,7 +27,7 @@ struct OSSIA_EXPORT parse_error final : public std::runtime_error
  *
  * Means that a connection could not be established.
  */
-struct OSSIA_EXPORT connection_error final : public std::runtime_error
+struct OSSIA_EXPORT connection_error : public std::runtime_error
 {
   connection_error(std::string e)
       : std::runtime_error(std::move(e))

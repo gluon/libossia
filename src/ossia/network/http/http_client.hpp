@@ -10,6 +10,7 @@
 #include <boost/beast/core.hpp>
 #include <boost/beast/http.hpp>
 
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <string>
@@ -119,6 +120,13 @@ public:
 
   //! What failed, for Err: the network error, or "status code N"
   const std::string& error() const noexcept { return m_error; }
+
+  //! The largest body read, in bytes, 256 MiB by default. Set before
+  //! resolve(). A larger body is not read past the limit, nor past its header
+  //! when its Content-Length says so: Err is called, and body_too_large() is
+  //! then true.
+  void set_body_limit(std::uint64_t bytes) noexcept { m_bodyLimit = bytes; }
+  bool body_too_large() const noexcept { return m_bodyTooLarge; }
   //! host:port and path
   const std::string& target() const noexcept { return m_target; }
 
@@ -190,9 +198,9 @@ private:
       return;
     }
     m_stream.expires_after(std::chrono::seconds(30));
-    // Use an explicit parser with a generous body limit: OSCQuery namespace
-    // dumps regularly exceed Beast's default 1 MiB cap.
-    m_parser.body_limit(256u * 1024u * 1024u);
+    // An explicit limit: OSCQuery namespace dumps regularly exceed Beast's
+    // default 1 MiB cap.
+    m_parser.body_limit(m_bodyLimit);
     boost::beast::http::async_read(
         m_stream, m_buffer, m_parser,
         [self = this->shared_from_this()](
@@ -206,6 +214,13 @@ private:
     if(ec && ec != boost::beast::http::error::end_of_stream
        && ec != boost::asio::error::eof)
     {
+      if(ec == boost::beast::http::error::body_limit)
+      {
+        m_bodyTooLarge = true;
+        close();
+        fail("the body is larger than " + std::to_string(m_bodyLimit) + " bytes");
+        return;
+      }
       fail(ec.message());
       return;
     }
@@ -251,6 +266,8 @@ private:
   Err m_err;
   std::string m_error;
   std::function<void()> m_finished;
+  std::uint64_t m_bodyLimit{256u * 1024u * 1024u};
+  bool m_bodyTooLarge{};
 };
 
 }
