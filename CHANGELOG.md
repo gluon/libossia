@@ -84,8 +84,9 @@ of the answer to a crossing write only.
   its header when the server gives its length, and nothing is built from
   it: `update_async()`'s future gets an `ossia::oscquery::tree_too_large_error`,
   a `connection_error`, and a subtree stays as it was. `host_info_read()`
-  says whether the server answered `HOST_INFO`. For a host that bounds the
-  memory a server can make it take, as PRISM Automation does.
+  says whether the server answered `HOST_INFO`; asked at the same time as the
+  tree, as before, its answer may be read after the tree. For a host that
+  bounds the memory a server can make it take, as PRISM Automation does.
   `tests/Network/MirrorTreeLimitTest.cpp`.
 - OSCQuery client: `set_max_tree_leaves(n)`, none by default: a tree with
   more leaves (nodes with a `TYPE`), counted on its JSON before any node is
@@ -108,10 +109,6 @@ of the answer to a crossing write only.
   main thread take turns: a value a client sends while a parameter is
   removed is applied before the removal, never on the parameter being
   removed. `ARemovalWaitsForAValueBeingApplied`.
-- OSCQuery client: the tree is read once the server has answered
-  `HOST_INFO`, or failed to: `get_host_info()` and `host_info_read()` are
-  settled when `update_async()`'s future is, whatever its outcome. The two
-  requests went at once; the tree now waits for one more answer.
 - `ossia::connection_error` is no longer `final`, so that
   `tree_too_large_error` derives from it.
 - `tools/prism/oscquery-submodules.txt` lists dnssd, within Servus, which

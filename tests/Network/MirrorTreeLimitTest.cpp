@@ -40,25 +40,37 @@ struct polled_mirror
     dev = std::make_unique<ossia::net::generic_device>(std::move(p), "limit");
   }
 
+  // Polls until done() is true, ms at most, counted on the clock and not in
+  // steps: a sleep lasts longer than asked, under Windows most of all
+  template <typename F>
+  bool poll_until_true(F done, int ms)
+  {
+    const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
+    for(;;)
+    {
+      mirror->run_commands_for(std::chrono::milliseconds(5));
+      if(done())
+        return true;
+      if(std::chrono::steady_clock::now() >= end)
+        return false;
+      std::this_thread::sleep_for(5ms);
+    }
+  }
   // Polls until f is ready, ms at most
   bool poll_until(std::future<void>& f, int ms)
   {
-    for(int t = 0; t < ms; t += 5)
-    {
-      mirror->run_commands_for(std::chrono::milliseconds(5));
-      if(f.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
-        return true;
-      std::this_thread::sleep_for(5ms);
-    }
-    return false;
+    return poll_until_true(
+        [&f] { return f.wait_for(std::chrono::seconds(0)) == std::future_status::ready; },
+        ms);
+  }
+  // Polls until HOST_INFO is read, ms at most
+  bool poll_until_host_info(int ms)
+  {
+    return poll_until_true([this] { return mirror->host_info_read(); }, ms);
   }
   void poll_for(int ms)
   {
-    for(int t = 0; t < ms; t += 5)
-    {
-      mirror->run_commands_for(std::chrono::milliseconds(5));
-      std::this_thread::sleep_for(5ms);
-    }
+    poll_until_true([] { return false; }, ms);
   }
   long tracks()
   {
@@ -127,8 +139,8 @@ TEST_CASE("Mirror tree limit: a tree larger than the limit is refused", "[mirror
     }
     CHECK(caught);
     CHECK(m.tracks() == -1);
-    // HOST_INFO was answered before
-    CHECK(m.mirror->host_info_read());
+    // HOST_INFO, asked with the tree, is read all the same
+    CHECK(m.poll_until_host_info(5000));
     CHECK(m.mirror->get_host_info().name == "large_tree");
   }
 
@@ -166,8 +178,7 @@ TEST_CASE("Mirror tree limit: a subtree larger than the limit is not read", "[mi
   // A track more, over the limit: /tracks is read and refused
   tree.present = 2;
   srv.path_changed("/tracks");
-  for(int t = 0; t < 5000 && srv.count("/tracks") < 1; t += 5)
-    m.poll_for(5);
+  m.poll_until_true([&] { return srv.count("/tracks") >= 1; }, 5000);
   REQUIRE(srv.count("/tracks") == 1);
   m.poll_for(500);
   CHECK(m.tracks() == 1);
@@ -175,31 +186,32 @@ TEST_CASE("Mirror tree limit: a subtree larger than the limit is not read", "[mi
   // The limit raised: the same reading builds it
   m.mirror->set_max_tree_bytes(ossia::oscquery::oscquery_mirror_protocol::default_max_tree_bytes);
   srv.path_changed("/tracks");
-  for(int t = 0; t < 5000 && m.tracks() < 2; t += 5)
-    m.poll_for(5);
+  m.poll_until_true([&] { return m.tracks() >= 2; }, 5000);
   CHECK(m.tracks() == 2);
 }
 
-TEST_CASE("Mirror tree limit: the tree is read once HOST_INFO is answered", "[mirror-tree-limit]")
+TEST_CASE("Mirror tree limit: the tree does not wait for HOST_INFO", "[mirror-tree-limit]")
 {
   synthetic_tree tree{small_shape(1)};
   bench_server srv{tree, 0};
   srv.hold_host_info = true;
 
+  // Both asked at once: a server that holds HOST_INFO, or a client slow to
+  // reach it (::1 tried before 127.0.0.1 under Windows), does not hold the
+  // tree back
   polled_mirror m{srv.url(), 0};
   auto f = m.mirror->update_async(m.dev->get_root_node());
-  CHECK_FALSE(m.poll_until(f, 500));
-  CHECK(srv.count("/") == 0);
-  CHECK_FALSE(m.mirror->host_info_read());
-
-  srv.release_host_info();
-  REQUIRE(m.poll_until(f, 5000));
-  // Settled with the future
-  CHECK(m.mirror->host_info_read());
-  CHECK(m.mirror->get_host_info().name == "large_tree");
+  REQUIRE(m.poll_until(f, 500));
   CHECK_NOTHROW(f.get());
+  CHECK(srv.count("/") == 1);
+  CHECK_FALSE(m.mirror->host_info_read());
   m.poll_for(200);
   CHECK(m.tracks() == 1);
+
+  // Its answer, when it comes, is taken
+  srv.release_host_info();
+  CHECK(m.poll_until_host_info(5000));
+  CHECK(m.mirror->get_host_info().name == "large_tree");
 }
 
 TEST_CASE("Mirror tree limit: a server without HOST_INFO has its tree read", "[mirror-tree-limit]")
@@ -250,7 +262,7 @@ TEST_CASE("Mirror tree limit: a tree with more leaves than the limit is not buil
     CHECK(caught);
     m.poll_for(200);
     CHECK(m.tracks() == -1);
-    CHECK(m.mirror->host_info_read());
+    CHECK(m.poll_until_host_info(5000));
   }
 
   // As many leaves as the limit: built
@@ -286,15 +298,13 @@ TEST_CASE("Mirror tree limit: a subtree with more leaves than the limit is not b
 
   tree.present = 2;
   srv.path_changed("/tracks");
-  for(int t = 0; t < 5000 && srv.count("/tracks") < 1; t += 5)
-    m.poll_for(5);
+  m.poll_until_true([&] { return srv.count("/tracks") >= 1; }, 5000);
   REQUIRE(srv.count("/tracks") == 1);
   m.poll_for(500);
   CHECK(m.tracks() == 1);
 
   m.mirror->set_max_tree_leaves(0);
   srv.path_changed("/tracks");
-  for(int t = 0; t < 5000 && m.tracks() < 2; t += 5)
-    m.poll_for(5);
+  m.poll_until_true([&] { return m.tracks() >= 2; }, 5000);
   CHECK(m.tracks() == 2);
 }

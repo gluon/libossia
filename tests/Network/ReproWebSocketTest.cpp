@@ -970,10 +970,20 @@ TEST_CASE("Mirror: a HOST_INFO without OSC_TRANSPORT means UDP", "[host-info-no-
   REQUIRE(m.updated);
   REQUIRE(m.wait([&] { return m.alive("/f"); }));
   const bool streams = m.wait([&] { return s.count_received("START_OSC_STREAMING") > 0; }, 2000);
-  m.node("/f")->get_parameter()->push_value(0.75f);
-  const bool over_udp = sink.wait_messages(1, 1000);
-  std::printf("host-info-no-transport: START_OSC_STREAMING sent %d, the client's write came over UDP %d\n",
-              int(streams), int(over_udp));
+  // The client's writes leave over UDP once those that wait on its WebSocket
+  // have left, which may be a little after the server reads
+  // START_OSC_STREAMING: a write made then goes over the WebSocket, in its
+  // order. Written again until one comes over UDP, 2 s at most.
+  bool over_udp = false;
+  int writes = 0;
+  while(writes < 20 && !over_udp)
+  {
+    m.node("/f")->get_parameter()->push_value(0.75f + 0.01f * float(writes));
+    writes++;
+    over_udp = sink.wait_messages(1, 100);
+  }
+  std::printf("host-info-no-transport: START_OSC_STREAMING sent %d, a write of the client came over UDP %d, after %d write(s)\n",
+              int(streams), int(over_udp), writes);
   CHECK(streams);
   CHECK(over_udp);
 }

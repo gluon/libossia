@@ -391,9 +391,6 @@ struct oscquery_mirror_protocol::http_queues
     bool name_space{};
   };
   std::optional<tree_reading> tree_current;
-  // HOST_INFO answered or failed: the tree is read from then on, so that
-  // get_host_info() is settled when update_async's future is
-  bool host_info_done{};
   // The server answered it; it is under way until its answer is applied
   bool tree_answered{};
   std::deque<tree_reading> tree_pending;
@@ -645,7 +642,7 @@ void oscquery_mirror_protocol::pump_value_queue()
   // Once the connections are gone (alive false), this is not touched again
   auto finished = [this, weak = std::weak_ptr<http_queues>{queues},
                    read_of = next.read ? next.read->address : std::string{},
-                   was_read = bool(next.read), was_host_info = next.host_info] {
+                   was_read = bool(next.read)] {
     auto q = weak.lock();
     if(!q)
       return;
@@ -656,13 +653,8 @@ void oscquery_mirror_protocol::pump_value_queue()
       q->value_busy = false;
       if(was_read)
         q->read_done(read_of);
-      if(was_host_info)
-        q->host_info_done = true;
     }
     pump_value_queue();
-    // The tree waited for it
-    if(was_host_info)
-      pump_tree_queue();
   };
   if(next.read)
   {
@@ -1054,8 +1046,7 @@ void oscquery_mirror_protocol::pump_tree_queue()
   http_queues::tree_reading next;
   {
     std::lock_guard lock{queues->mutex};
-    if(!queues->alive || !queues->host_info_done || queues->tree_current
-       || queues->tree_pending.empty())
+    if(!queues->alive || queues->tree_current || queues->tree_pending.empty())
       return;
     queues->tree_current = std::move(queues->tree_pending.front());
     queues->tree_answered = false;

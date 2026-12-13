@@ -252,9 +252,10 @@ public:
   host_info get_host_info() const noexcept;
   //! The server answered HOST_INFO with an object, since the last connect():
   //! get_host_info() holds what it said. Every member of HOST_INFO is
-  //! optional, NAME included. The tree is read only once HOST_INFO is
-  //! answered or failed: when update_async's future is ready, with a value or
-  //! an exception, this is settled.
+  //! optional, NAME included. May be read from any thread. HOST_INFO and the
+  //! tree are asked at once, and neither waits for the other: when
+  //! update_async's future is ready, HOST_INFO may still be on its way, and
+  //! this becomes true when its answer is read.
   bool host_info_read() const noexcept
   {
     return m_hostInfoRead.load(std::memory_order_acquire);
