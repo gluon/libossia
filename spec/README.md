@@ -44,6 +44,7 @@ This folder has its own version, in [VERSION](VERSION), and its own tags, `spec/
 
 - A new frame, or a rule made more precise without changing what passes: a minor version.
 - A frame that changes what it expects, or a change of the format that a runner must follow: a major version.
+- A frame corrected so that it no longer fails a client the rules allow, and fails nothing that passed: a patch version.
 
 ## License
 

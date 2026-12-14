@@ -4,6 +4,17 @@ All notable changes to **ossia-prism**, the Max package built from this reposito
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow [Semantic Versioning](https://semver.org/) as `UPSTREAM+prism.N`: the ossia version the package is built from, then the number of the ossia-prism release on top of it.
 
+## [Unreleased]
+
+### Fixed
+
+- `spec/` 1.2.1: `client/r13-osc-port-followed` waits 200 ms after each
+  `START_OSC_STREAMING` before the client writes. That message shows the
+  client has read `HOST_INFO`, not that it writes over UDP yet: the client of
+  this repository switches to UDP once the writes waiting on its WebSocket
+  have left, and a write in between went over the WebSocket, which the frame
+  took for a client that does not follow `OSC_PORT`.
+
 ## [2.1.0+prism.23] - 2026-12-13
 
 Unity: any object exposed from code at a full address, and the addresses of a
