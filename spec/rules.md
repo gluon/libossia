@@ -164,6 +164,16 @@ The asio and classic servers of this repository and the server of prism-oscquery
 
 Frames: `server/r17-write-keeps-the-interval`, `server/r17-write-drops-the-held-value`. They need `host.interval`: the runner sets an interval of 2 s, long enough for a value that waits to be told from one that leaves at once.
 
+## R18. Binding writes nothing
+
+A client sends a value to the server only when the user or the host changes it. Binding a leaf of the server to a control of the host (a channel in TouchDesigner, a slot of a plugin, an `ossia.remote` in Max, an attribute in Unity) must send no value, and neither must opening a session again. None of these is a change, and none leaves:
+
+- a value the client reads, in the tree or after its `LISTEN` (R7), or receives from the server: it is applied (R12), the first one like the others;
+- the value the control of the host held before the binding;
+- the last value the client wrote before its session closed.
+
+Frames: `client/r18-binding-writes-nothing`. After each binding it waits 2 s for a value that must not come, several ticks of any host, and it checks that a change of the host still leaves.
+
 ## Found by the frames, not decided
 
 Differences the frames brought out, on which no rule is decided, or decided for one implementation only. Each frame says in its `note` what is proposed and what is decided.

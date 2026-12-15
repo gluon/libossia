@@ -38,7 +38,7 @@ Everything runs on the loopback, `127.0.0.1`, on ports chosen at run time.
 |---|---|
 | `frame` | version of the format: `1` |
 | `id` | the file name without `.json`; starts with the rule, `r04-` |
-| `rule` | `R1` to `R17` |
+| `rule` | `R1` to `R18` |
 | `title` | what the frame checks, one sentence |
 | `role` | `server` or `client`: what the implementation is |
 | `kind` | absent for a rule; `case` for one precise situation in which implementations were found to differ; `observation` for a frame that records and judges nothing; `manual` for a frame no runner can replay alone |

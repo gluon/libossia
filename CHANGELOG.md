@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `spec/` 1.3.0: rule R18, binding writes nothing. Binding a leaf to a
+  control of the host, or opening a session again, sends no value to the
+  server; only a change of the user or of the host leaves. Its frame,
+  `client/r18-binding-writes-nothing`, binds a leaf whose first value differs
+  from the tree's, waits 2 s for a write that must not come, checks that a
+  change of the host leaves, then does the same after the session is opened
+  again.
+
 ### Fixed
 
 - `spec/` 1.2.1: `client/r13-osc-port-followed` waits 200 ms after each

@@ -13,6 +13,7 @@ Replayed on 2026-11-29 on macOS 15.7.7 arm64, frames of spec 1.0.0, both runners
 - **asio**, **classic**, **mirror**: the two servers and the client of this repository, with the sources of branch `prism/prism.21-correctifs2` at `92ba67e`, replayed by `tests/Network/SpecFramesTest.cpp`. asio is the server of the Max and Unity packages, classic the server of the C API.
 - **ossia-juce**: the JUCE module of this repository (`src/ossia-juce`), replayed on 2026-12-02 on macOS 15.7.7 arm64 with the sources of branch `prism/ossia-juce` at `b19e6a63020`. The runner is `tests/Network/SpecFramesTest.cpp` built again with the adapter `tests/Juce/JuceSpecAdapter.hpp` (`ossia_JuceSpecFramesTest`). The tree of each frame becomes the JUCE parameters of a processor; "host set" is a host changing a parameter from its own thread, and the writes of clients are applied later on the message thread, which the adapter can hold (host.deferred_writes). JUCE has no write-only parameter: the adapter makes a write-only number a value node of the module (`add_value` with `access::write`). An impulse a client and the host both send has no equivalent (a trigger of the module goes from clients to the audio thread only): those frames are n/a, as are those that need host.set_many, host.touch, host.rename or host.remove, which the adapter does not offer.
 - **R17**, whose frames came with spec 1.2.0: replayed on 2026-12-12 on macOS 15.7.7 arm64 with the sources of branch `prism/ossia-juce-020` at `fb1cc77dc28`, ossia-juce by `ossia_JuceSpecFramesTest`, asio and classic by `ossia_SpecFramesTest`. The frames of R1, R2 and R12 gave the same results as in the table on ossia-juce at that commit. prism-oscquery has not replayed them.
+- **R18**, whose frame came with spec 1.3.0: replayed on 2026-12-15 on Linux x86_64 and on macOS arm64 (Darwin 27.2.1), with the sources of branch `prism/prism23` at the commit that adds it, whose client is that of `v2.1.0+prism.23`, the mirror by `ossia_SpecFramesTest`. prism-oscquery has not replayed it.
 - **prism-oscquery**: prism-oscquery 0.6.0 (branch `prism/spec` at `b753e27`, on `main` at `915941c`, frames of `d68cadab`, which are those of `prism/prism.21` at `ed87ff7`), its server `OscQueryServer` and its client `OscQueryClient`, Python 3.11, 3.12, 3.13 and 3.14 with the same results, on 2026-12-01, replayed by its `tests/spec/`.
 
 `pass`: every step passed. **fail**: a step failed; the reason is under [What fails](#what-fails). `pass or` **fail**: a race makes the frame fail on some runs only. `n/a`: the adapter of that implementation cannot give what the frame needs, named after the colon. `manual`: a procedure followed by hand, replayed by no runner. `not replayed`: the frame is newer than the replay of that implementation. `observed: yes` or `no`: an observation, which judges nothing. A frame marked *case* checks one situation in which implementations were found to differ; where its expected result is proposed and not decided, the frame says so in its `note`, and a failure there is a difference to settle, not yet a fault.
@@ -105,6 +106,7 @@ This table is the record of one replay; the lists the runners check on every run
 | R16 | `r16-any-frame-answers-the-ping` |  | pass | pass |
 | R16 | `r16-device-at-rest-is-kept` |  | pass | pass |
 | R16 | `r16-silent-device-is-left` |  | pass | pass |
+| R18 | `r18-binding-writes-nothing` |  | pass | not replayed |
 
 ## Totals
 
@@ -112,7 +114,7 @@ This table is the record of one replay; the lists the runners check on every run
 |---|---|---|---|---|---|
 | asio | 39 | 0 | 5 | 4 | 1 |
 | classic | 39 | 0 | 5 | 4 | 1 |
-| mirror | 28 | 0 | 0 | 0 | 0 |
+| mirror | 29 | 0 | 0 | 0 | 0 |
 | prism-oscquery | 69 | 0 | 1 | 4 | 1 |
 | ossia-juce | 35 | 0 | 9 | 4 | 1 |
 
