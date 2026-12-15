@@ -172,7 +172,7 @@ A client sends a value to the server only when the user or the host changes it. 
 - the value the control of the host held before the binding;
 - the last value the client wrote before its session closed.
 
-Frames: `client/r18-binding-writes-nothing`. After each binding it waits 2 s for a value that must not come, several ticks of any host, and it checks that a change of the host still leaves.
+Frames: `client/r18-binding-writes-nothing`, for a client that follows the leaf it binds, and `client/r18-binding-a-writer-writes-nothing` (needs `client.bind`), for a client that writes and follows no value, such as a slot of a plugin. After each binding they wait 2 s for a value that must not come, several ticks of any host, and they check that a change of the host still leaves.
 
 ## Found by the frames, not decided
 

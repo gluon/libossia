@@ -16,7 +16,7 @@
     "note": {"type": "string"},
     "needs": {
       "type": "array",
-      "items": {"enum": ["host.set_many", "host.tick", "host.touch", "host.rename", "host.remove", "host.add", "host.deferred_writes", "host.interval", "client.udp"]}
+      "items": {"enum": ["host.set_many", "host.tick", "host.touch", "host.rename", "host.remove", "host.add", "host.deferred_writes", "host.interval", "client.udp", "client.bind"]}
     },
     "tree": {
       "type": "object",
@@ -167,7 +167,7 @@
           "required": ["client"],
           "additionalProperties": false,
           "properties": {
-            "client": {"enum": ["connect", "disconnect", "listen", "set", "expect"]},
+            "client": {"enum": ["connect", "disconnect", "listen", "bind", "set", "expect"]},
             "address": {"type": "string"},
             "value": {"type": "array"},
             "within_ms": {"$ref": "#/$defs/ms"}

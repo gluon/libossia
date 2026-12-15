@@ -1266,7 +1266,7 @@ struct classic_adapter final : server_adapter
 // The client of this repository, connected to the device of a frame.
 struct mirror_adapter
 {
-  std::set<std::string> provides{"client.udp"};
+  std::set<std::string> provides{"client.udp", "client.bind"};
   std::unique_ptr<ossia::net::generic_device> dev;
   ossia::oscquery::oscquery_mirror_protocol* mirror{};
 
@@ -1289,6 +1289,9 @@ struct mirror_adapter
   {
     parameter_at(dev->get_root_node(), address).add_callback([](const ossia::value&) {});
   }
+  // A control of a host follows the leaf it is bound to, as ossia.remote in
+  // Max and a Remote in Unity do: binding is listening
+  void bind(const std::string& address) { listen(address); }
   void set(const std::string& address, const values& v)
   {
     auto& p = parameter_at(dev->get_root_node(), address);
@@ -2141,6 +2144,14 @@ inline void replay_client(const json& frame, Adapter& adapter, const std::functi
           adapter.disconnect();
         else if(what == "listen")
           adapter.listen(address);
+        else if(what == "bind")
+        {
+          // Only a frame that needs client.bind has this step
+          if constexpr(requires { adapter.bind(address); })
+            adapter.bind(address);
+          else
+            throw step_failed("this adapter binds no control");
+        }
         else if(what == "set")
           adapter.set(address, from_json(step["value"]));
         else if(what == "expect")
