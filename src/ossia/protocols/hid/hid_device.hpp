@@ -29,20 +29,41 @@ struct OSSIA_EXPORT hid_device_info
   uint16_t usage{};
   int interface_number{-1};
 
-  //! Human-readable, unique among the devices currently connected.
+  //! What the device's primary collection is, e.g. "keyboard", "mouse",
+  //! "vendor ff00"; empty when the usage is not a well-known one.
+  std::string kind() const;
+
+  //! Human-readable, e.g. "USB Receiver (keyboard)".
   std::string display_name() const;
 };
 
 OSSIA_EXPORT
 std::vector<hid_device_info> hid_enumerate(uint16_t vendor_id = 0, uint16_t product_id = 0);
 
-//! Increases each time a HID device is plugged or unplugged, where the platform
-//! can tell; 0 if it cannot.
+//! Every top-level collection: a device can appear several times, with the
+//! same path on Linux and macOS.
+OSSIA_EXPORT
+std::vector<hid_device_info> hid_enumerate_collections();
+
+enum class hid_default_kind : uint8_t
+{
+  keyboard,
+  mouse
+};
+
+//! The collections a default keyboard or mouse reads: every keyboard, or
+//! every mouse, once per path.
+OSSIA_EXPORT
+std::vector<hid_device_info>
+hid_default_sources(hid_default_kind kind, std::span<const hid_device_info> collections);
+
+//! Increases each time the set of connected HID devices changes, as seen by
+//! this call (each call enumerates); 0 if HID support is unavailable.
 OSSIA_EXPORT
 uint32_t hid_device_change_count();
 
-//! The raw report descriptor of a device. Only available on Linux (through
-//! sysfs); empty elsewhere or if it cannot be read.
+//! The raw report descriptor of a device: read from sysfs on Linux, from the
+//! device elsewhere. Empty if it cannot be read.
 OSSIA_EXPORT
 std::vector<uint8_t> hid_read_report_descriptor(std::string_view path);
 
@@ -54,13 +75,21 @@ struct hid_device_configuration
   uint16_t vendor_id{};
   uint16_t product_id{};
   int interface_number{-1};
-  //! 0 matches any.
+  //! The top-level collection; 0 matches any.
   uint16_t usage_page{};
+  uint16_t usage{};
 };
 
 //! Resolves a configuration to a currently connected device.
 OSSIA_EXPORT
 std::optional<hid_device_info> hid_find_device(const hid_device_configuration&);
+
+//! The device of a list a configuration resolves to. The list has one entry
+//! per top-level collection: a device can appear several times, with the
+//! same path on Linux and macOS.
+OSSIA_EXPORT
+std::optional<hid_device_info> hid_match_device(
+    std::span<const hid_device_info> devices, const hid_device_configuration&);
 
 /**
  * A HID device opened for reading and writing reports.
@@ -114,6 +143,7 @@ private:
   std::thread m_reader;
   std::atomic_bool m_running{false};
   mutable std::mutex m_io_mutex;
+  std::shared_ptr<void> m_rawinput;
 };
 
 }
