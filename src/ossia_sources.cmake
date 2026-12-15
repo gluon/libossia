@@ -28,6 +28,7 @@ set(API_HEADERS
     "${CMAKE_CURRENT_SOURCE_DIR}/ossia/detail/fmt.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/ossia/detail/for_each.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/ossia/detail/for_each_in_tuple.hpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/ossia/detail/from_chars.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/ossia/detail/hash.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/ossia/detail/hash_map.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/ossia/detail/instantiations.hpp"
@@ -581,15 +582,28 @@ set(OSSIA_JOYSTICK_SRCS
   "${CMAKE_CURRENT_SOURCE_DIR}/ossia/protocols/joystick/joystick_protocol.cpp")
 
 set(OSSIA_HID_HEADERS
+  "${CMAKE_CURRENT_SOURCE_DIR}/ossia/protocols/hid/hid_default_input.hpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/ossia/protocols/hid/hid_default_protocol.hpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/ossia/protocols/hid/hid_device.hpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/ossia/protocols/hid/hid_protocol.hpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/ossia/protocols/hid/hid_rawinput_reports.hpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/ossia/protocols/hid/hid_report_descriptor.hpp"
   )
 
 set(OSSIA_HID_SRCS
+  "${CMAKE_CURRENT_SOURCE_DIR}/ossia/protocols/hid/hid_default_input.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/ossia/protocols/hid/hid_default_protocol.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/ossia/protocols/hid/hid_device.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/ossia/protocols/hid/hid_protocol.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/ossia/protocols/hid/hid_rawinput_reports.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/ossia/protocols/hid/hid_report_descriptor.cpp")
+
+if(WIN32)
+  list(APPEND OSSIA_HID_HEADERS
+    "${CMAKE_CURRENT_SOURCE_DIR}/ossia/protocols/hid/hid_device_win_rawinput.hpp")
+  list(APPEND OSSIA_HID_SRCS
+    "${CMAKE_CURRENT_SOURCE_DIR}/ossia/protocols/hid/hid_device_win_rawinput.cpp")
+endif()
 
 set(OSSIA_LIBMAPPER_HEADERS
     "${CMAKE_CURRENT_SOURCE_DIR}/ossia/protocols/libmapper/libmapper_protocol.hpp")
