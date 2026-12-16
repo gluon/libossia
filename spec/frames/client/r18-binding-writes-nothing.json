@@ -4,7 +4,7 @@
   "rule": "R18",
   "title": "Binding a leaf and opening the session again send no value; a change of the host leaves",
   "role": "client",
-  "note": "listen is the binding: the adapter binds the address to a control of its host the way a user does, so that the control follows the leaf. disconnect then connect is the session closed and opened again; an adapter whose host keeps its bindings across sessions has nothing to do at the second listen. The device changes its value after the client read the tree, so that the first value the client reads or receives differs from the one of the tree. Each silence lasts 2 s, several ticks of any host.",
+  "note": "listen is the binding: the adapter binds the address to a control of its host the way a user does, so that the control follows the leaf. disconnect then connect is the session closed and opened again; an adapter whose host keeps its bindings across sessions has nothing to do at the second listen. The adapter keeps the same client between disconnect and connect: a client made anew at each connect has nothing to send again, and the frame cannot see one that sends its last value when the session opens again. The device changes its value after the client read the tree, so that the first value the client reads or receives differs from the one of the tree. Each silence lasts 2 s, several ticks of any host.",
   "tree": {
     "/f": {"TYPE": "f", "ACCESS": 3, "VALUE": [0.5], "RANGE": [{"MIN": 0.0, "MAX": 1.0}], "CLIPMODE": "none"}
   },

@@ -4,7 +4,7 @@
   "rule": "R18",
   "title": "Binding a leaf to a control that writes it and opening the session again send no value; a change of the control leaves",
   "role": "client",
-  "note": "For a client that writes and follows no value, such as a slot of a plugin: bind is the binding a user makes. disconnect then connect is the session closed and opened again; an adapter whose host keeps its bindings across sessions has nothing to do at the second bind. The device changes its value after the client read the tree, so that a value read at the binding differs from the one of the tree. Each silence lasts 2 s, several ticks of any host.",
+  "note": "For a client that writes and follows no value, such as a slot of a plugin: bind is the binding a user makes. disconnect then connect is the session closed and opened again; an adapter whose host keeps its bindings across sessions has nothing to do at the second bind. The adapter keeps the same client between disconnect and connect: a client made anew at each connect has nothing to send again, and the frame cannot see one that sends its last value when the session opens again. The device changes its value after the client read the tree, so that a value read at the binding differs from the one of the tree. Each silence lasts 2 s, several ticks of any host.",
   "needs": ["client.bind"],
   "tree": {
     "/f": {"TYPE": "f", "ACCESS": 3, "VALUE": [0.5], "RANGE": [{"MIN": 0.0, "MAX": 1.0}], "CLIPMODE": "none"}
