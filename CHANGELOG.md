@@ -10,7 +10,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - `spec/` 1.3.0: rule R18, binding writes nothing. Binding a leaf to a
   control of the host, or opening a session again, sends no value to the
-  server; only a change of the user or of the host leaves. Its frames,
+  server; only a change of the user or of the host leaves, and moving or
+  exchanging bindings by a command of the user is such a change. Its frames,
   `client/r18-binding-writes-nothing` for a client that follows the leaf and
   `client/r18-binding-a-writer-writes-nothing` for one that only writes it,
   bind a leaf whose value changed since the tree was read, wait 2 s for a

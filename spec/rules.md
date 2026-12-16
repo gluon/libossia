@@ -166,11 +166,13 @@ Frames: `server/r17-write-keeps-the-interval`, `server/r17-write-drops-the-held-
 
 ## R18. Binding writes nothing
 
-A client sends a value to the server only when the user or the host changes it. Binding a leaf of the server to a control of the host (a channel in TouchDesigner, a slot of a plugin, an `ossia.remote` in Max, an attribute in Unity) must send no value, and neither must opening a session again. None of these is a change, and none leaves:
+A client sends a value to the server only when the user or the host changes it. Binding a leaf of the server to a control of the host (a channel in TouchDesigner, a slot of a plugin, an `ossia.remote` in Max, a `Remote` in Unity) must send no value, and neither must opening a session again. None of these is a change, and none leaves:
 
 - a value the client reads, in the tree or after its `LISTEN` (R7), or receives from the server: it is applied (R12), the first one like the others;
 - the value the control of the host held before the binding;
 - the last value the client wrote before its session closed.
+
+Moving a binding to another control, or exchanging the bindings of two controls, by a command of the user (the menu of a plugin, for instance) is a change of the user, not a binding: the value it gives a control leaves like any other change.
 
 Frames: `client/r18-binding-writes-nothing`, for a client that follows the leaf it binds, and `client/r18-binding-a-writer-writes-nothing` (needs `client.bind`), for a client that writes and follows no value, such as a slot of a plugin. After each binding they wait 2 s for a value that must not come, several ticks of any host, and they check that a change of the host still leaves.
 
