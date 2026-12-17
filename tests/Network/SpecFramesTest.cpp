@@ -1263,27 +1263,46 @@ struct classic_adapter final : server_adapter
   void stop() override { server.reset(); }
 };
 
-// The client of this repository, connected to the device of a frame.
+// The client of this repository, connected to the device of a frame. It keeps
+// one mirror for all the sessions of a frame, stopped on disconnect and
+// connected again, as a host keeps its client: a mirror made anew at each
+// connect would have no last value to send again when a session reopens.
 struct mirror_adapter
 {
   std::set<std::string> provides{"client.udp", "client.bind"};
   std::unique_ptr<ossia::net::generic_device> dev;
   ossia::oscquery::oscquery_mirror_protocol* mirror{};
+  bool open{};
 
   void connect(uint16_t port)
   {
+    if(dev)
+    {
+      mirror->connect();
+      open = true;
+      if(!mirror->update(dev->get_root_node()))
+        throw std::runtime_error("the tree was not read again (update() gave false)");
+      return;
+    }
     auto p = std::make_unique<ossia::oscquery::oscquery_mirror_protocol>(
         "ws://127.0.0.1:" + std::to_string(port), 0);
     p->set_client_name("spec-client");
     mirror = p.get();
     dev = std::make_unique<ossia::net::generic_device>(std::move(p), "spec-client");
+    open = true;
     if(!mirror->update(dev->get_root_node()))
       throw std::runtime_error("the tree was not read (update() gave false)");
   }
   void disconnect()
   {
-    dev.reset();
-    mirror = nullptr;
+    if(!open)
+      return;
+    open = false;
+    // The controls let go of their leaves while the session is still open,
+    // as a host does before it closes; nothing listens when it reopens
+    ossia::net::iterate_all_children(
+        &dev->get_root_node(), [](ossia::net::parameter_base& p) { p.callbacks_clear(); });
+    mirror->stop();
   }
   void listen(const std::string& address)
   {
@@ -1299,7 +1318,7 @@ struct mirror_adapter
   }
   std::optional<values> get(const std::string& address)
   {
-    if(!dev)
+    if(!dev || !open)
       return std::nullopt;
     mirror->run_commands(); // what the server said of its tree is applied by the thread that polls
     return read_parameter(dev->get_root_node(), address);
