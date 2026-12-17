@@ -22,6 +22,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- The client keeps the bounds of a `RANGE` that a server writes with JSON
+  integers, as JSON writes a number without a fraction. The `MIN` or the
+  `MAX` of a component of a vector written so (`{"MIN": 0, "MAX": 1}` for a
+  `fff` leaf) was dropped, and a range of one value with one bound of each
+  kind (`{"MIN": 0.1, "MAX": 500}`) gave an empty domain, which bounds
+  nothing. Both now bound the leaf. A domain made from an `int` and a
+  `float`, by `ossia_domain_make_min_max` of the C API for instance, is now
+  a `float` domain rather than an empty one.
 - `spec/` 1.2.1: `client/r13-osc-port-followed` waits 200 ms after each
   `START_OSC_STREAMING` before the client writes. That message shows the
   client has read `HOST_INFO`, not that it writes over UDP yet: the client of
