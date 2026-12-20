@@ -441,8 +441,12 @@ bool oscquery_mirror_protocol::update(net::node_base& b)
 
 std::future<void> oscquery_mirror_protocol::update_async(net::node_base& b)
 {
-  m_namespacePromise = std::promise<void>{};
-  auto fut = m_namespacePromise.get_future();
+  std::future<void> fut;
+  {
+    std::lock_guard lock{m_namespaceMutex};
+    m_namespacePromise = std::promise<void>{};
+    fut = m_namespacePromise.get_future();
+  }
   http_send_message(b.osc_address());
   return fut;
 }
@@ -500,6 +504,25 @@ void oscquery_mirror_protocol::set_device(net::device_base& dev)
 
 void oscquery_mirror_protocol::run_commands()
 {
+  std::shared_ptr<rapidjson::Document> ns;
+  {
+    std::lock_guard lock{m_namespaceMutex};
+    ns = std::move(m_pendingNamespace);
+  }
+  if(ns)
+  {
+    json_parser::parse_namespace(m_device->get_root_node(), *ns);
+    std::lock_guard lock{m_namespaceMutex};
+    try
+    {
+      m_namespacePromise.set_value();
+    }
+    catch(const std::future_error&)
+    {
+      // A namespace nobody asked for
+    }
+  }
+
   bool ok = false;
   std::function<void()> cmd;
   do
@@ -719,21 +742,24 @@ bool oscquery_mirror_protocol::on_WSMessage(
           // as argument - or we should provide a factory function.
           // The ip of the OSC server on the server
           auto info = json_parser::parse_host_info(*data);
+          if(!info.osc_ip)
+            info.osc_ip = m_queryHost;
+          if(!info.osc_port)
+            info.osc_port = std::stoi(m_queryPort);
           {
             std::lock_guard lock{m_host_info_mutex};
-            m_host_info = std::move(info);
-            if(!m_host_info.osc_ip)
-              m_host_info.osc_ip = m_queryHost;
-            if(!m_host_info.osc_port)
-              m_host_info.osc_port = std::stoi(m_queryPort);
+            m_host_info = info;
           }
-          if(m_host_info.osc_transport == host_info::UDP)
+          // From here on, the local copy: get_host_info() reads m_host_info
+          // on other threads
+          if(info.osc_transport == host_info::UDP)
           {
             m_oscSender = std::make_unique<osc::sender<oscquery::osc_outbound_visitor>>(
-                m_logger, to_ip(*m_host_info.osc_ip), *m_host_info.osc_port);
+                m_logger, to_ip(*info.osc_ip), *info.osc_port);
 
             // Send to the server the local receiver port
-            if(m_host_info.extensions["OSC_STREAMING"])
+            if(auto it = info.extensions.find("OSC_STREAMING");
+               it != info.extensions.end() && it->second)
             {
               ws_send_message(json_writer::start_osc_streaming(
                   m_oscServer->port(), m_oscSender->localPort()));
@@ -747,7 +773,18 @@ bool oscquery_mirror_protocol::on_WSMessage(
           break;
         }
         case message_type::Namespace: {
+          if(m_namespaceInRunCommands)
+          {
+            {
+              std::lock_guard lock{m_namespaceMutex};
+              m_pendingNamespace = std::move(data);
+            }
+            if(m_commandCallback)
+              m_commandCallback();
+            break;
+          }
           json_parser::parse_namespace(m_device->get_root_node(), *data);
+          std::lock_guard lock{m_namespaceMutex};
           m_namespacePromise.set_value();
           break;
         }
