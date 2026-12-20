@@ -4,7 +4,13 @@ All notable changes to **ossia-prism**, the Max package built from this reposito
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow [Semantic Versioning](https://semver.org/) as `UPSTREAM+prism.N`: the ossia version the package is built from, then the number of the ossia-prism release on top of it.
 
-## [Unreleased]
+## [2.1.0+prism.24] - 2026-12-20
+
+OSCQuery client: the bounds of a `RANGE` written with JSON integers are kept,
+for a vector and for a range of one value with bounds of two kinds; the C API
+makes a `float` domain from an `int` and a `float`. `spec/` 1.2.1 and 1.3.0,
+with rule R18 and its frames, and `spec/conformance.md` replayed on this
+version. For the Max and Unity packages, the fix of the client only.
 
 ### Added
 
