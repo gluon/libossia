@@ -105,6 +105,21 @@ void oscquery_mirror_protocol::stop()
 
 void oscquery_mirror_protocol::cleanup_connections()
 {
+  // The HTTP thread first: the answer to HOST_INFO, handled there, sends
+  // START_OSC_STREAMING through the WebSocket client and reads the OSC
+  // server's port. Once the WebSocket stops, its thread destroys the client.
+  try
+  {
+    m_http->context.stop();
+    m_http->worker.reset();
+    if(m_http->thread.joinable())
+      m_http->thread.join();
+  }
+  catch(...)
+  {
+    logger().error("Error when stopping HTTP thread");
+  }
+
   try
   {
     m_oscServer->stop();
@@ -141,18 +156,6 @@ void oscquery_mirror_protocol::cleanup_connections()
     {
       logger().error("Error when stopping WS thread");
     }
-  }
-
-  try
-  {
-    m_http->context.stop();
-    m_http->worker.reset();
-    if(m_http->thread.joinable())
-      m_http->thread.join();
-  }
-  catch(...)
-  {
-    logger().error("Error when stopping HTTP thread");
   }
 }
 
