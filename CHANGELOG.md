@@ -4,6 +4,37 @@ All notable changes to **ossia-prism**, the Max package built from this reposito
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow [Semantic Versioning](https://semver.org/) as `UPSTREAM+prism.N`: the ossia version the package is built from, then the number of the ossia-prism release on top of it.
 
+## [Unreleased]
+
+OSCQuery client: the largest tree read is 1 GiB by default, 256 MiB before,
+and the C API and `ossia.client` set it. Unity: a `Remote` bound to a value
+its field cannot take writes nothing.
+
+### Added
+
+- C API: `ossia_device_set_max_tree_bytes(device, bytes)`, the largest tree an
+  OSCQuery mirror reads, 0 for the default. `[max-tree-bytes]` of
+  `tests/C/unit-tests/unit-tests-c-network.cpp`.
+- `ossia.client`: `@max_tree_bytes`, the same limit for a connection by URL or
+  by name, 0 (1 GiB) by default. By name, the clients of one device share its
+  mirror: the last limit given is the one. `[max-tree-bytes]` of
+  `tests/Network/ReproLargeTreeTest.cpp`, for the connection under the object.
+
+### Changed
+
+- OSCQuery client: `set_max_tree_bytes` is 1 GiB by default, 256 MiB before.
+  `ossia.client` refused the tree of a Live set of 1,353,546 leaves,
+  268,832,046 bytes, and asked for it again 37 times in 8 minutes.
+  `[large-body]` of `tests/Network/MirrorTreeLimitTest.cpp`.
+
+### Fixed
+
+- Unity: a `Remote` bound to an address whose value its field cannot take, a
+  `float` for a `bool` or a `bool` for a `float`, sent the value of the field
+  to the device when it was bound, and again after a reconnection. Binding
+  writes nothing (rule R18 of `spec/`); a change of the field still leaves.
+  `ClientTests.BindingToAValueTheFieldCannotTakeWritesNothing`.
+
 ## [2.1.0+prism.24] - 2026-12-20
 
 OSCQuery client: the bounds of a `RANGE` written with JSON integers are kept,
