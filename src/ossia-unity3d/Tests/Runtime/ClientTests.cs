@@ -18,6 +18,7 @@ namespace Ossia.Tests
   {
     public float level;
     public float p0, p1, p2, p3, p4, p5, p6, p7;
+    public bool flag;
   }
 
   // A libossia server in the test, built as ossia-max builds the device of an
@@ -64,9 +65,15 @@ namespace Ossia.Tests
       Level.PushValue (level);
       for (int i = 0; i < 8; i++)
         P.Add (Node.CreateNode (root, "/p" + i).CreateParameter (ossia_type.FLOAT));
-      callback = ossia_parameter_add_callback (ossia_node_get_parameter (levelNode.GetNode ()), Marshal.GetFunctionPointerForDelegate (onValue), IntPtr.Zero);
+      callback = Watch (levelNode);
       local.ExposeTo (new OSCQuery (ctx, osc, ws));
       ctx.Start ();
+    }
+
+    //! The values the node receives from the network go to Received too
+    public static IntPtr Watch (Node node)
+    {
+      return ossia_parameter_add_callback (ossia_node_get_parameter (node.GetNode ()), Marshal.GetFunctionPointerForDelegate (onValue), IntPtr.Zero);
     }
 
     public string Url { get { return "ws://127.0.0.1:" + WsPort; } }
@@ -318,6 +325,46 @@ namespace Ossia.Tests
       yield return Until (() => later.Bound && fields.p0 == 0.7f, 3);
       Assert.IsTrue (later.Bound, "bound once the server added it");
       Assert.AreEqual (0.7f, fields.p0, "its value applied");
+    }
+
+    // Rule R18 of spec/, binding writes nothing: a leaf whose value the field
+    // cannot take, a float for a bool, a bool for a float. The field keeps its
+    // own value, and that value left for the server at
+    // the binding, at each connection. A change of the field leaves.
+    [UnityTest]
+    public IEnumerator BindingToAValueTheFieldCannotTakeWritesNothing ()
+    {
+      server = new TestServer ("ossia_unity_client_server", OscPort + 8, WsPort + 8);
+      var root = server.Device.GetRootNode ();
+      var number = Node.CreateNode (root, "/number");
+      number.CreateParameter (ossia_type.FLOAT).PushValue (0.3f);
+      TestServer.Watch (number);
+      var toggle = Node.CreateNode (root, "/toggle");
+      toggle.CreateParameter (ossia_type.BOOL).PushValue (false);
+      TestServer.Watch (toggle);
+
+      yield return Connect (null, 8);
+      fields.flag = true;
+      fields.p1 = 0.77f;
+      var a = AddRemote ("/number", "flag");
+      var b = AddRemote ("/toggle", "p1");
+      yield return Until (() => a.Bound && b.Bound, 3);
+      Assert.IsTrue (a.Bound && b.Bound, "both bound");
+      yield return new WaitForSecondsRealtime (0.5f);
+      Assert.AreEqual (new float[0], TestServer.Drain (), "binding wrote the value of a field");
+
+      fields.flag = false;
+      yield return Until (() => !TestServer.Received.IsEmpty, 2);
+      yield return new WaitForSecondsRealtime (0.3f);
+      Assert.AreEqual (1, TestServer.Drain ().Length, "a change of the field leaves, once");
+
+      client.Disconnect ();
+      fields.flag = true;
+      client.Connect ();
+      yield return Until (() => a.Bound && b.Bound, 10);
+      Assert.IsTrue (a.Bound && b.Bound, "both bound again");
+      yield return new WaitForSecondsRealtime (0.5f);
+      Assert.AreEqual (new float[0], TestServer.Drain (), "binding again wrote the value of a field");
     }
 
     // The value of a node the server adds while the client is connected
