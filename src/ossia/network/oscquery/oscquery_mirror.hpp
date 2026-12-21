@@ -267,11 +267,12 @@ public:
    * PATH_ADDED or a PATH_CHANGED. A larger one is not read past the limit, nor
    * past its header when the server gives its Content-Length, and nothing is
    * built from it: update_async's future gets a tree_too_large_error, and a
-   * subtree is left as it was, with an error in the log. 256 MiB by default,
-   * the limit the mirror always had. Set it before the device; it may be
+   * subtree is left as it was, with an error in the log. 1 GiB by default:
+   * the tree of a Live set of 1.35 million leaves takes 269 MB, over the
+   * 256 MiB the mirror stopped at before. Set it before the device; it may be
    * changed at any time, for the readings that start after.
    */
-  static constexpr std::size_t default_max_tree_bytes = std::size_t(256) << 20;
+  static constexpr std::size_t default_max_tree_bytes = std::size_t(1) << 30;
 
   /**
    * The most leaves (nodes with a TYPE) of the tree the mirror builds, 0 for
