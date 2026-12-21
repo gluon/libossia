@@ -331,6 +331,24 @@ int ossia_device_update_namespace_for(ossia_device_t device, int timeout_ms);
 #define OSSIA_C_HAS_UPDATE_NAMESPACE_FOR 1
 
 /**
+ * @brief The largest tree an OSCQuery mirror reads, in bytes of its JSON.
+ * @param bytes The limit; 0 for the default, 1 GiB.
+ * @return 1 when it is set, 0 for a device that is not an OSCQuery mirror.
+ *
+ * A tree, or a subtree read after a change of the server, larger than the
+ * limit is not read past it, and nothing is built from it:
+ * ossia_device_update_namespace and ossia_device_update_namespace_for return
+ * 0, and a subtree stays as it was, with an error in the log. Call it before
+ * the tree is read; called later, it counts for the readings that start after.
+ *
+ * @see ossia::oscquery::oscquery_mirror_protocol::set_max_tree_bytes
+ * @note Multithread guarantees: MT-Safe
+ */
+OSSIA_EXPORT
+int ossia_device_set_max_tree_bytes(ossia_device_t device, size_t bytes);
+#define OSSIA_C_HAS_SET_MAX_TREE_BYTES 1
+
+/**
  * @brief Whether the device is connected to its server.
  * @return 1 while the WebSocket of an OSCQuery mirror is up, 0 once it went
  * down (the server stopped); 1 for the protocols that do not connect.

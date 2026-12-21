@@ -739,6 +739,41 @@ TEST_CASE("C API: ossia_device_push_bundle from a server", "[network_c]")
   REQUIRE(sink.messages[12].second == 12.f);
 }
 
+TEST_CASE("C API: ossia_device_set_max_tree_bytes", "[network_c][max-tree-bytes]")
+{
+  server s{"c_max_tree_server"};
+  for(int i = 0; i < 20; i++)
+    float_parameter(s.dev, ("/p" + std::to_string(i)).c_str());
+  const auto size = http_get(s.ws, "/").size();
+  REQUIRE(size > 100);
+
+  auto dev = ossia_device_create(
+      ossia_protocol_oscquery_mirror_create(s.url().c_str()), "c_max_tree_mirror");
+  REQUIRE(dev);
+  // The namespace of the mirror, read again under each limit
+  auto read = [&] {
+    int r = -1;
+    for(int i = 0; i < 100 && r == -1; i++)
+      r = ossia_device_update_namespace_for(dev, 50);
+    return r;
+  };
+
+  CHECK(ossia_device_set_max_tree_bytes(dev, size - 1) == 1);
+  CHECK(read() == 0);
+  CHECK(ossia_device_set_max_tree_bytes(dev, size) == 1);
+  CHECK(read() == 1);
+  CHECK(ossia_device_set_max_tree_bytes(dev, size - 1) == 1);
+  CHECK(read() == 0);
+  // 0: the default, far above this tree
+  CHECK(ossia_device_set_max_tree_bytes(dev, 0) == 1);
+  CHECK(read() == 1);
+  ossia_device_free(dev);
+
+  // A device that is not a mirror, and none
+  CHECK(ossia_device_set_max_tree_bytes(s.dev, size) == 0);
+  CHECK(ossia_device_set_max_tree_bytes(nullptr, size) == 0);
+}
+
 TEST_CASE("C API: ossia_device_push_bundle from a mirror", "[network_c]")
 {
   const int n = 40;

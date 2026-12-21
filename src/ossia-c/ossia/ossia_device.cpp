@@ -238,6 +238,23 @@ int ossia_device_update_namespace_for(ossia_device_t device, int timeout_ms)
   });
 }
 
+int ossia_device_set_max_tree_bytes(ossia_device_t device, size_t bytes)
+{
+  return safe_function(__func__, [=]() -> int {
+    if(!device || !device->device)
+    {
+      ossia_log_error("ossia_device_set_max_tree_bytes: device is null");
+      return 0;
+    }
+    using mirror_t = ossia::oscquery::oscquery_mirror_protocol;
+    auto* mirror = dynamic_cast<mirror_t*>(&device->device->get_protocol());
+    if(!mirror)
+      return 0;
+    mirror->set_max_tree_bytes(bytes ? bytes : mirror_t::default_max_tree_bytes);
+    return 1;
+  });
+}
+
 int ossia_device_connected(ossia_device_t device)
 {
   return safe_function(__func__, [=]() -> int {
