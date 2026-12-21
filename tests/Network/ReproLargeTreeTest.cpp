@@ -401,6 +401,81 @@ TEST_CASE("Mirror: a polled mirror applies a large reading in slices", "[sliced-
   CHECK(leaves == tree.leaves());
 }
 
+// The limit on the tree that ossia.client gives (its @max_tree_bytes) to a
+// connection by URL (oscquery_connect_attempt) and by name (oscquery_directory)
+TEST_CASE("Mirror: the largest tree of ossia.client", "[large-tree][max-tree-bytes]")
+{
+  tree_shape sh;
+  sh.base_tracks = 1;
+  sh.tracks = 0;
+  sh.devices = 1;
+  sh.parameters = 4;
+  synthetic_tree tree{sh};
+  bench_server s{tree, 0};
+  std::string json;
+  REQUIRE(tree.json("/", json));
+  const std::size_t size = json.size();
+
+  SECTION("By URL")
+  {
+    auto connect = [&](std::size_t limit, std::string& error) {
+      ossia::max_binding::oscquery_connect_attempt a{s.url(), "limit", "judge", false, limit};
+      a.wait_until(clock_type::now() + 10s);
+      auto dev = a.take();
+      error = a.error();
+      return dev;
+    };
+    std::string error;
+    CHECK(connect(size - 1, error) == nullptr);
+    CHECK(error.find("larger than " + std::to_string(size - 1) + " bytes") != std::string::npos);
+    CHECK(connect(size, error) != nullptr);
+    // 0: the mirror's default
+    CHECK(connect(0, error) != nullptr);
+  }
+
+  SECTION("By name")
+  {
+    using directory = ossia::max_binding::oscquery_directory;
+    directory d;
+    d.inject(true, "limit", "127.0.0.1", std::to_string(s.port));
+    auto until = [&](directory::status wanted, std::size_t limit) {
+      std::shared_ptr<ossia::net::generic_device> dev;
+      directory::status st{};
+      const auto t0 = clock_type::now();
+      do
+      {
+        d.poll();
+        dev = d.request("limit", &st, limit);
+        std::this_thread::sleep_for(10ms);
+      } while(st != wanted && seconds_since(t0) < 10);
+      CHECK(st == wanted);
+      return dev;
+    };
+    CHECK(until(directory::status::failed, size - 1) == nullptr);
+    // 0 leaves the limit given: the next build fails too
+    const int readings = s.count("/");
+    const auto t0 = clock_type::now();
+    directory::status st{};
+    while(s.count("/") == readings && seconds_since(t0) < 10)
+    {
+      d.poll();
+      d.request("limit", &st, 0);
+      std::this_thread::sleep_for(10ms);
+    }
+    CHECK(s.count("/") > readings);
+    CHECK(until(directory::status::failed, 0) == nullptr);
+    // Raised: the next build reads the tree
+    auto dev = until(directory::status::ready, size);
+    REQUIRE(dev);
+    auto* mirror = ossia::max_binding::polled_oscquery_mirror(*dev);
+    REQUIRE(mirror);
+    CHECK(mirror->max_tree_bytes() == size);
+    // Connected: the mirror takes the limit for its next readings
+    d.request("limit", &st, size + 1);
+    CHECK(mirror->max_tree_bytes() == size + 1);
+  }
+}
+
 // The connection of ossia-max (oscquery_connect_attempt, by name or by URL)
 // to a server that takes more than 3 s to give its tree, as Live does with a
 // set of 64 tracks: it connects. A tree that fails ends the attempt at once;

@@ -170,6 +170,15 @@
 			</description>
 		</attribute>
 
+		<attribute name="max_tree_bytes" get="1" set="1" type="int" size="1">
+			<digest>
+				The largest tree read from an OSCQuery server
+			</digest>
+			<description>
+				The <at>max_tree_bytes</at> attribute is the size, in bytes of its JSON, of the largest tree the object reads from an OSCQuery server. 0 (default): 1 GiB, 1073741824 bytes. A Live set of 1.35 million leaves takes 269 MB. A larger tree is not read past the limit: the connection fails, with an error in the Max console that gives the limit. A part of the tree read again after a change of the server, when larger, stays as it was. Given to the object (<o>ossia.client</o> <at>max_tree_bytes</at> 2000000000) or changed later, it counts for the readings that start after. By name, the objects of Max connected to one device share its mirror: the last limit given is the one, and 0 leaves the one given before for the next connection.
+			</description>
+		</attribute>
+
 		<attribute name="notify" get="1" set="1" type="int" size="1">
 			<digest>
 				What the tree changes give out of the outlet

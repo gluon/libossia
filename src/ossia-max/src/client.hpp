@@ -66,6 +66,12 @@ public:
   std::unique_ptr<oscquery_link> m_link;
   std::string m_wsurl;
   long m_reconnect{1};
+  // @max_tree_bytes: the largest tree read, 0 for the mirror's default
+  t_atom_long m_max_tree_bytes{};
+  std::size_t max_tree_bytes() const
+  {
+    return m_max_tree_bytes > 0 ? std::size_t(m_max_tree_bytes) : 0;
+  }
   // Connection by URL in progress, on a thread of its own; checked by
   // m_attempt_clock. Attempts left by a disconnect or a new connect end on
   // their own and are released when done.

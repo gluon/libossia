@@ -27,9 +27,10 @@ public:
 
   // The mirror of the device announced under that name, asked for: nullptr
   // until it is built (building says whether it is on its way). The
-  // directory connects to a device only once asked for.
-  static std::shared_ptr<ossia::net::generic_device>
-  find_device(const std::string& name, bool* building = nullptr);
+  // directory connects to a device only once asked for. max_tree_bytes: as
+  // oscquery_directory::request.
+  static std::shared_ptr<ossia::net::generic_device> find_device(
+      const std::string& name, bool* building = nullptr, std::size_t max_tree_bytes = 0);
   // The mirrors built.
   static std::vector<std::shared_ptr<ossia::net::generic_device>> get_devices();
   // Asks for the mirror of every device announced (ossia.fuzzysearch).

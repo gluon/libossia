@@ -24,14 +24,15 @@ ZeroconfOscqueryListener::~ZeroconfOscqueryListener()
 }
 
 std::shared_ptr<ossia::net::generic_device>
-ZeroconfOscqueryListener::find_device(const std::string& instance, bool* building)
+ZeroconfOscqueryListener::find_device(
+    const std::string& instance, bool* building, std::size_t max_tree_bytes)
 {
   if(building)
     *building = false;
   if(!s_directory)
     return nullptr;
   oscquery_directory::status st{};
-  auto dev = s_directory->request(instance, &st);
+  auto dev = s_directory->request(instance, &st, max_tree_bytes);
   if(building)
     *building = st == oscquery_directory::status::building;
   return dev;

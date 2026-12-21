@@ -91,10 +91,11 @@ public:
   // device's name when empty. probe: the server's port is tried first, and a
   // server that refuses the connection (it just closed, its announcement not
   // yet withdrawn) ends the attempt with nothing built nor logged as an error
-  // (logged at debug level).
+  // (logged at debug level). max_tree_bytes: the largest tree read
+  // (oscquery_mirror_protocol::set_max_tree_bytes), 0 for its default.
   oscquery_connect_attempt(
       std::string ws_url, std::string device_name, std::string client_name = {},
-      bool probe = false);
+      bool probe = false, std::size_t max_tree_bytes = 0);
   // How long the probe waits for the server's port.
   static constexpr int probe_ms = 500;
   // Gives the build up and waits for its thread at most abandon_after; a
@@ -213,8 +214,11 @@ public:
   };
   // Any thread. Asks for the mirror of the device announced under that name:
   // built from the next poll on. The device once it is ready.
+  // max_tree_bytes: the largest tree its mirror reads, from its next reading
+  // on; 0 leaves it as it is, the mirror's default at first. The mirror is
+  // shared by all who ask for the device: the last limit given is the one.
   std::shared_ptr<ossia::net::generic_device>
-  request(const std::string& name, status* out = nullptr);
+  request(const std::string& name, status* out = nullptr, std::size_t max_tree_bytes = 0);
   // Any thread. Asks for the mirror of every device announced now.
   void request_all();
 

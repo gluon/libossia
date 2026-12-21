@@ -154,12 +154,13 @@ void join_released_devices()
 }
 
 oscquery_connect_attempt::oscquery_connect_attempt(
-    std::string ws_url, std::string device_name, std::string client_name, bool probe)
+    std::string ws_url, std::string device_name, std::string client_name, bool probe,
+    std::size_t max_tree_bytes)
 {
   // The thread holds the state, not this object: a build given up can end
   // after the attempt is gone
   m_thread = std::thread([st = m_state, url = std::move(ws_url), name = std::move(device_name),
-                          client = std::move(client_name), probe]() mutable {
+                          client = std::move(client_name), probe, max_tree_bytes]() mutable {
     try
     {
       // A server that just closed, still announced: its port refuses, and a
@@ -173,6 +174,8 @@ oscquery_connect_attempt::oscquery_connect_attempt(
       }
       auto mirror = std::make_unique<ossia::oscquery::oscquery_mirror_protocol>(url);
       mirror->set_client_name(std::move(client));
+      if(max_tree_bytes)
+        mirror->set_max_tree_bytes(max_tree_bytes);
       auto* proto = mirror.get();
       auto dev = std::make_shared<ossia::net::generic_device>(std::move(mirror), name);
       if(!st->cancelled)
@@ -328,6 +331,8 @@ struct oscquery_directory::impl final : servus::Listener
     clock::time_point next_try{};
     // Asked for: mirrored while announced
     bool wanted{};
+    // The largest tree its mirror reads, 0 for the mirror's default
+    std::size_t max_tree_bytes{};
     // The last build failed
     bool failed{};
     // The interfaces it is announced on: the system's browser reports an
@@ -481,9 +486,11 @@ oscquery_directory::changes oscquery_directory::poll()
       {
         d.abandon(e);
         const bool wanted = e.wanted;
+        const auto max_tree_bytes = e.max_tree_bytes;
         released.devices.push_back(std::move(e.device));
         e = impl::entry{};
         e.wanted = wanted;
+        e.max_tree_bytes = max_tree_bytes;
         e.host = host;
         e.port = port;
         e.url = url;
@@ -574,7 +581,8 @@ oscquery_directory::changes oscquery_directory::poll()
     }
     else if(e.wanted && now >= e.next_try)
     {
-      e.attempt = std::make_unique<oscquery_connect_attempt>(e.url, name, d.client_name, true);
+      e.attempt = std::make_unique<oscquery_connect_attempt>(
+          e.url, name, d.client_name, true, e.max_tree_bytes);
     }
   }
 
@@ -711,7 +719,8 @@ std::vector<std::string> oscquery_directory::names() const
 }
 
 std::shared_ptr<ossia::net::generic_device>
-oscquery_directory::request(const std::string& name, status* out)
+oscquery_directory::request(
+    const std::string& name, status* out, std::size_t max_tree_bytes)
 {
   std::lock_guard lock{m_impl->mutex};
   auto it = m_impl->entries.find(name);
@@ -721,6 +730,12 @@ oscquery_directory::request(const std::string& name, status* out)
   {
     auto& e = it->second;
     e.wanted = true;
+    if(max_tree_bytes)
+    {
+      e.max_tree_bytes = max_tree_bytes;
+      if(e.mirror)
+        e.mirror->set_max_tree_bytes(max_tree_bytes);
+    }
     dev = e.device;
     st = dev ? status::ready : (e.failed && !e.attempt ? status::failed : status::building);
   }

@@ -62,6 +62,10 @@ extern "C" void ossia_client_setup()
   CLASS_ATTR_STYLE(c, "reconnect", 0, "onoff");
   CLASS_ATTR_LABEL(c, "reconnect", 0, "Reconnect to an OSCQuery server reached by URL or by name when it goes away");
 
+  CLASS_ATTR_ATOM_LONG(c, "max_tree_bytes", 0, client, m_max_tree_bytes);
+  CLASS_ATTR_FILTER_MIN(c, "max_tree_bytes", 0);
+  CLASS_ATTR_LABEL(c, "max_tree_bytes", 0, "Largest tree read from an OSCQuery server, in bytes (0: 1 GiB)");
+
   class_addmethod(c, (method)client::do_notify, "notify", A_CANT, 0);
 
   class_register(CLASS_BOX, c);
@@ -89,6 +93,16 @@ client::do_notify(client* x, t_symbol* s, t_symbol* msg, void* a, void* data)
     {
       if(x->m_link)
         x->m_link->set_reconnect(x->m_reconnect > 0);
+    }
+    else if(attrname == gensym("max_tree_bytes"))
+    {
+      // Connected: for the readings that start from now on. The next
+      // connection takes it by itself.
+      using mirror_t = ossia::oscquery::oscquery_mirror_protocol;
+      if(x->m_device)
+        if(auto* mirror = dynamic_cast<mirror_t*>(&x->m_device->get_protocol()))
+          mirror->set_max_tree_bytes(
+              x->max_tree_bytes() ? x->max_tree_bytes() : mirror_t::default_max_tree_bytes);
     }
     else
       return object_base::notify(x, s, msg, a, data);
@@ -171,6 +185,12 @@ void* client::create(t_symbol* name, long argc, t_atom* argv)
 
     // parse arguments
     long attrstart = attr_args_offset(argc, argv);
+
+    // The arguments connect at once, before the attributes are processed:
+    // the limit on the tree counts for that connection too
+    for(long i = attrstart; i + 1 < argc; i++)
+      if(atom_gettype(argv + i) == A_SYM && atom_getsym(argv + i) == gensym("@max_tree_bytes"))
+        x->m_max_tree_bytes = atom_getlong(argv + i + 1);
 
     // check name argument
     x->m_name = _sym_max;
@@ -417,7 +437,8 @@ void client::connect_impl(client* x)
         // thread these waits would freeze Max, and an ossia.device of the
         // same Max, whose server this thread polls, could not answer. The
         // attempt runs on its own thread; attempt_check ends the connection.
-        x->m_attempt = std::make_unique<oscquery_connect_attempt>(wsurl, oscq_settings.name);
+        x->m_attempt = std::make_unique<oscquery_connect_attempt>(
+            wsurl, oscq_settings.name, std::string{}, false, x->max_tree_bytes());
         x->m_attempt_status.assign(connection_status, connection_status + 4);
         clock_delay(x->m_attempt_clock, 10);
         return;
@@ -465,7 +486,7 @@ void client::connect_impl(client* x)
       // mirrors an OSCQuery device only once asked for: while its mirror is
       // on its way, the object waits without reporting a failure.
       bool building = false;
-      x->m_device = ZeroconfOscqueryListener::find_device(name, &building);
+      x->m_device = ZeroconfOscqueryListener::find_device(name, &building, x->max_tree_bytes());
       if(!x->m_device && building)
       {
         clock_delay(x->m_clock, 50);
