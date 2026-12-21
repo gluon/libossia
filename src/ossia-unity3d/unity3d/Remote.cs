@@ -113,7 +113,9 @@ namespace Ossia
       if (p == null)
         return null;
       parameter = p;
-      previousValue = null;
+      // What the field holds before it is bound is not a change: it stays
+      // here when the device has no value the field can take
+      previousValue = Published.Snapshot (Read ());
       published = null;
       ReceiveUpdates ();
       return p;
