@@ -155,6 +155,32 @@ TEST_CASE("Mirror tree limit: a tree larger than the limit is refused", "[mirror
   }
 }
 
+TEST_CASE("Mirror tree limit: the tree of a large Live set is read by default", "[mirror-tree-limit][large-body]")
+{
+  // The size of the tree of a Live set of 26 tracks and 127 Max for Live
+  // devices, 1,353,546 leaves: over 256 MiB. Its size only: a small tree,
+  // filled up with spaces
+  constexpr std::size_t live_set_bytes = 268'832'046;
+  synthetic_tree tree{small_shape(2)};
+  bench_server srv{tree, 0};
+  srv.root_bytes = live_set_bytes;
+
+  polled_mirror m{srv.url(), 0};
+  auto f = m.mirror->update_async(m.dev->get_root_node());
+  REQUIRE(m.poll_until(f, 60000));
+  CHECK_NOTHROW(f.get());
+  m.poll_until_true([&] { return m.tracks() == 2; }, 5000);
+  CHECK(m.tracks() == 2);
+  // The whole body was served
+  std::size_t served = 0;
+  srv.count_if([&](const reading& r) {
+    if(r.target == "/")
+      served = r.bytes;
+    return false;
+  });
+  CHECK(served == live_set_bytes);
+}
+
 TEST_CASE("Mirror tree limit: a subtree larger than the limit is not read", "[mirror-tree-limit]")
 {
   synthetic_tree tree{small_shape(1)};

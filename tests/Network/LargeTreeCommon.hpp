@@ -361,6 +361,9 @@ public:
   double host_ms_per_tree_reading = 0;
   unsigned root_status = 200;
   std::atomic_bool hold_root{false};
+  // The answer to GET / filled up with spaces to this size: a tree as long to
+  // read as a large one, without its nodes. 0: as it is written
+  std::size_t root_bytes = 0;
   // HOST_INFO answered with this status; held, it is answered only by
   // release_host_info()
   unsigned host_info_status = 200;
@@ -687,6 +690,8 @@ private:
       status = 404;
       body.clear();
     }
+    if(tree_reading && path == "/" && status == 200 && body.size() < srv.root_bytes)
+      body.resize(srv.root_bytes, ' ');
     if(tree_reading && srv.host_ms_per_tree_reading > 0)
     {
       const auto want = std::chrono::duration<double, std::milli>(srv.host_ms_per_tree_reading);
