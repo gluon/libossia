@@ -22,8 +22,8 @@ namespace Ossia
     public bool bundles = true;
     [Tooltip ("How long a connection by name looks for the device over mDNS, in milliseconds")]
     public int browseMs = 2000;
-    [Tooltip ("How long the tree of the device is waited for, in milliseconds. A large device "
-            + "takes seconds to send it (Live: 3 s for 64 tracks)")]
+    [Tooltip ("How long the device may send nothing of its tree before the connection is given up, "
+            + "in milliseconds. A tree that keeps coming is waited for, however long it takes")]
     public int treeTimeoutMs = 35000;
     [Tooltip ("Read only: where the connection stands")]
     [SerializeField] string status = "Disconnected";
@@ -309,15 +309,15 @@ namespace Ossia
           return;
         }
         // The tree, waited for in steps of 50 ms: a large one takes seconds,
-        // and Play may stop meanwhile
-        var waited = System.Diagnostics.Stopwatch.StartNew ();
+        // and Play may stop meanwhile. Only the silence of the server counts
+        // against it, not how long the tree takes to come
         int read = -1;
-        while (read == -1 && !abandoned && waited.ElapsedMilliseconds < treeTimeoutMs)
+        while (read == -1 && !abandoned && Network.ossia_device_tree_silence (dev) < treeTimeoutMs)
           read = Network.ossia_device_update_namespace_for (dev, 50);
         if (read != 1) {
           Network.ossia_device_free (dev);
           Error = abandoned ? "given up"
-                : read == -1 ? "the tree of " + Url + " did not come within " + treeTimeoutMs + " ms"
+                : read == -1 ? "nothing came of the tree of " + Url + " for " + treeTimeoutMs + " ms"
                 : "the tree of " + Url + " could not be read";
           return;
         }

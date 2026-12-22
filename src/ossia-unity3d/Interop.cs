@@ -111,6 +111,10 @@ namespace Ossia
       IntPtr device, int timeout_ms);
 
     [DllImport ("ossia")]
+    public static extern int ossia_device_tree_silence (
+      IntPtr device);
+
+    [DllImport ("ossia")]
     public static extern int ossia_device_connected (
       IntPtr device);
 

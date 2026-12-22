@@ -181,9 +181,8 @@ oscquery_connect_attempt::oscquery_connect_attempt(
       if(!st->cancelled)
       {
         auto tree = proto->update_async(dev->get_root_node());
-        const auto end = std::chrono::steady_clock::now() + tree_timeout;
         bool ready = false;
-        while(!st->cancelled && std::chrono::steady_clock::now() < end)
+        while(!st->cancelled && proto->tree_silence() < tree_timeout)
           if(tree.wait_for(std::chrono::milliseconds(20)) == std::future_status::ready)
           {
             ready = true;
@@ -192,7 +191,8 @@ oscquery_connect_attempt::oscquery_connect_attempt(
         if(st->cancelled)
           st->error = "given up";
         else if(!ready)
-          st->error = "no answer to the tree request of " + url;
+          st->error = "nothing came of the tree of " + url + " for "
+                      + std::to_string(tree_timeout.count()) + " s";
         else
         {
           tree.get(); // the reading failed: throws why

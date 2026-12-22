@@ -328,10 +328,10 @@ The Remote binds at the next frame, once the device's tree holds the address.
 ### What happens
 
 - **Connection.** By address, `ws://host:port`; by name, the name the device is announced under over mDNS (`_oscjson._tcp`), looked up for `browseMs` (2 s), then reached at the host and port of its announcement. The connection runs on a thread of its own: the frames go on meanwhile, and a server of the same Unity can answer. Status reads `Connecting`, then `Connected`.
-- **Large trees** (`2.1.0+prism.21`). The Client waits for the device's tree up to `treeTimeoutMs`: 35 s by default, as `ossia.client` waits in Max. A large device takes seconds to send its tree; a Live set of 64 tracks takes 3 s.
+- **Large trees** (`2.1.0+prism.21`). The Client waits for the device's tree as long as it keeps coming, and gives up once nothing has come of it for `treeTimeoutMs`: 35 s by default, as `ossia.client` in Max. The library gives a reading up by itself after 30 s of silence, so a value above that changes nothing. A large device takes seconds to send its tree; a Live set of 64 tracks takes 3 s.
   - Before, the Client gave up after about 3 s and tried again, without end.
   - The wait runs in steps of 50 ms on the connection's thread. `Disconnect()`, or leaving Play, stops it at the next step.
-  - Past `treeTimeoutMs`, the attempt fails with `the tree of ws://... did not come within 35000 ms`, and the Client tries again a second later when `reconnect` is on.
+  - After 30 s of silence, the attempt fails with `the tree of ws://... could not be read`; after a shorter `treeTimeoutMs`, with `nothing came of the tree of ws://... for 5000 ms`. In both cases, the Client tries again a second later when `reconnect` is on.
   - Measured with a server whose tree takes more than 3 s (`ossia_LargeTreeBench serve`): connected after 3.8 s. `Disconnect()` while the tree was still coming held the main thread 19 to 22 ms (`ClientTests.LargeTreeIsWaitedFor`, `DisconnectWhileTheTreeComesDoesNotHold`).
 - **Values from the device.** Read with the tree when the Client connects, then each value the device sends, applied to the field in the Client's `Update`, on the main thread. The Remote listens to its address from its binding on: the server sends only the addresses a client listens to.
 - **Reading without a Remote.** `Parameter.GetValue()` on an address no Remote follows does not wait for the device: it returns the last value known and asks the device for the current one, at most every 100 ms. Called every frame, it costs about 0.03 ms and sends at most 10 requests per second (measured through the C API); the value it returns can be a few frames old. A Remote is the way to follow a value.
@@ -394,7 +394,7 @@ The device starts in `Awake` and is freed when the Controller is destroyed or Pl
 | `reconnect` | on | Tries again every second when the server goes away, until it comes back |
 | `bundles` | on | Sends what the Remotes change during a frame at its end, in OSC bundles |
 | `browseMs` | `2000` | How long a connection by name looks for the device over mDNS, in milliseconds |
-| `treeTimeoutMs` | `35000` | How long the tree of the device is waited for, in milliseconds (see [What happens](#what-happens)) |
+| `treeTimeoutMs` | `35000` | How long the device may send nothing of its tree before the connection is given up, in milliseconds (see [What happens](#what-happens)) |
 | `status` (shown, read only) | `Disconnected` | Where the connection stands, with the address or the error |
 | `Status` (property) | | `Disconnected`, `Connecting`, `Connected` or `Lost` |
 | `Url`, `LastError`, `Device` (properties) | | The address while connected, why the last attempt failed, the mirror of the device |
@@ -463,7 +463,7 @@ In the editor, a Play started less than two seconds after the previous one waits
 | `OSSIA: /robot/y is no longer exposed: ...` | A function given to `Expose` threw, usually because the object it uses was destroyed. | Nothing to do, or `Unexpose` before the object is destroyed. |
 | `OSSIA client: "mydevice" is not announced over mDNS` | No device of that name on the network, or mDNS does not pass (see [mDNS](#mdns)). | `dns-sd -B _oscjson._tcp` lists the names; set Server to that name, or to `ws://host:port`. |
 | `OSSIA client: ws://...: the tree of ws://... could not be read` (or `no OSCQuery server answers at ws://...`) | The server is not started, or another port. | Start it (`expose oscquery <osc> <ws>` in Max), check the port with `curl -s http://host:port`. |
-| `OSSIA client: ...: the tree of ws://... did not come within 35000 ms` | The device's tree is larger than the Client waits for, or the server stalls while sending it. | Raise `treeTimeoutMs`; `time curl -s http://host:port > /dev/null` says how long the tree takes to come. |
+| `OSSIA client: ...: nothing came of the tree of ws://... for 5000 ms` | The server stalls while it makes or sends its tree. | Raise `treeTimeoutMs`, up to 30 s; `time curl -s http://host:port > /dev/null` says how long the tree takes to come. |
 | The Client reads `Lost` 15 s after the server's machine went off, or its network went down | The server sent nothing, not even the answer to a ping, for 15 s (`2.1.0+prism.21`). | Nothing to do: with `reconnect` on, the Client connects again when the server is back. |
 | `OSSIA remote /x: Y has no public field or property "z"` | Member misspelt, or the field is private. | Make the field public, copy its exact name. |
 | A Remote stays unbound, nothing moves | The address is not in the device's tree. | `curl -s http://host:port` shows the tree; copy the `FULL_PATH`. |

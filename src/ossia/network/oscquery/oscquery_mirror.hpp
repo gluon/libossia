@@ -299,6 +299,16 @@ public:
     return m_maxTreeBytes.load(std::memory_order_relaxed);
   }
 
+  /**
+   * How long the server has sent nothing of the tree being read: what a caller
+   * that waits for update_async's future counts to give up, a large tree
+   * taking as long as it takes to come. 0 while the tree received is built;
+   * counted again once that is over, for an answer that was no tree. The
+   * request itself is given up after 30 s of silence, and the future then gets
+   * a connection_error. May be read from any thread.
+   */
+  std::chrono::milliseconds tree_silence() const noexcept;
+
   //! The UDP port bound for OSC, the one the system chose for port 0; 0
   //! before connect()
   int get_local_osc_port() const noexcept { return m_osc_bound_port; }
@@ -550,6 +560,11 @@ private:
   std::atomic_bool m_hostInfoRead{};
   std::atomic<std::size_t> m_maxTreeBytes{default_max_tree_bytes};
   std::atomic<std::size_t> m_maxTreeLeaves{};
+  // When the server last sent something of a tree, on the steady clock; 0
+  // while the tree received is built
+  std::atomic<std::chrono::steady_clock::rep> m_treeHeard{
+      std::chrono::steady_clock::now().time_since_epoch().count()};
+  void on_tree_heard() noexcept;
 
   ossia::net::message_origin_identifier m_id;
 

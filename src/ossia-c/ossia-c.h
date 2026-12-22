@@ -331,6 +331,23 @@ int ossia_device_update_namespace_for(ossia_device_t device, int timeout_ms);
 #define OSSIA_C_HAS_UPDATE_NAMESPACE_FOR 1
 
 /**
+ * @brief How long the server has sent nothing of the tree being read.
+ * @return Milliseconds, or -1 for a device that is not an OSCQuery mirror.
+ *
+ * For a caller of ossia_device_update_namespace_for that gives up after a
+ * while: counted on this, a server that has fallen silent is given up, and a
+ * large tree that takes long to come is not. 0 while the tree received is
+ * built. The reading itself is given up after 30 s of silence:
+ * ossia_device_update_namespace_for then returns 0.
+ *
+ * @see ossia::oscquery::oscquery_mirror_protocol::tree_silence
+ * @note Multithread guarantees: MT-Safe
+ */
+OSSIA_EXPORT
+int ossia_device_tree_silence(ossia_device_t device);
+#define OSSIA_C_HAS_TREE_SILENCE 1
+
+/**
  * @brief The largest tree an OSCQuery mirror reads, in bytes of its JSON.
  * @param bytes The limit; 0 for the default, 1 GiB.
  * @return 1 when it is set, 0 for a device that is not an OSCQuery mirror.

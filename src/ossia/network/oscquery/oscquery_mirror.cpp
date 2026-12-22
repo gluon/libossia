@@ -1053,6 +1053,7 @@ void oscquery_mirror_protocol::pump_tree_queue()
     queues->tree_pending.pop_front();
     next = *queues->tree_current;
   }
+  on_tree_heard();
   auto finished = [this, weak = std::weak_ptr<http_queues>{queues}] {
     auto q = weak.lock();
     if(!q)
@@ -1063,6 +1064,7 @@ void oscquery_mirror_protocol::pump_tree_queue()
         return;
       q->tree_current.reset();
     }
+    on_tree_heard();
     pump_tree_queue();
   };
   const std::size_t max_bytes = max_tree_bytes();
@@ -1074,6 +1076,7 @@ void oscquery_mirror_protocol::pump_tree_queue()
         m_http->context, m_httpHost, next.path);
     hrq->set_body_limit(max_bytes);
     hrq->on_finished(std::move(finished));
+    hrq->on_heard([this] { on_tree_heard(); });
     hrq->resolve(m_httpHost, m_queryPort);
   }
   else
@@ -1084,14 +1087,33 @@ void oscquery_mirror_protocol::pump_tree_queue()
         m_http->context, m_httpHost, next.path);
     hrq->set_body_limit(max_bytes);
     hrq->on_finished(std::move(finished));
+    hrq->on_heard([this] { on_tree_heard(); });
     hrq->resolve(m_httpHost, m_queryPort);
   }
 }
 
 void oscquery_mirror_protocol::on_tree_answered()
 {
+  m_treeHeard.store(0, std::memory_order_relaxed);
   std::lock_guard lock{m_queues->mutex};
   m_queues->tree_answered = true;
+}
+
+void oscquery_mirror_protocol::on_tree_heard() noexcept
+{
+  m_treeHeard.store(
+      std::chrono::steady_clock::now().time_since_epoch().count(),
+      std::memory_order_relaxed);
+}
+
+std::chrono::milliseconds oscquery_mirror_protocol::tree_silence() const noexcept
+{
+  using clock = std::chrono::steady_clock;
+  const auto heard = m_treeHeard.load(std::memory_order_relaxed);
+  if(heard == 0)
+    return std::chrono::milliseconds{0};
+  return std::chrono::duration_cast<std::chrono::milliseconds>(
+      clock::now() - clock::time_point{clock::duration{heard}});
 }
 
 // A reading applied by a polled mirror, one node per step, on the polling

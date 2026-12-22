@@ -10,6 +10,7 @@
 #include <boost/beast/core.hpp>
 #include <boost/beast/http.hpp>
 
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -126,6 +127,14 @@ public:
   //! when its Content-Length says so: Err is called, and body_too_large() is
   //! then true.
   void set_body_limit(std::uint64_t bytes) noexcept { m_bodyLimit = bytes; }
+
+  //! How long the server may stay silent before the request is given up: to
+  //! accept the connection, to answer, and between two parts of its answer. An
+  //! answer that keeps coming is read to its end, however long it takes.
+  static constexpr std::chrono::seconds silence_timeout{30};
+  //! Called each time something comes from the server: the connection, then
+  //! each part of the answer. Set before resolve().
+  void on_heard(std::function<void()> f) { m_heard = std::move(f); }
   bool body_too_large() const noexcept { return m_bodyTooLarge; }
   //! host:port and path
   const std::string& target() const noexcept { return m_target; }
@@ -164,7 +173,7 @@ private:
       fail(ec.message());
       return;
     }
-    m_stream.expires_after(std::chrono::seconds(30));
+    m_stream.expires_after(silence_timeout);
     m_stream.async_connect(
         results,
         [self = this->shared_from_this()](
@@ -181,7 +190,9 @@ private:
       fail(ec.message());
       return;
     }
-    m_stream.expires_after(std::chrono::seconds(30));
+    if(m_heard)
+      m_heard();
+    m_stream.expires_after(silence_timeout);
     boost::beast::http::async_write(
         m_stream, m_req,
         [self = this->shared_from_this()](
@@ -197,14 +208,30 @@ private:
       fail(ec.message());
       return;
     }
-    m_stream.expires_after(std::chrono::seconds(30));
     // An explicit limit: OSCQuery namespace dumps regularly exceed Beast's
     // default 1 MiB cap.
     m_parser.body_limit(m_bodyLimit);
-    boost::beast::http::async_read(
+    // The body with the header when they come together, as async_read does
+    m_parser.eager(true);
+    read_some();
+  }
+
+  // One part of the answer at a time, the deadline counted from the last one:
+  // over the whole answer, it cut a large tree that was still coming
+  void read_some()
+  {
+    m_stream.expires_after(silence_timeout);
+    boost::beast::http::async_read_some(
         m_stream, m_buffer, m_parser,
         [self = this->shared_from_this()](
             const boost::beast::error_code& ec, std::size_t bytes) {
+      if(!ec)
+      {
+        if(self->m_heard)
+          self->m_heard();
+        if(!self->m_parser.is_done())
+          return self->read_some();
+      }
       self->on_read(ec, bytes);
     });
   }
@@ -266,6 +293,7 @@ private:
   Err m_err;
   std::string m_error;
   std::function<void()> m_finished;
+  std::function<void()> m_heard;
   std::uint64_t m_bodyLimit{256u * 1024u * 1024u};
   bool m_bodyTooLarge{};
 };

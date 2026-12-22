@@ -13,6 +13,8 @@
 #include <ossia/protocols/oscquery/oscquery_server_asio.hpp>
 
 #include <algorithm>
+#include <cstdint>
+#include <limits>
 #include <map>
 #include <vector>
 
@@ -235,6 +237,23 @@ int ossia_device_update_namespace_for(ossia_device_t device, int timeout_ms)
       // The namespace could not be read
       return 0;
     }
+  });
+}
+
+int ossia_device_tree_silence(ossia_device_t device)
+{
+  return safe_function(__func__, [=]() -> int {
+    if(!device || !device->device)
+    {
+      ossia_log_error("ossia_device_tree_silence: device is null");
+      return -1;
+    }
+    auto* mirror
+        = dynamic_cast<ossia::oscquery::oscquery_mirror_protocol*>(&device->device->get_protocol());
+    if(!mirror)
+      return -1;
+    return int(std::min<std::int64_t>(
+        mirror->tree_silence().count(), std::numeric_limits<int>::max()));
   });
 }
 
