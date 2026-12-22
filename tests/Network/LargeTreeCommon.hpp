@@ -17,7 +17,9 @@
 #include <boost/asio/ip/tcp.hpp>
 #include <boost/asio/ip/udp.hpp>
 #include <boost/asio/post.hpp>
+#include <boost/asio/steady_timer.hpp>
 #include <boost/asio/strand.hpp>
+#include <boost/asio/write.hpp>
 #include <boost/beast/core.hpp>
 #include <boost/beast/http.hpp>
 #include <boost/beast/websocket.hpp>
@@ -364,6 +366,13 @@ public:
   // The answer to GET / filled up with spaces to this size: a tree as long to
   // read as a large one, without its nodes. 0: as it is written
   std::size_t root_bytes = 0;
+  // The answer to GET / sent in this many pieces, a second apart, as over a
+  // slow network; 0: at once. root_stop_after: silent for good after that many
+  // of them, the connection open; 0: all are sent
+  int root_pieces = 0;
+  int root_stop_after = 0;
+  // The answer to GET /, whatever it is; empty: the tree
+  std::string root_text;
   // HOST_INFO answered with this status; held, it is answered only by
   // release_host_info()
   unsigned host_info_status = 200;
@@ -690,6 +699,8 @@ private:
       status = 404;
       body.clear();
     }
+    if(tree_reading && path == "/" && status == 200 && !srv.root_text.empty())
+      body = srv.root_text;
     if(tree_reading && path == "/" && status == 200 && body.size() < srv.root_bytes)
       body.resize(srv.root_bytes, ' ');
     if(tree_reading && srv.host_ms_per_tree_reading > 0)
@@ -724,14 +735,50 @@ private:
     res->keep_alive(false);
     res->body() = std::move(body);
     res->prepare_payload();
+    if(srv.root_pieces > 0 && rd.target == "/")
+    {
+      std::ostringstream head;
+      head << res->base();
+      paced = head.str() + res->body();
+      write_piece(0);
+      return;
+    }
     http::async_write(stream, *res, [self = shared_from_this()](beast::error_code ec, std::size_t) {
-      self->rd.done = clock_type::now();
-      self->rd.sent = !ec;
-      beast::error_code e;
-      self->stream.socket().shutdown(tcp::socket::shutdown_send, e);
-      self->stream.socket().close(e);
-      self->srv.reading_ended(std::move(self->rd));
-      self->token.reset();
+      self->written(ec);
+    });
+  }
+
+  void written(beast::error_code ec)
+  {
+    rd.done = clock_type::now();
+    rd.sent = !ec;
+    beast::error_code e;
+    stream.socket().shutdown(tcp::socket::shutdown_send, e);
+    stream.socket().close(e);
+    srv.reading_ended(std::move(rd));
+    token.reset();
+  }
+
+  void write_piece(int n)
+  {
+    if(srv.root_stop_after > 0 && n == srv.root_stop_after)
+    {
+      std::lock_guard lock{srv.held_mutex};
+      srv.held.push_back(shared_from_this());
+      return;
+    }
+    const std::size_t from = paced.size() * n / srv.root_pieces;
+    const std::size_t to = paced.size() * (n + 1) / srv.root_pieces;
+    asio::async_write(
+        stream, asio::buffer(paced.data() + from, to - from),
+        [self = shared_from_this(), n](beast::error_code ec, std::size_t) {
+      if(ec || n + 1 == self->srv.root_pieces)
+        return self->written(ec);
+      self->pace.expires_after(1s);
+      self->pace.async_wait([self, n](beast::error_code ec) {
+        if(!ec)
+          self->write_piece(n + 1);
+      });
     });
   }
 
@@ -741,6 +788,8 @@ private:
   beast::flat_buffer buffer;
   http::request<http::string_body> req;
   std::shared_ptr<http::response<http::string_body>> res;
+  std::string paced;
+  asio::steady_timer pace{stream.get_executor()};
   reading rd;
   bool http{true};
 };

@@ -557,6 +557,127 @@ TEST_CASE("Mirror: a tree read in more than 3 s", "[large-tree]")
   }
 }
 
+// Only the silence of the server counts against the reading of a tree, not how
+// long a large one takes to come. Three clocks bounded the whole reading: 30 s
+// in the HTTP client, 35 s in the connection of ossia.client, 35 s in the
+// Client of Unity. The readings run side by side: the case takes that of the
+// longest, 40 s.
+TEST_CASE("Mirror: only the silence of the server ends the reading of a tree", "[large-tree][slow-tree]")
+{
+  tree_shape sh;
+  sh.base_tracks = 2;
+  sh.tracks = 0;
+  sh.devices = 2;
+  sh.parameters = 8;
+  synthetic_tree tree{sh};
+  // 41 pieces, a second apart: longer than each clock, never silent
+  bench_server slow{tree, 0};
+  slow.root_pieces = 41;
+  // Three of these pieces, then nothing, the connection open
+  bench_server stalled{tree, 0};
+  stalled.root_pieces = 41;
+  stalled.root_stop_after = 3;
+  // An answer that is no tree: nothing comes after it
+  bench_server broken{tree, 0};
+  broken.root_text = "{ not a tree";
+
+  struct outcome
+  {
+    bool read{};
+    int tracks{-1};
+    double took{};
+    std::string error;
+  };
+  const auto t0 = clock_type::now();
+  constexpr double patience = 70;
+
+  // ossia.client
+  auto max = [&](bench_server& s, const char* name) {
+    outcome o;
+    ossia::max_binding::oscquery_connect_attempt a{s.url(), name};
+    if(!a.wait_until(t0 + 70s))
+      o.error = "still waiting";
+    else
+    {
+      auto dev = a.take();
+      o.read = dev != nullptr;
+      o.error = a.error();
+      if(dev)
+        if(auto* n = ossia::net::find_node(dev->get_root_node(), "/tracks"))
+          o.tracks = int(n->children().size());
+    }
+    o.took = seconds_since(t0);
+    return o;
+  };
+  // The Client of Unity: the loop of Client.cs, with its treeTimeoutMs
+  auto unity = [&](bench_server& s, const char* name) {
+    outcome o;
+    auto* dev = ossia_device_create(
+        ossia_protocol_oscquery_mirror_create(s.url().c_str()), name);
+    if(!dev)
+      return o;
+    int r = -1;
+#if defined(OSSIA_C_HAS_TREE_SILENCE)
+    while(r == -1 && ossia_device_tree_silence(dev) < 35000 && seconds_since(t0) < patience)
+#else
+    const auto asked = clock_type::now();
+    while(r == -1 && seconds_since(asked) < 35)
+#endif
+      r = ossia_device_update_namespace_for(dev, 50);
+    o.took = seconds_since(t0);
+    o.read = r == 1;
+    o.error = "read " + std::to_string(r);
+    if(auto* n = ossia_node_find(ossia_device_get_root_node(dev), "/tracks"))
+      o.tracks = int(ossia_node_child_size(n));
+    ossia_device_free(dev);
+    return o;
+  };
+
+  outcome max_slow, max_stalled, max_broken, unity_slow, unity_stalled, unity_broken;
+  std::vector<std::thread> threads;
+  threads.emplace_back([&] { max_slow = max(slow, "max_slow"); });
+  threads.emplace_back([&] { max_stalled = max(stalled, "max_stalled"); });
+  threads.emplace_back([&] { max_broken = max(broken, "max_broken"); });
+  threads.emplace_back([&] { unity_slow = unity(slow, "unity_slow"); });
+  threads.emplace_back([&] { unity_stalled = unity(stalled, "unity_stalled"); });
+  threads.emplace_back([&] { unity_broken = unity(broken, "unity_broken"); });
+  for(auto& t : threads)
+    t.join();
+
+  auto print = [](const char* what, const outcome& o) {
+    std::printf("slow-tree: %s: read %d after %.1f s, %d tracks (%s)\n", what, int(o.read),
+                o.took, o.tracks, o.error.c_str());
+  };
+  print("ossia.client, a tree sent for 40 s", max_slow);
+  print("Unity, a tree sent for 40 s", unity_slow);
+  print("ossia.client, silent after 2 s", max_stalled);
+  print("Unity, silent after 2 s", unity_stalled);
+  print("ossia.client, no tree in the answer", max_broken);
+  print("Unity, no tree in the answer", unity_broken);
+
+  // Sent without a silence: read whole, however long it takes
+  for(const auto* o : {&max_slow, &unity_slow})
+  {
+    CHECK(o->read);
+    CHECK(o->tracks == 2);
+    CHECK(o->took > 38);
+  }
+  // Silent for good: given up some 30 s after the last piece, not before and
+  // not never
+  for(const auto* o : {&max_stalled, &unity_stalled})
+  {
+    CHECK_FALSE(o->read);
+    CHECK(o->took > 28);
+    CHECK(o->took < 45);
+  }
+  // Answered, and nothing to build: not waited for without end
+  for(const auto* o : {&max_broken, &unity_broken})
+  {
+    CHECK_FALSE(o->read);
+    CHECK(o->took < 45);
+  }
+}
+
 // The client of Unity (ossia-unity3d, Client.cs) reads the tree through the C
 // API, on a thread of its own: ossia_device_update_namespace waited 3 s, and a
 // tree served in more took the attempt down, then a new one, without end. The
