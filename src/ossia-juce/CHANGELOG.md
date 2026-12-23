@@ -4,7 +4,7 @@ All notable changes to **ossia-juce**, the JUCE module of this repository (`src/
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
-## [0.2.1] - 2026-12-23
+## [0.2.1] - 2026-12-24
 
 The documentation says that Linux is tried, and the module comes with libossia 2.1.0+prism.24. The code of the module is that of 0.2.0: a plugin built on 0.2.0 needs no change.
 
