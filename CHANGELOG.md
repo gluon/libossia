@@ -4,12 +4,17 @@ All notable changes to **ossia-prism**, the Max package built from this reposito
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow [Semantic Versioning](https://semver.org/) as `UPSTREAM+prism.N`: the ossia version the package is built from, then the number of the ossia-prism release on top of it.
 
-## [Unreleased]
+## [2.1.0+prism.24] - 2026-12-23
 
 OSCQuery client: the largest tree read is 1 GiB by default, 256 MiB before,
 and the C API and `ossia.client` set it. A tree that keeps coming is read to
-its end: only the silence of the server ends a reading. Unity: a `Remote` bound
-to a value its field cannot take writes nothing.
+its end: only the silence of the server ends a reading. The bounds of a `RANGE`
+written with JSON integers are kept, for a vector and for a range of one value
+with bounds of two kinds; the C API makes a `float` domain from an `int` and a
+`float`. Unity: a `Remote` bound to a value its field cannot take writes
+nothing. `spec/` 1.2.1 and 1.3.0, with rule R18 and its frames, and
+`spec/conformance.md` replayed on 20 December, before the changes of the
+client's reading.
 
 ### Added
 
@@ -24,6 +29,17 @@ to a value its field cannot take writes nothing.
   by name, 0 (1 GiB) by default. By name, the clients of one device share its
   mirror: the last limit given is the one. `[max-tree-bytes]` of
   `tests/Network/ReproLargeTreeTest.cpp`, for the connection under the object.
+- `spec/` 1.3.0: rule R18, binding writes nothing. Binding a leaf to a
+  control of the host, or opening a session again, sends no value to the
+  server; only a change of the user or of the host leaves, and moving or
+  exchanging bindings by a command of the user is such a change. Its frames,
+  `client/r18-binding-writes-nothing` for a client that follows the leaf and
+  `client/r18-binding-a-writer-writes-nothing` for one that only writes it,
+  bind a leaf whose value changed since the tree was read, wait 2 s for a
+  write that must not come, check that a change of the host leaves, then do
+  the same after the session is opened again. The frames gain a client step,
+  `bind`, under the need `client.bind`: a runner without it reports the frame
+  not applicable.
 
 ### Changed
 
@@ -47,31 +63,6 @@ to a value its field cannot take writes nothing.
   to the device when it was bound, and again after a reconnection. Binding
   writes nothing (rule R18 of `spec/`); a change of the field still leaves.
   `ClientTests.BindingToAValueTheFieldCannotTakeWritesNothing`.
-
-## [2.1.0+prism.24] - 2026-12-20
-
-OSCQuery client: the bounds of a `RANGE` written with JSON integers are kept,
-for a vector and for a range of one value with bounds of two kinds; the C API
-makes a `float` domain from an `int` and a `float`. `spec/` 1.2.1 and 1.3.0,
-with rule R18 and its frames, and `spec/conformance.md` replayed on this
-version. For the Max and Unity packages, the fix of the client only.
-
-### Added
-
-- `spec/` 1.3.0: rule R18, binding writes nothing. Binding a leaf to a
-  control of the host, or opening a session again, sends no value to the
-  server; only a change of the user or of the host leaves, and moving or
-  exchanging bindings by a command of the user is such a change. Its frames,
-  `client/r18-binding-writes-nothing` for a client that follows the leaf and
-  `client/r18-binding-a-writer-writes-nothing` for one that only writes it,
-  bind a leaf whose value changed since the tree was read, wait 2 s for a
-  write that must not come, check that a change of the host leaves, then do
-  the same after the session is opened again. The frames gain a client step,
-  `bind`, under the need `client.bind`: a runner without it reports the frame
-  not applicable.
-
-### Fixed
-
 - The client keeps the bounds of a `RANGE` that a server writes with JSON
   integers, as JSON writes a number without a fraction. The `MIN` or the
   `MAX` of a component of a vector written so (`{"MIN": 0, "MAX": 1}` for a
@@ -86,6 +77,28 @@ version. For the Max and Unity packages, the fix of the client only.
   this repository switches to UDP once the writes waiting on its WebSocket
   have left, and a write in between went over the WebSocket, which the frame
   took for a client that does not follow `OSC_PORT`.
+
+### Known issues
+
+- OSCQuery server: a client that takes more than 30 s to receive an answer is
+  cut, 30 s after the server starts to send it, even while it is receiving. A
+  tree served by Max or Unity and read more slowly than that does not arrive.
+  Read in the code, not tried.
+- `ossia.client`, by name: `@max_tree_bytes` 0 leaves the limit given before
+  for the next connection; 1073741824 gives the default back.
+- `ossia.client`: `disconnect` does not stop the package from asking for a
+  device again by name when its tree could not be read: it tries again, and
+  writes the error in the Max console, as long as the device is announced.
+  Older than this version.
+- `ossia.client`: connection parameters given as arguments of the object, as in
+  `[ossia.client name oscquery ws://host:port]`, are misread: it looks for a
+  device called `name`. Send it `connect oscquery <url>`. Older than this
+  version.
+- The QML client, in neither package, still gives a reading up after 30 s in
+  all: read in the code, not tried.
+- Unchanged since `2.1.0+prism.23` (see there): the reads built apart, N5, the
+  C API pointer freed after a new device took its address, LB-5 and LB-8 of
+  the Max package, and Windows without an mDNS responder.
 
 ## [2.1.0+prism.23] - 2026-12-13
 
