@@ -16,7 +16,7 @@ What it takes:
 The commands below make a gain plugin, VST3 and standalone (and AU on macOS), whose parameter is published over OSCQuery. They are the ones the tests of the module replay from an empty folder (CHANGELOG).
 
 ```sh
-TAG=ossia-juce/v0.2.0
+TAG=ossia-juce/v0.2.1
 mkdir my-gain && cd my-gain
 git init
 git submodule add https://gitlab.prism.cnrs.fr/labo/outils/libossia.git third_party/libossia
@@ -181,7 +181,7 @@ The plugins are in `build/MyGain_artefacts/Release/`: `VST3/My Gain.vst3`, `Stan
 
 ## Projucer
 
-Not supported in 0.2.0. A Projucer project would need libossia built beforehand, in the `libs` folder of the module.
+Not supported in 0.2.1. A Projucer project would need libossia built beforehand, in the `libs` folder of the module.
 
 ## The examples of the module, from a clone of the fork
 
@@ -190,7 +190,7 @@ The examples and the tests build inside the libossia tree, with `-DOSSIA_JUCE=ON
 ```sh
 git clone https://gitlab.prism.cnrs.fr/labo/outils/libossia.git
 cd libossia
-git checkout ossia-juce/v0.2.0
+git checkout ossia-juce/v0.2.1
 git submodule update --init --recursive
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DOSSIA_JUCE=ON -DOSSIA_TESTING=ON -DOSSIA_STATIC=ON -DOSSIA_OVERRIDE_PROTOCOLS=OSCQUERY -DOSSIA_DNSSD=ON -DOSSIA_DATAFLOW=OFF -DOSSIA_EDITOR=OFF -DOSSIA_QT=OFF -DOSSIA_C=OFF -DOSSIA_SUBMODULE_AUTOUPDATE=OFF -DBoost_NO_SYSTEM_PATHS=ON -DBoost_NO_BOOST_CMAKE=ON
 cmake --build build --target OssiaJuceGain_VST3 OssiaJuceGain_Standalone OssiaJuceGraphHost ossia_JuceTest

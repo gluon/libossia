@@ -4,6 +4,32 @@ All notable changes to **ossia-juce**, the JUCE module of this repository (`src/
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.2.1] - 2026-12-23
+
+The documentation says that Linux is tried, and the module comes with libossia 2.1.0+prism.24. The code of the module is that of 0.2.0: a plugin built on 0.2.0 needs no change.
+
+### Changed
+
+- The README no longer gives Linux as not tried: the module, its examples and its tests build there with GCC 14 (Ubuntu 24.04), and the tests pass, those that host the VST3s of the examples included. They have passed there since 14 December, on the commit of 0.2.0, once the build machine had `libxi-dev` and `libasound2-dev`.
+
+### Built on
+
+- libossia 2.1.0+prism.24. What it changes is in the OSCQuery client and in the packages for Max and Unity: the module, a server, uses none of it.
+
+### Known issues
+
+- As in 0.2.0: with a hook, a bundle received over OSC reaches it message by message, and the reason of a refusal goes to the JUCE log only.
+
+### Tried
+
+| What | On | Result |
+|---|---|---|
+| The module and its tests without a host, the hosting of the examples' VST3s included | macOS arm64 (Darwin 27.2.1, Xcode 27.3), Windows 11 x64, Linux x86_64 | pass |
+| The server frames of `spec/frames` (`spec/` 1.3.0), against the module | macOS arm64 (Darwin 27.2.1, Xcode 27.3), Linux x86_64 | pass; those the module cannot play are listed in `spec/conformance.md` |
+| The plugin of `docs/integration.md`, built from the source archive | macOS 15 arm64 | built, VST3, AU and standalone |
+
+Not tried: a DAW, OSCQuery Inspector, PRISM Automation and Max with this version; a DAW on Linux; ThreadSanitizer, not run again.
+
 ## [0.2.0] - 2026-12-13
 
 The interval of the cap becomes an option, and a value a client writes no longer restarts it.

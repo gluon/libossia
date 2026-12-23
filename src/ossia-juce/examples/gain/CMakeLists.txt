@@ -10,7 +10,7 @@ if(APPLE)
 endif()
 
 juce_add_plugin(OssiaJuceGain
-  VERSION 0.2.0
+  VERSION 0.2.1
   PRODUCT_NAME "ossia-juce Gain"
   COMPANY_NAME "ossia"
   BUNDLE_ID "io.ossia.juce.gain"

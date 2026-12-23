@@ -2,7 +2,7 @@
 
 A JUCE module that publishes the parameters of an `AudioProcessor` over [OSCQuery](https://github.com/Vidvox/OSCQueryProposal), with libossia. A client (OSCQuery Inspector, Max, TouchDesigner, PRISM Automation) reads the tree, listens to values and writes them. A value a client writes reaches the plugin as if someone turned the knob: the host sees it, and can record it as automation (REAPER needs a setting: [Known issues](#known-issues)).
 
-Version 0.2.0, server side only.
+Version 0.2.1, server side only.
 
 ## Start here: one synth, with and without the module
 
@@ -111,16 +111,16 @@ Then, in this order:
 |---|---|---|---|
 | macOS 15, arm64 | VST3, AU, standalone | Apple clang 17 (Xcode 26.3) | built; the tests without a host pass, under ThreadSanitizer too in 0.2.0 |
 | Windows 11, x64 | VST3, standalone | MSVC 14.44 (Visual Studio 2022 Build Tools 17.14) | built; the tests without a host pass |
-| Linux, x86_64 | VST3, standalone | GCC 14 (Ubuntu 24.04) | not yet: [Known issues](#known-issues) |
+| Linux, x86_64 | VST3, standalone | GCC 14 (Ubuntu 24.04) | built; the tests without a host pass |
 
 One DAW has run the module: REAPER 7.71 on macOS, with the VST3s of `examples/gain` and `examples/simple_synth`. The [CHANGELOG](CHANGELOG.md#tried) says what was tried, and what was not.
 
 ## Known issues
 
 - **REAPER records the values a client writes only while the window of the plugin is open.** Seen in REAPER 7.71, its settings left at their defaults, a track in Latch: with the window closed, the parameter follows the client and nothing is recorded; and a parameter that already has an envelope goes back to it at once. The module announces each value as a gesture, window open or not; it is REAPER that ignores it. To record with the window closed, in REAPER: Preferences, Plug-ins, VST, set `Parameter automation notifications` to `Process all notifications` (its default is `Ignore when plug-in window is not open`); tried, all the values are recorded. Other DAWs have not been tried.
-- **Linux is not tried.** On the build machine, the files of the module compile, but the examples, which the tests host, do not: its image lacks two headers JUCE asks for, `libxi-dev` and `libasound2-dev`, so the tests have not run there. What a Linux build takes is in [docs/integration.md](docs/integration.md).
+- **On Linux, no DAW has run the module.** The tests host the VST3 of the examples there, and pass. The packages a build takes are in [docs/integration.md](docs/integration.md).
 
-## Known limits of 0.2.0
+## Known limits of 0.2.1
 
 - A choice (`AudioParameterChoice`, published as a string with `VALS`) cannot be bound in PRISM Automation, which binds numbers and booleans only. A client that writes strings (OSCQuery Inspector, Max) controls it.
 - On Windows, the mDNS announcement needs the Bonjour service; without it, give the server fixed ports.
@@ -135,7 +135,7 @@ One DAW has run the module: REAPER 7.71 on macOS, with the VST3s of `examples/ga
 
 ## Planned
 
-Asked by prism-host, the first host with a hub, for a version after 0.2.0. Nothing changes for it in 0.2.0.
+Asked by prism-host, the first host with a hub, for a version after 0.2.1. Nothing changes for it in 0.2.1.
 
 - A bundle received over OSC reaches the hook as one batch, all or nothing: accepted, all its values are taken; refused, none is, and each of its nodes takes back its value.
 - The reason of a refusal goes to its writer only, as the message `/host/refused <error> <address>`, as the OSC of prism-host does. `examples/graph_host --hub` publishes a counter at that address today: it will move.
