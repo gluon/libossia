@@ -17,6 +17,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <string>
 #include <thread>
@@ -75,6 +76,7 @@ private:
   void answer_apart(websocket_server_beast& server);
   bool client_gone();
   void write_http();
+  void write_http_some();
   void do_accept_ws();
   void on_accept_ws(boost::beast::error_code ec);
   void do_read_ws();
@@ -98,6 +100,10 @@ private:
   std::vector<std::function<void()>> m_when_written;
   // The answer to a plain HTTP request, while it is written
   boost::beast::http::response<boost::beast::http::string_body> m_http_res;
+  std::optional<boost::beast::http::response_serializer<boost::beast::http::string_body>>
+      m_http_writer;
+  // The most bytes of the answer handed to the socket at once
+  static constexpr std::size_t http_part = 64 * 1024;
 };
 
 namespace detail
@@ -161,7 +167,9 @@ public:
   bool build_apart() const noexcept { return m_build_apart.load(std::memory_order_relaxed); }
   //! The answers waiting to be built apart, the one being built not counted
   std::size_t answers_waiting() const;
-  //! How long a client has to read the answer to a plain HTTP request
+  //! How long a client may read nothing of the answer to a plain HTTP request
+  //! before it is given up. An answer that is being read is written to its
+  //! end, however long it takes.
   static constexpr std::chrono::seconds http_timeout{30};
   bool dual_stack() const noexcept { return m_dual_stack; }
   void run() override;

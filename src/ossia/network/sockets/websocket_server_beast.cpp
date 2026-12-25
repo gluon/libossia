@@ -303,11 +303,24 @@ bool beast_ws_connection::client_gone()
 void beast_ws_connection::write_http()
 {
   m_http_res.prepare_payload();
-  // A client that stops reading does not keep the answer for ever
+  m_http_writer.emplace(m_http_res);
+  // Without it a part is all that is left, and under Windows such a part is
+  // over only once its last byte is taken
+  m_http_writer->limit(http_part);
+  write_http_some();
+}
+
+// One part of the answer at a time, the deadline counted from the last one: a
+// client that stops reading does not keep the answer for ever, one that reads
+// a large answer slowly gets it whole
+void beast_ws_connection::write_http_some()
+{
   boost::beast::get_lowest_layer(m_ws).expires_after(websocket_server_beast::http_timeout);
-  boost::beast::http::async_write(
-      boost::beast::get_lowest_layer(m_ws), m_http_res,
-      [self = shared_from_this()](boost::beast::error_code, std::size_t) {
+  boost::beast::http::async_write_some(
+      boost::beast::get_lowest_layer(m_ws), *m_http_writer,
+      [self = shared_from_this()](boost::beast::error_code ec, std::size_t) {
+    if(!ec && !self->m_http_writer->is_done())
+      return self->write_http_some();
     // HTTP connection: close after response (no keep-alive for OSCQuery)
     boost::beast::error_code close_ec;
     boost::beast::get_lowest_layer(self->m_ws).socket().shutdown(
