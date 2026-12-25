@@ -9,8 +9,8 @@ usage: python3 cross_run.py <run folder> --package <io.ossia.ossia-unity-*.tgz>
 
 The run folder is outside the repository: the Unity project and its player
 go there, and every log. --td-project is a TouchDesigner project folder with
-prism_oscquery.tox, prism_oscquery_server.tox, .venv/ and
-TDPyEnvManagerContext.yaml (the Installation of prism-td-components);
+prism_oscquery.tox, prism_oscquery_follower.tox, prism_oscquery_server.tox
+(oscquery 0.5 or later, see cross_td.py), .venv/ and TDPyEnvManagerContext.yaml (the Installation of prism-td-components);
 --td-tests is oscquery/tests of prism-td-components, whose docs_run.py
 writes the TouchDesigner project that runs cross_td.py.
 
@@ -593,7 +593,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('folder', help='run folder, outside the repository')
     ap.add_argument('--package', required=True, help='the Unity package .tgz of the branch')
-    ap.add_argument('--td-project', required=True, help='TouchDesigner project folder with the two .tox')
+    ap.add_argument('--td-project', required=True, help='TouchDesigner project folder with the three .tox')
     ap.add_argument('--td-tests', required=True, help='oscquery/tests of prism-td-components (docs_run.py)')
     ap.add_argument('--unity-app', help='Unity.app (default: the newest 6000.3 of Unity Hub)')
     ap.add_argument('--td', help='TouchDesigner 2025 .app (default: the newest in /Applications)')
@@ -607,7 +607,8 @@ def main():
     td_app = os.path.abspath(a.td) if a.td else docs_run.find_td()
     td_version = plistlib.load(open(os.path.join(td_app, 'Contents', 'Info.plist'), 'rb'))['CFBundleVersion']
     td_bin = os.path.join(td_app, 'Contents', 'MacOS', 'TouchDesigner')
-    missing = [n for n in ('prism_oscquery.tox', 'prism_oscquery_server.tox', '.venv', 'TDPyEnvManagerContext.yaml')
+    missing = [n for n in ('prism_oscquery.tox', 'prism_oscquery_follower.tox', 'prism_oscquery_server.tox', '.venv',
+                           'TDPyEnvManagerContext.yaml')
                if not os.path.exists(os.path.join(td_project, n))]
     if missing:
         sys.exit(f'{td_project} lacks {", ".join(missing)}')

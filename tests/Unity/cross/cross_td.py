@@ -3,11 +3,17 @@
 """The TouchDesigner peer of the cross bench, inside TouchDesigner.
 
 Not run by hand: cross_run.py builds a project whose Execute DAT runs this
-file when TouchDesigner starts, with CROSS_OUT (the run folder) set. It
-uses the two components of the TouchDesigner project folder,
-prism_oscquery_server.tox and prism_oscquery.tox, and answers the runner
-over text datagrams on 127.0.0.1: it listens on 7494 and answers on 7498,
-every reply prefixed "td".
+file when TouchDesigner starts, with CROSS_OUT (the run folder) set.
+
+Component: oscquery of prism-td-components, 0.5 or later; run with 0.6.1 on
+2026-12-24. Its three files are in the TouchDesigner project folder:
+prism_oscquery_server.tox, prism_oscquery.tox and prism_oscquery_follower.tox.
+Since 0.5 the connection holds no parameter per leaf: a follower reads the
+leaf, and a Constant CHOP wired into it writes it. The components before 0.5
+have no follower, and this file does not drive them.
+
+It answers the runner over text datagrams on 127.0.0.1: it listens on 7494 and
+answers on 7498, every reply prefixed "td".
 
 Commands:
   hello                                   -> ready
@@ -38,7 +44,8 @@ sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 sock.bind(('127.0.0.1', LISTEN))
 sock.setblocking(False)
 root = op('/project1')
-state = {'server': None, 'probe': None, 'client': None, 'address': None, 'discover': None, 'quit': False}
+state = {'server': None, 'probe': None, 'client': None, 'follower': None, 'writes': None, 'address': None,
+         'discover': None, 'quit': False}
 
 
 def log(text):
@@ -51,14 +58,38 @@ def tell(text):
 
 
 def leaf():
-    """The parameter the bench writes and reads."""
-    c = state['client']
-    if c is not None:
-        names = {r[0].val: r[1].val for r in c.op('names').rows()[1:]}
-        name = names.get(state['address'])
-        return getattr(c.par, name, None) if name else None
+    """The parameter the bench writes: Value of the probe, or the constant
+    wired into the follower, None until the follower holds the leaf."""
+    if state['client'] is not None:
+        if state['writes'] is None and held() is not None:
+            chop = root.create(constantCHOP, 'cross_writes')
+            chop.par.const0name = state['address'].rsplit('/', 1)[1]
+            chop.par.const0value = held()           # wired at the value held
+            state['follower'].inputConnectors[0].connect(chop)
+            state['writes'] = chop
+        return state['writes'].par.const0value if state['writes'] is not None else None
     p = state['probe']
     return p.par.Value if p is not None else None
+
+
+def held():
+    """What the follower's CHOP output shows for the leaf, as a user reads it."""
+    f = state['follower']
+    out = f.op('out1_values') if f is not None else None
+    chan = out[state['address'].rsplit('/', 1)[1]] if out is not None and state['address'] else None
+    return chan.eval() if chan is not None else None
+
+
+def follow(address):
+    """The connection, and a follower of the branch of the leaf."""
+    c = root.loadTox(project.folder + '/prism_oscquery.tox')
+    c.name = 'cross_client'
+    f = root.loadTox(project.folder + '/prism_oscquery_follower.tox')
+    f.name = 'cross_follower'
+    f.par.Connection = c
+    f.par.Root = address.rsplit('/', 1)[0]
+    state['client'], state['follower'], state['address'] = c, f, address
+    return c
 
 
 def command(words):
@@ -82,18 +113,14 @@ def command(words):
         state['server'], state['probe'] = server, probe
         tell('served')
     elif w == 'follow':
-        c = root.loadTox(project.folder + '/prism_oscquery.tox')
-        c.name = 'cross_client'
-        state['client'] = c
+        c = follow(words[4] if words[1] == 'addr' else words[3])
         if words[1] == 'addr':
             c.par.Host = words[2]
             c.par.Port = int(words[3])
-            state['address'] = words[4]
             c.par.Active = True
         else:
             c.par.Discover = True
             state['discover'] = words[2]
-            state['address'] = words[3]
     elif w == 'status':
         c = state['client']
         if c is None:
@@ -104,8 +131,11 @@ def command(words):
         c = state['client']
         if c is not None:
             c.par.Active = False
-            c.destroy()
-        state['client'] = state['address'] = state['discover'] = None
+            for o in (state['writes'], state['follower'], c):
+                if o is not None:
+                    o.destroy()
+        for k in ('client', 'follower', 'writes', 'address', 'discover'):
+            state[k] = None
     elif w == 'set':
         p = leaf()
         if p is not None:
@@ -115,11 +145,12 @@ def command(words):
             state['probe'].par.Other = float(words[1])
     elif w == 'read':
         p = leaf()
-        tell('value ' + ('-' if p is None else '%g' % p.eval()))
+        v = held() if state['client'] is not None else p.eval() if p is not None else None
+        tell('value ' + ('-' if v is None else '%g' % v))
     elif w == 'stats':
         c = state['client']
         if c is not None:
-            s = c.ext.OscqueryExt.session.stats
+            s = c.ext.OscqueryExt.link.client.session.stats     # the connection's client, on its thread
             tell(f"stats {s.get('received', 0)} {s.get('sent', 0)} {s.get('echoes', 0)}")
         elif state['server'] is not None:
             s = state['server'].ext.OscqueryServerExt.server.stats
