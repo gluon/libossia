@@ -1,4 +1,4 @@
-ossia (PRISM) for Unity 2.1.0+prism.24
+ossia (PRISM) for Unity 2.1.0+prism.25
 ======================================
 
 Exposes the objects of a Unity scene, and the fields of your own scripts,

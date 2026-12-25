@@ -7,8 +7,8 @@ Julien Bayle, PRISM (CNRS), https://www.prism.cnrs.fr/
 
 | Package | Latest version | Documentation | Changes | Binaries |
 |---|---|---|---|---|
-| ossia-prism (Max) | `2.1.0+prism.24` | [this README](#ossia-prism-for-max) | [CHANGELOG](CHANGELOG.md) | [Release `v2.1.0+prism.24`](https://gitlab.prism.cnrs.fr/labo/outils/libossia/-/releases/v2.1.0%2Bprism.24) |
-| ossia (PRISM), `io.ossia.ossia-unity` (Unity) | `2.1.0+prism.24` | [README](src/ossia-unity3d/README.md) | [CHANGELOG](CHANGELOG.md) | [Release `v2.1.0+prism.24`](https://gitlab.prism.cnrs.fr/labo/outils/libossia/-/releases/v2.1.0%2Bprism.24) |
+| ossia-prism (Max) | `2.1.0+prism.25` | [this README](#ossia-prism-for-max) | [CHANGELOG](CHANGELOG.md) | [Release `v2.1.0+prism.25`](https://gitlab.prism.cnrs.fr/labo/outils/libossia/-/releases/v2.1.0%2Bprism.25) |
+| ossia (PRISM), `io.ossia.ossia-unity` (Unity) | `2.1.0+prism.25` | [README](src/ossia-unity3d/README.md) | [CHANGELOG](CHANGELOG.md) | [Release `v2.1.0+prism.25`](https://gitlab.prism.cnrs.fr/labo/outils/libossia/-/releases/v2.1.0%2Bprism.25) |
 | ossia-juce (JUCE module, source) | `0.2.1` | [README](src/ossia-juce/README.md) | [CHANGELOG](src/ossia-juce/CHANGELOG.md) | [Release `ossia-juce/v0.2.1`](https://gitlab.prism.cnrs.fr/labo/outils/libossia/-/releases/ossia-juce%2Fv0.2.1) |
 
 The Max and Unity packages are published for macOS universal (Apple Silicon and Intel); Windows x64 to come, same version, added to the Release later. Every version is on the [Releases](https://gitlab.prism.cnrs.fr/labo/outils/libossia/-/releases) page. Questions and defects: the [issues](https://gitlab.prism.cnrs.fr/labo/outils/libossia/-/issues) of this repository.
@@ -243,7 +243,7 @@ The help patcher (right click on the object, Open Help) has three tabs: Basic, S
 
 ### What PRISM adds to ossia 2.1.0
 
-Everything `2.1.0+prism.1` to `2.1.0+prism.24` add to ossia 2.1.0, one line per function: the fixes are here too, since a function that now works is what they add. **Since** is the version that brought it, from the [CHANGELOG](CHANGELOG.md) (`.N` for `2.1.0+prism.N`). `.N (unreleased)` marks what the sources hold and no Release has yet; its section of the CHANGELOG is `[Unreleased]`. **Documentation**: a section of this README or of the [Unity README](src/ossia-unity3d/README.md), or the help or the reference page of the object in Max (`src/ossia-max/help`, `src/ossia-max/docs/refpages`). **Proven by**: a test of this repository: a name in `tests/C/unit-tests/unit-tests-c-network.cpp` (`C API: ...`), `tests/Network/V8ConnectorTest.cpp`, `tests/Network/OSCQueryTest.cpp` or `tests/Network/OSCQueryColorTest.cpp`, a line of `tests/Max/check_max.py`, or `Class.Method` under `src/ossia-unity3d/Tests`. "No automated test" says so where a function has none.
+Everything `2.1.0+prism.1` to `2.1.0+prism.25` add to ossia 2.1.0, one line per function: the fixes are here too, since a function that now works is what they add. **Since** is the version that brought it, from the [CHANGELOG](CHANGELOG.md) (`.N` for `2.1.0+prism.N`). `.N (unreleased)` marks what the sources hold and no Release has yet; its section of the CHANGELOG is `[Unreleased]`. **Documentation**: a section of this README or of the [Unity README](src/ossia-unity3d/README.md), or the help or the reference page of the object in Max (`src/ossia-max/help`, `src/ossia-max/docs/refpages`). **Proven by**: a test of this repository: a name in `tests/C/unit-tests/unit-tests-c-network.cpp` (`C API: ...`), `tests/Network/V8ConnectorTest.cpp`, `tests/Network/OSCQueryTest.cpp` or `tests/Network/OSCQueryColorTest.cpp`, a line of `tests/Max/check_max.py`, or `Class.Method` under `src/ossia-unity3d/Tests`. "No automated test" says so where a function has none.
 
 #### Max package
 
@@ -459,6 +459,7 @@ Everything `2.1.0+prism.1` to `2.1.0+prism.24` add to ossia 2.1.0, one line per 
 | The addresses of each OSC packet a client sends, over UDP or in a binary WebSocket frame, checked by the host before any value of it is applied; a packet refused whole and counted | `oscquery_server_protocol_base::set_osc_address_filter`, `osc_packets_refused` | .23 | CHANGELOG, `[2.1.0+prism.23]` | `tests/Network/OSCAddressFilterTest.cpp` |
 | A tree, or a subtree, larger than a limit in bytes or with more leaves than a limit is not built, and `update_async()`'s future gets a `tree_too_large_error` that says which | `oscquery_mirror_protocol::set_max_tree_bytes`, `set_max_tree_leaves` | .23 | CHANGELOG, `[2.1.0+prism.23]` | `tests/Network/MirrorTreeLimitTest.cpp` |
 | A tree is read as long as it keeps coming: only the silence of the server ends a reading, after 30 s | `oscquery_mirror_protocol::tree_silence`; `ossia_device_tree_silence` | .24 | CHANGELOG, `[2.1.0+prism.24]` | `[slow-tree]` of `tests/Network/ReproLargeTreeTest.cpp` |
+| A tree is served as long as the client reads it: only the silence of the client ends the answer, after 30 s | both servers: `websocket_server_beast::http_timeout` | .25 | CHANGELOG, `[2.1.0+prism.25]` | `[slow-reader]` of `tests/Network/HttpSlowPeerTest.cpp` |
 | The largest tree the client reads is 1 GiB by default, 256 MiB before, and is set from Max and from the C API | `ossia.client`, `@max_tree_bytes`; `ossia_device_set_max_tree_bytes`; `oscquery_mirror_protocol::set_max_tree_bytes` | .24 | CHANGELOG, `[2.1.0+prism.24]`; reference of `ossia.client` | `[large-body]` of `tests/Network/MirrorTreeLimitTest.cpp`, `[max-tree-bytes]` of `tests/Network/ReproLargeTreeTest.cpp` and of `unit-tests-c-network.cpp` |
 | Whether the server has answered `HOST_INFO`, asked with the tree: its answer is taken whenever it comes, before or after the tree | `oscquery_mirror_protocol::host_info_read` | .23 | CHANGELOG, `[2.1.0+prism.23]` | `tests/Network/MirrorTreeLimitTest.cpp` |
 | Discovery under Windows in a session neither interactive nor a service (ssh, a scheduled task), when Bonjour runs | Servus | .23 | CHANGELOG, `[2.1.0+prism.23]` | `tests/Network/ServusWindowsTest.cpp` |
@@ -473,9 +474,11 @@ Everything `2.1.0+prism.1` to `2.1.0+prism.24` add to ossia 2.1.0, one line per 
 
 ### Differences from ossia 2.1.0
 
-State on 2026-12-23, `2.1.0+prism.24`; the changes of the Unity package and of the C API are in the [CHANGELOG](CHANGELOG.md). "Fixed" means fixed in ossia-prism, not in ossia.
+State on 2026-12-25, `2.1.0+prism.25`; the changes of the Unity package and of the C API are in the [CHANGELOG](CHANGELOG.md). "Fixed" means fixed in ossia-prism, not in ossia.
 
 Since `2.1.0+prism.14` the base is not ossia 2.1.0 as released but its pull request [ossia#876](https://github.com/ossia/libossia/pull/876): the WebSocket server and client are Boost.Beast, `websocket_server.hpp` and `websocket_client.hpp` are gone, and the sockets speak IPv6, except the OSCQuery server, which listens on IPv4 as in ossia 2.1.0 (a client that came over IPv6 got no values, the OSC side being IPv4; the dual stack stays behind `set_dual_stack`, which nothing of the packages sets). Every difference below is a difference from ossia, not from that branch, and each one is on it with its test; the CHANGELOG, `[2.1.0+prism.14]`, says which of them had to be written again for it.
+
+Changed in `2.1.0+prism.25`: the server gives an answer up after 30 s of silence of the client that reads it, where it gave it up 30 s after starting to send it, even while the client was receiving; the error of `ossia.client` for a tree that could not be read gives the cause (CHANGELOG, `[2.1.0+prism.25]`, Fixed). The first is to be proposed to ossia, for ossia#876.
 
 Changed in `2.1.0+prism.24`: the client keeps the bounds of a `RANGE` a server writes with JSON integers, as JSON writes a number without a fraction (CHANGELOG, `[2.1.0+prism.24]`, Fixed). Such a leaf had no bound, or an empty domain, in the client of this library, which the Max and Unity packages use; it now has them. The fix is proposed to ossia in [ossia#1052](https://github.com/ossia/libossia/pull/1052).
 

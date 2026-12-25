@@ -4,6 +4,44 @@ All notable changes to **ossia-prism**, the Max package built from this reposito
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow [Semantic Versioning](https://semver.org/) as `UPSTREAM+prism.N`: the ossia version the package is built from, then the number of the ossia-prism release on top of it.
 
+## [2.1.0+prism.25] - 2026-12-25
+
+OSCQuery server: a client that reads a large tree slowly gets it whole; only its
+silence ends the answer. OSCQuery client: a tree that could not be read says why.
+
+### Changed
+
+- The cross bench drives the TouchDesigner component `oscquery` 0.5 and later:
+  a follower reads the leaf, and a Constant CHOP wired into it writes it. The
+  bench of `2.1.0+prism.24` still drove the components before 0.5. The file
+  names the component it was run with, 0.6.1. `tests/Unity/cross/cross_td.py`.
+
+### Fixed
+
+- OSCQuery server: a client was cut 30 s after the server started to send it an
+  answer, even while it was receiving, so a tree served by Max or Unity and read
+  more slowly than that never arrived. The 30 s now count the silence of the
+  client, from the last part it took. A client that stops reading is still cut.
+  A client reading 84 MB in 40 s got 64 MB before, all of it now.
+  `[slow-reader]` of `tests/Network/HttpSlowPeerTest.cpp`.
+- `ossia.client`: when the server fell silent while sending its tree, the error
+  said `could not be read: status 200`, the status of an answer that had started
+  well. It now gives the cause: `could not be read: The socket was closed due to
+  a timeout`. A status other than 200 is still given. The Unity `Client` keeps
+  its message, which gives no cause. `[slow-tree]` of
+  `tests/Network/ReproLargeTreeTest.cpp`.
+- The HTTP client of the QML protocols, in neither package: an answer, or the
+  body of a request, that took more than 30 s was given up while it was still
+  going. The 30 s now count the silence of the server. `[slow-request]` of
+  `tests/Network/HttpSlowPeerTest.cpp`.
+
+### Known issues
+
+- `ossia.client`: `@max_tree_bytes` 0 by name, `disconnect` by name, and the
+  connection parameters given as arguments of the object: unchanged since
+  `2.1.0+prism.24` (see there), as is what that version lists as unchanged since
+  `2.1.0+prism.23`.
+
 ## [2.1.0+prism.24] - 2026-12-23
 
 OSCQuery client: the largest tree read is 1 GiB by default, 256 MiB before,
