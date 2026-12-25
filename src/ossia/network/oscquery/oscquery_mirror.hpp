@@ -334,7 +334,7 @@ private:
   void on_path_read(const std::string& path, const std::string& message);
   void on_path_gone(const std::string& path);
   // The namespace could not be read: update_async's future gets the error
-  void on_namespace_failed(unsigned int status);
+  void on_namespace_failed(unsigned int status, const std::string& error);
   // The namespace, or a subtree, larger than max_tree_bytes() or with more
   // leaves than max_tree_leaves(): nothing is built from it
   void on_namespace_too_large(

@@ -119,13 +119,13 @@ struct http_namespace_error
     if(req.body_too_large())
       self.on_namespace_too_large(tree_too_large_error::limit_kind::bytes, max_bytes, 0);
     else
-      self.on_namespace_failed(req.status());
+      self.on_namespace_failed(req.status(), req.error());
   }
   // 204 for the tree: there is none to wait for
   template <typename T>
   void no_content(T& req)
   {
-    self.on_namespace_failed(req.status());
+    self.on_namespace_failed(req.status(), req.error());
   }
 };
 
@@ -1318,11 +1318,16 @@ void oscquery_mirror_protocol::on_path_read(
     m_commandCallback();
 }
 
-void oscquery_mirror_protocol::on_namespace_failed(unsigned int status)
+void oscquery_mirror_protocol::on_namespace_failed(
+    unsigned int status, const std::string& error)
 {
   std::string what = "the tree of " + m_queryHost + " could not be read";
-  if(status)
+  // A status other than 200 is the reason; after a 200, or before any status,
+  // it is what the connection says
+  if(status && status != 200)
     what += ": status " + std::to_string(status);
+  else if(!error.empty())
+    what += ": " + error;
   std::lock_guard lock{m_namespaceMutex};
   try
   {
