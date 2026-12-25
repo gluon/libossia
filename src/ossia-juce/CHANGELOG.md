@@ -4,6 +4,33 @@ All notable changes to **ossia-juce**, the JUCE module of this repository (`src/
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.2.2] - 2026-12-25
+
+The module comes with libossia 2.1.0+prism.25, whose OSCQuery server no longer cuts a client that reads a large tree slowly. The code of the module is that of 0.2.0: a plugin built on 0.2.0 or 0.2.1 needs no change, only a new build.
+
+### Fixed
+
+- A client was cut 30 s after the server started to send it an answer, even while it was receiving, so a tree read more slowly than that never arrived. The 30 s now count the silence of the client, from the last part it took; a client that stops reading is still cut. The fix is in libossia, in the server the module runs: `[slow-reader]` of `tests/Network/HttpSlowPeerTest.cpp`.
+
+### Built on
+
+- libossia 2.1.0+prism.25. Its other changes are in the OSCQuery client, the HTTP client of the QML protocols and a bench: the module, a server, uses none of them.
+
+### Known issues
+
+- As in 0.2.0: with a hook, a bundle received over OSC reaches it message by message, and the reason of a refusal goes to the JUCE log only.
+
+### Tried
+
+| What | On | Result |
+|---|---|---|
+| The module and its tests without a host, the hosting of the examples' VST3s included | macOS arm64 (Darwin 27.2.1, Xcode 27.3), Windows 11 x64, Linux x86_64 | pass |
+| The slow client, against the server of libossia, without the module | the same three | pass |
+| The server frames of `spec/frames` (`spec/` 1.3.0), against the module | macOS arm64 (Darwin 27.2.1, Xcode 27.3), Linux x86_64 | pass; those the module cannot play are listed in `spec/conformance.md` |
+| The plugin of `docs/integration.md`, built from the source archive | macOS 15 arm64 | built, VST3, AU and standalone |
+
+Not tried: a slow client against a plugin; a DAW, OSCQuery Inspector, PRISM Automation and Max with this version; a DAW on Linux; ThreadSanitizer, not run again.
+
 ## [0.2.1] - 2026-12-24
 
 The documentation says that Linux is tried, and the module comes with libossia 2.1.0+prism.24. The code of the module is that of 0.2.0: a plugin built on 0.2.0 needs no change.

@@ -8,7 +8,7 @@
 
   ID:                 ossia_juce
   vendor:             ossia
-  version:            0.2.1
+  version:            0.2.2
   name:               ossia-juce
   description:        Publishes the parameters of a JUCE AudioProcessor over OSCQuery, with libossia
   website:            https://ossia.io
