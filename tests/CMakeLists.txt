@@ -165,6 +165,8 @@ if(OSSIA_PROTOCOL_OSCQUERY)
   ossia_add_test(ReproWsClientStopTest "${CMAKE_CURRENT_SOURCE_DIR}/Network/ReproWsClientStopTest.cpp")
   # The answers to the HTTP reads of a subtree, built on a thread of their own
   ossia_add_test(HttpBuildApartTest "${CMAKE_CURRENT_SOURCE_DIR}/Network/HttpBuildApartTest.cpp")
+  # An HTTP exchange that takes longer than 30 s without a silence
+  ossia_add_test(HttpSlowPeerTest "${CMAKE_CURRENT_SOURCE_DIR}/Network/HttpSlowPeerTest.cpp")
   # Max-independent part of the getprotocols and getoscqclients of ossia.device
   ossia_add_test(DeviceProtocolsTest
       "${CMAKE_CURRENT_SOURCE_DIR}/Network/DeviceProtocolsTest.cpp;${CMAKE_CURRENT_SOURCE_DIR}/../src/ossia-max/src/device_protocols.cpp")

@@ -670,6 +670,9 @@ TEST_CASE("Mirror: only the silence of the server ends the reading of a tree", "
     CHECK(o->took > 28);
     CHECK(o->took < 45);
   }
+  // The error says why: not the status of the header, which was a good one
+  CHECK(max_stalled.error.find("timeout") != std::string::npos);
+  CHECK(max_stalled.error.find("status") == std::string::npos);
   // Answered, and nothing to build: not waited for without end
   for(const auto* o : {&max_broken, &unity_broken})
   {
