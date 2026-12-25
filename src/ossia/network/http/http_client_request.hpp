@@ -11,7 +11,9 @@
 #include <boost/beast/http.hpp>
 
 #include <algorithm>
+#include <chrono>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -110,6 +112,12 @@ public:
     });
   }
 
+  //! How long the server may stay silent before the request is given up: to
+  //! accept the connection, to take a part of the request, to answer, and
+  //! between two parts of its answer. An exchange that goes on is carried to
+  //! its end, however long it takes.
+  static constexpr std::chrono::seconds silence_timeout{30};
+
   //! host:port and the request, as an error names them
   const std::string& target() const noexcept { return m_target; }
 
@@ -145,7 +153,7 @@ private:
       m_err(*this, ec.message());
       return;
     }
-    m_stream.expires_after(std::chrono::seconds(30));
+    m_stream.expires_after(silence_timeout);
     m_stream.async_connect(
         results,
         [self = this->shared_from_this()](
@@ -163,11 +171,23 @@ private:
       m_err(*this, ec.message());
       return;
     }
-    m_stream.expires_after(std::chrono::seconds(30));
-    boost::beast::http::async_write(
-        m_stream, m_req,
+    m_writer.emplace(m_req);
+    // Without it a part is all that is left, and under Windows such a part is
+    // over only once its last byte is taken
+    m_writer->limit(64 * 1024);
+    write_some();
+  }
+
+  // One part of the request at a time, the deadline counted from the last one
+  void write_some()
+  {
+    m_stream.expires_after(silence_timeout);
+    boost::beast::http::async_write_some(
+        m_stream, *m_writer,
         [self = this->shared_from_this()](
             const boost::beast::error_code& ec, std::size_t bytes) {
+      if(!ec && !self->m_writer->is_done())
+        return self->write_some();
       self->on_write(ec, bytes);
     });
   }
@@ -180,12 +200,22 @@ private:
       m_err(*this, ec.message());
       return;
     }
-    m_stream.expires_after(std::chrono::seconds(30));
     m_parser.body_limit(256u * 1024u * 1024u);
-    boost::beast::http::async_read(
+    // The body with the header when they come together, as async_read does
+    m_parser.eager(true);
+    read_some();
+  }
+
+  // One part of the answer at a time, the deadline counted from the last one
+  void read_some()
+  {
+    m_stream.expires_after(silence_timeout);
+    boost::beast::http::async_read_some(
         m_stream, m_buffer, m_parser,
         [self = this->shared_from_this()](
             const boost::beast::error_code& ec, std::size_t bytes) {
+      if(!ec && !self->m_parser.is_done())
+        return self->read_some();
       self->on_read(ec, bytes);
     });
   }
@@ -211,6 +241,8 @@ private:
   boost::beast::tcp_stream m_stream;
   boost::beast::flat_buffer m_buffer;
   boost::beast::http::request<boost::beast::http::string_body> m_req;
+  std::optional<boost::beast::http::request_serializer<boost::beast::http::string_body>>
+      m_writer;
   boost::beast::http::response_parser<boost::beast::http::string_body> m_parser;
   std::string m_host;
   //! host:port and the request, for the errors
