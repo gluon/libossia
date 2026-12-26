@@ -49,6 +49,18 @@ stricter, and the texts on the 30 s of the HTTP answers corrected.
 
 ### Known issues
 
+- OSCQuery server: a page served under a name of the Internet, that of this
+  machine included (`http://console.example.org`), is a page of another site.
+  `set_allowed_origins()` opens it, in C++ only: Max, Pure Data, Python, QML,
+  the C API, Unity and ossia-juce have no setting for it.
+- Out of Max, a page opened from a file in a browser reads and no longer
+  writes: `ossia.panel.html` in Chrome on a server that is not an
+  `ossia.device`, and the example pages of Pure Data and Python. Served from
+  this machine, `http://localhost:8000`, they write.
+- OSCQuery server: `ADD_NODE`, `REMOVE_NODE` and `RENAME_NODE` asked by an image
+  of another site are refused to `127.0.0.1`, not to an address of the local
+  network: Chrome says nothing there of where the request comes from. No value
+  can be written that way.
 - OSCQuery server: the limit above, for a client that reads a few tens of KiB
   per second or less.
 - OSCQuery server, for a client that receives over UDP: a bundle that holds a

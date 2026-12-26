@@ -141,9 +141,11 @@ inline bool is_local_name(std::string_view host)
  * \brief The rule of the OSCQuery servers.
  *
  * - No Origin header: a program that is not a browser, answered.
- * - A page served from this machine, from the local network or from the
+ * - A page whose origin is an address or a name of the local network, or the
  *   address the request reached, one of the origins allowed, or the page of
- *   an application (file://, app://...): answered.
+ *   an application (file://, app://...): answered. The name of the Internet
+ *   this machine may have, http://console.example.org, is not one of those:
+ *   to allow with set_allowed_origins().
  * - A page of any other site: refused, over HTTP as over the WebSocket.
  * - "null", a page opened from a file in most browsers, but also a frame any
  *   site can make: it may read over HTTP, and opens no WebSocket.
@@ -152,7 +154,9 @@ inline bool is_local_name(std::string_view host)
  *   it reads, but its Host is that name.
  * - ADD_NODE, REMOVE_NODE and RENAME_NODE, which a GET is enough for: refused
  *   to the pages above that only read, and to a request a browser says comes
- *   from another site (Sec-Fetch-Site), an image for instance.
+ *   from another site (Sec-Fetch-Site), an image for instance. A browser says
+ *   so to 127.0.0.1, not over http to an address of the local network: there
+ *   the image of another site still passes.
  */
 class web_origin_rule
 {
