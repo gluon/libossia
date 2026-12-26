@@ -167,9 +167,12 @@ public:
   bool build_apart() const noexcept { return m_build_apart.load(std::memory_order_relaxed); }
   //! The answers waiting to be built apart, the one being built not counted
   std::size_t answers_waiting() const;
-  //! How long a client may read nothing of the answer to a plain HTTP request
-  //! before it is given up. An answer that is being read is written to its
-  //! end, however long it takes.
+  //! How long the system may take nothing more of the answer to a plain HTTP
+  //! request before the client is given up; counted again from each part taken,
+  //! 64 KiB at most, not over the whole answer. The system takes a part once
+  //! the client has emptied enough of its buffers: a client that stops reading
+  //! is given up, and so is one that reads, but too slowly for that, a few tens
+  //! of KiB per second or less.
   static constexpr std::chrono::seconds http_timeout{30};
   bool dual_stack() const noexcept { return m_dual_stack; }
   void run() override;

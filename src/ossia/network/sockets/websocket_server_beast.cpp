@@ -310,9 +310,11 @@ void beast_ws_connection::write_http()
   write_http_some();
 }
 
-// One part of the answer at a time, the deadline counted from the last one: a
-// client that stops reading does not keep the answer for ever, one that reads
-// a large answer slowly gets it whole
+// One part of the answer at a time, the deadline counted from the last one the
+// system took: a client that stops reading does not keep the answer for ever,
+// one that needs more than 30 s for a large answer gets it whole. One so slow
+// that the system takes nothing for 30 s is given up though it reads: see
+// http_timeout
 void beast_ws_connection::write_http_some()
 {
   boost::beast::get_lowest_layer(m_ws).expires_after(websocket_server_beast::http_timeout);

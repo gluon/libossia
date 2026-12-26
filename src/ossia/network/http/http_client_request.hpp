@@ -113,9 +113,11 @@ public:
   }
 
   //! How long the server may stay silent before the request is given up: to
-  //! accept the connection, to take a part of the request, to answer, and
-  //! between two parts of its answer. An exchange that goes on is carried to
-  //! its end, however long it takes.
+  //! accept the connection, to answer, and between two parts of its answer,
+  //! however long the whole answer takes. For the request, how long the system
+  //! may take none of it: a server that reads a large body at a few tens of KiB
+  //! per second or less can be given up though it reads, as with
+  //! websocket_server_beast::http_timeout.
   static constexpr std::chrono::seconds silence_timeout{30};
 
   //! host:port and the request, as an error names them
@@ -179,6 +181,7 @@ private:
   }
 
   // One part of the request at a time, the deadline counted from the last one
+  // the system took
   void write_some()
   {
     m_stream.expires_after(silence_timeout);
