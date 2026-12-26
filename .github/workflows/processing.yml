@@ -21,7 +21,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: macos, os: macos-latest, options: '-DCMAKE_OSX_ARCHITECTURES="x86_64;arm64"' }
+          - { name: macos, os: macos-15-intel, options: '-DCMAKE_OSX_ARCHITECTURES="x86_64;arm64"' }
           - { name: linux, os: ubuntu-24.04, options: "" }
           - { name: windows, os: windows-latest, options: "" }
     env:
@@ -58,6 +58,8 @@ jobs:
           sep=":"; [ "$RUNNER_OS" = Windows ] && sep=";"
           javac -d out/check -cp "out/ossia.jar${sep}out/jna.jar" processing/check/Check.java
           java -cp "out/check${sep}out/ossia.jar${sep}out/jna.jar" Check
+      - if: runner.os == 'macOS'
+        run: lipo -archs build/src/libossia.dylib && lipo build/src/libossia.dylib -verify_arch x86_64 arm64
       - uses: actions/upload-artifact@v4
         with:
           name: jar-${{ matrix.name }}
@@ -83,3 +85,22 @@ jobs:
         with:
           name: ossia-processing
           path: pkg/
+
+  # The macOS library is universal and built on an Intel machine: this runs it on Apple Silicon.
+  apple-silicon:
+    needs: library
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: actions/download-artifact@v4
+        with:
+          name: ossia-processing
+          path: pkg
+      - run: |
+          mkdir check
+          javac -d check -cp "pkg/ossia/library/*" processing/check/Check.java
+          java -cp "check:pkg/ossia/library/*" Check
