@@ -80,7 +80,7 @@ jobs:
           for system in macos linux linux-arm64 windows; do unzip -qo "jars/jar-$system/ossia.jar" -d all; done
           (cd all && zip -qr ../pkg/ossia/library/ossia.jar .)
           cp jars/jar-linux/jna.jar pkg/ossia/library/
-          cp -r processing/library.properties processing/examples LICENSE* pkg/ossia/
+          cp -r processing/library.properties processing/README.md processing/examples LICENSE* pkg/ossia/
           unzip -l pkg/ossia/library/ossia.jar | grep -E 'ossia\.(so|dll|dylib)'
       - uses: actions/upload-artifact@v4
         with:
