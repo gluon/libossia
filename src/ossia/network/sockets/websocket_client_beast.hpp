@@ -3,6 +3,7 @@
 #include <ossia/network/context.hpp>
 #include <ossia/network/sockets/websocket_client_interface.hpp>
 
+#include <boost/asio/io_context.hpp>
 #include <boost/asio/ip/tcp.hpp>
 #include <boost/asio/steady_timer.hpp>
 #include <boost/asio/strand.hpp>
@@ -14,6 +15,7 @@
 #include <cstddef>
 #include <deque>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <utility>
@@ -23,6 +25,11 @@ namespace ossia::net
 {
 
 /// Beast-based WebSocket client implementing websocket_client_interface.
+///
+/// Each connect() makes a connection of its own, which its pending operations
+/// share: a client may be destroyed while its io_context runs, from any
+/// thread. The destructor closes the connection and waits for the callback
+/// that runs, if any (unless it is called from it); none is called after.
 class OSSIA_EXPORT websocket_client_beast final : public websocket_client_interface
 {
 public:
@@ -48,7 +55,10 @@ public:
   //! closes the connection, as an error, once nothing at all has come from
   //! it for the idle timeout. Any frame counts, not only the pong: a server
   //! at rest answers the pings, a busy one sends its values, and both are
-  //! kept however long it lasts. Set them before connect().
+  //! kept however long it lasts. The ping interval is above 0 and below the
+  //! idle timeout: otherwise half the idle timeout is used, with a warning.
+  //! An idle timeout of 0: no pings, and the silence is not watched. Set
+  //! them before connect().
   static constexpr std::chrono::milliseconds default_ping_interval{5000};
   static constexpr std::chrono::milliseconds default_idle_timeout{15000};
   void set_ping_interval(std::chrono::milliseconds t) noexcept { m_ping_interval = t; }
@@ -57,66 +67,32 @@ public:
   //! The messages waiting to be written may hold this many bytes: past it
   //! the server is not reading, and the connection is closed, as an error.
   static constexpr std::size_t default_write_queue_limit = std::size_t(1) << 30;
-  void set_write_queue_limit(std::size_t bytes) noexcept { m_write_queue_limit = bytes; }
+  void set_write_queue_limit(std::size_t bytes) noexcept { *m_write_queue_limit = bytes; }
 
   void send_message(const std::string& request) override;
   void send_message(const rapidjson::StringBuffer& request) override;
   void send_binary_message(std::string_view request) override;
+  //! f is not called if the client is destroyed before
   void after_pending_writes(std::function<void()> f) override;
 
 private:
-  void do_resolve(const std::string& host, const std::string& port, const std::string& path);
-  void on_resolve(
-      boost::beast::error_code ec,
-      boost::asio::ip::tcp::resolver::results_type results,
-      std::string path);
-  void on_connect(
-      boost::beast::error_code ec,
-      boost::asio::ip::tcp::resolver::results_type::endpoint_type ep,
-      std::string path);
-  void on_handshake(boost::beast::error_code ec);
-  void finish();
-  void do_read();
-  void on_read(boost::beast::error_code ec, std::size_t bytes);
-
-  // The pings and the silence of the server, on the stream strand
-  void arm_keepalive();
-  void on_keepalive(boost::beast::error_code ec);
-  void close_socket();
-
-  // Marshal a send onto the stream strand and serialize writes.
+  // One connection: its stream, its timer and its buffers
+  struct session;
+  std::shared_ptr<session> current() const;
   void enqueue_write(bool text, std::string data);
-  void do_write();
-  void on_write(boost::beast::error_code ec, std::size_t bytes);
-  // Nothing waits any more: calls what after_pending_writes() was given
-  void written();
 
   std::unique_ptr<boost::asio::io_context> m_owned_context;
   boost::asio::io_context& m_context;
-  boost::asio::ip::tcp::resolver m_resolver;
-  std::unique_ptr<boost::beast::websocket::stream<boost::beast::tcp_stream>> m_ws;
-  boost::beast::flat_buffer m_buffer;
 
-  ws_client_message_handler m_on_message;
-  std::string m_host;
-  std::mutex m_mutex;
-  std::atomic_bool m_open{false};
-  std::atomic_bool m_connected{false};
-
-  // Outbound queue, only touched on the stream strand. {is_text, payload}.
-  std::deque<std::pair<bool, std::string>> m_write_queue;
-  std::size_t m_queued_bytes{};
-  // Called once the queue is empty, on the stream strand
-  std::vector<std::function<void()>> m_when_written;
-  std::atomic<std::size_t> m_write_queue_limit{default_write_queue_limit};
+  std::shared_ptr<ws_client_message_handler> m_on_message;
+  std::shared_ptr<std::atomic<std::size_t>> m_write_queue_limit
+      = std::make_shared<std::atomic<std::size_t>>(default_write_queue_limit);
   std::chrono::milliseconds m_ping_interval{default_ping_interval};
   std::chrono::milliseconds m_idle_timeout{default_idle_timeout};
 
-  // Only touched on the stream strand. Declared after the stream: destroyed
-  // before it.
-  std::unique_ptr<boost::asio::steady_timer> m_keepalive;
-  std::chrono::steady_clock::time_point m_last_received{}, m_next_ping{};
-  bool m_ping_in_flight{};
+  // Guards m_session only. Declared after the context: destroyed before it.
+  mutable std::mutex m_mutex;
+  std::shared_ptr<session> m_session;
 };
 
 }
