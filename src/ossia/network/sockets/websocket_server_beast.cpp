@@ -170,6 +170,18 @@ void beast_ws_connection::on_read_http(boost::beast::error_code ec, std::size_t)
   if(ec)
     return;
 
+  bool allowed = true;
+  {
+    std::lock_guard lock{m_life->mutex};
+    if(auto* server = m_life->server)
+      allowed = request_allowed(*server);
+  }
+  if(!allowed)
+  {
+    refuse_request();
+    return;
+  }
+
   // Check if this is a WebSocket upgrade request
   if(boost::beast::websocket::is_upgrade(m_http_req))
   {
@@ -210,6 +222,58 @@ void beast_ws_connection::on_read_http(boost::beast::error_code ec, std::size_t)
   boost::beast::error_code close_ec;
   boost::beast::get_lowest_layer(m_ws).socket().shutdown(
       boost::asio::ip::tcp::socket::shutdown_send, close_ec);
+}
+
+bool beast_ws_connection::request_allowed(websocket_server_beast& server)
+{
+  namespace http = boost::beast::http;
+  if(!server.m_request_filter)
+    return true;
+
+  http_request_info info;
+  auto view = [](boost::beast::string_view s) {
+    return std::string_view{s.data(), s.size()};
+  };
+  info.target = view(m_http_req.target());
+  for(const auto& field : m_http_req)
+  {
+    if(field.name() == http::field::origin)
+      info.origins.push_back(view(field.value()));
+    else if(field.name() == http::field::host)
+      info.hosts.push_back(view(field.value()));
+    else if(boost::beast::iequals(field.name_string(), "Sec-Fetch-Site"))
+      info.fetch_site = view(field.value());
+  }
+  info.websocket = boost::beast::websocket::is_upgrade(m_http_req);
+  boost::beast::error_code ec;
+  const auto local = tcp_socket().local_endpoint(ec);
+  if(!ec)
+    info.local = local.address();
+
+  if(server.m_request_filter(info))
+    return true;
+
+  // One line for each page or name, not one for each try of a page that
+  // connects again without end
+  std::string who = info.origins.empty() ? "no origin" : std::string{info.origins.front()};
+  who += info.hosts.empty() ? ", no host" : ", host " + std::string{info.hosts.front()};
+  if(server.m_refused.size() < 64 && server.m_refused.insert(who).second)
+    ossia::logger().warn(
+        "{} request refused, not from a page of this machine or of its network: {}",
+        info.websocket ? "WebSocket" : "HTTP", who);
+  return false;
+}
+
+void beast_ws_connection::refuse_request()
+{
+  namespace http = boost::beast::http;
+  m_http_res = http::response<http::string_body>{
+      http::status::forbidden, m_http_req.version()};
+  m_http_res.set(http::field::server, "ossia");
+  m_http_res.set(http::field::connection, "close");
+  m_http_res.set(http::field::content_type, "text/plain");
+  m_http_res.body() = "Forbidden: this web page may not reach this server\n";
+  write_http();
 }
 
 void beast_ws_connection::make_http_answer(websocket_server_beast& server)
@@ -651,6 +715,13 @@ void websocket_server_beast::close(ws_connection_handle hdl)
 {
   if(auto conn = find_connection(hdl))
     conn->close();
+}
+
+void websocket_server_beast::set_request_filter(request_filter filter)
+{
+  std::lock_guard lock{m_life->mutex};
+  m_request_filter = std::move(filter);
+  m_refused.clear();
 }
 
 void websocket_server_beast::set_open_handler(ws_open_handler h)

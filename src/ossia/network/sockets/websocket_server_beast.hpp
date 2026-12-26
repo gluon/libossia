@@ -1,6 +1,7 @@
 #pragma once
 #include <ossia/detail/logger.hpp>
 #include <ossia/network/context.hpp>
+#include <ossia/network/sockets/http_request_info.hpp>
 #include <ossia/network/sockets/websocket_server_interface.hpp>
 
 #include <boost/asio/ip/tcp.hpp>
@@ -70,6 +71,10 @@ public:
 private:
   void do_read_http();
   void on_read_http(boost::beast::error_code ec, std::size_t bytes);
+  // Whether the filter of the server lets the request be answered
+  bool request_allowed(websocket_server_beast& server);
+  // 403, to a request that is not
+  void refuse_request();
   // Builds the answer to the plain HTTP request read, in m_http_res
   void make_http_answer(websocket_server_beast& server);
   // On the thread of the answers built apart
@@ -175,6 +180,13 @@ public:
   //! of KiB per second or less.
   static constexpr std::chrono::seconds http_timeout{30};
   bool dual_stack() const noexcept { return m_dual_stack; }
+  //! Whether a request is answered, asked for each one before anything is
+  //! done with it, the one that opens a WebSocket included; 403 when it says
+  //! no. None by default: every request is answered. Called on the thread of
+  //! the network context: it must not block. May be set at any time, from any
+  //! thread; the WebSockets already open stay.
+  using request_filter = std::function<bool(const http_request_info&)>;
+  void set_request_filter(request_filter filter);
   void run() override;
   void stop() override;
   void close(ws_connection_handle hdl) override;
@@ -227,6 +239,10 @@ private:
   std::atomic<uint16_t> m_local_port{};
   std::set<std::shared_ptr<beast_ws_connection>> m_connections;
   std::mutex m_connections_mutex;
+
+  request_filter m_request_filter;
+  // The refusals already logged, one line each, and not more than 64
+  std::set<std::string> m_refused;
 
   ws_open_handler m_on_open;
   ws_close_handler m_on_close;

@@ -101,6 +101,15 @@ public:
   Nano::Signal<void(const std::string&)> onClientConnected;
   Nano::Signal<void(const std::string&)> onClientDisconnected;
 
+  //! The origins of the web pages this server answers, besides those of this
+  //! machine and of its local network: "http://example.org:8080", "null" for
+  //! a page opened from a file, "*" for every page, as in ossia. A page of
+  //! another site is answered 403, over HTTP as over the WebSocket: a browser
+  //! lets any site open a WebSocket here. A program that is not a browser
+  //! sends no origin, and is answered. None by default. See web_origin_rule,
+  //! in ossia/network/oscquery/detail/web_origin.hpp.
+  void set_allowed_origins(const std::vector<std::string>& origins);
+
   /**
    * @brief Whether the server applies the ACCESS of its parameters to what
    * clients do, as the OSCQuery proposal says.

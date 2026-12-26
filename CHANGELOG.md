@@ -6,8 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-No change for a patch, a project or a program: a test made stricter, and the
-texts on the 30 s of the HTTP answers corrected.
+The page of another site no longer reaches an OSCQuery server; a test made
+stricter, and the texts on the 30 s of the HTTP answers corrected.
+
+### Behavior changes
+
+- OSCQuery servers: a web page of another site is answered 403, over HTTP and
+  over the WebSocket, with one line in the log. Pages of this machine and of
+  its local network, pages of applications and programs that are not browsers
+  are answered as before. A page whose origin is `null`, opened from a file in
+  a browser but also a frame any site can make, reads over HTTP and opens no
+  WebSocket. `set_allowed_origins()` of the two servers opens others: an
+  origin, `"null"`, or `"*"` for every page, as before.
+- `ossia.device` allows `"null"`, so that `ossia.panel.html` and the other pages
+  of a `jweb`, opened from a file, go on writing. In Max, a frame made to have no
+  origin still reaches the device, as before; a page of another site does not.
 
 ### Changed
 
@@ -25,6 +38,14 @@ texts on the 30 s of the HTTP answers corrected.
   answer that missed its last 50 bytes passed, and a server that neither sent
   nor closed hung the test. As ossia did for the same test in
   [ossia#1086](https://github.com/ossia/libossia/pull/1086).
+
+### Fixed
+
+- OSCQuery servers: any page of any site, open in a browser of this machine or
+  of its network, could write every parameter: a browser lets it open a
+  WebSocket to `127.0.0.1`, and nothing looked at its `Origin`.
+  `test_oscquery_web_pages`, `test_oscquery_web_pages_asio` and
+  `test_oscquery_web_origin_rule` of `tests/Network/OSCQueryOriginTest.cpp`.
 
 ### Known issues
 

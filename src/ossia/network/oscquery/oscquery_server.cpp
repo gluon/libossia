@@ -25,6 +25,7 @@
 #include <ossia/network/oscquery/detail/outbound_visitor.hpp>
 #include <ossia/network/oscquery/detail/query_parser.hpp>
 #include <ossia/network/oscquery/detail/server_bundles.hpp>
+#include <ossia/network/oscquery/detail/web_origin.hpp>
 #include <ossia/network/sockets/websocket_server_beast.hpp>
 
 #include <boost/asio/ip/address.hpp>
@@ -77,6 +78,7 @@ oscquery_server_protocol::oscquery_server_protocol(uint16_t osc_port, uint16_t w
 , m_wsPort{ws_port}
 {
   m_clients.reserve(2);
+  set_allowed_origins({});
   m_websocketServer->set_open_handler(
       [&](ossia::net::ws_connection_handle hdl) { on_connectionOpen(hdl); });
   m_websocketServer->set_close_handler(
@@ -120,6 +122,13 @@ oscquery_server_protocol::~oscquery_server_protocol()
     dev.on_node_renamed.disconnect<&oscquery_server_protocol::on_nodeRenamed>(this);
   }
   stop();
+}
+
+void oscquery_server_protocol::set_allowed_origins(
+    const std::vector<std::string>& origins)
+{
+  if(auto* ws = dynamic_cast<ossia::net::websocket_server_beast*>(m_websocketServer.get()))
+    ws->set_request_filter(ossia::oscquery::detail::web_origin_rule{origins});
 }
 
 bool oscquery_server_protocol::pull(net::parameter_base&)

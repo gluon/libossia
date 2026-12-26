@@ -29,6 +29,7 @@
 #include <ossia/network/oscquery/detail/query_parser.hpp>
 #include <ossia/network/oscquery/detail/server_bundles.hpp>
 #include <ossia/network/sockets/udp_socket.hpp>
+#include <ossia/network/oscquery/detail/web_origin.hpp>
 #include <ossia/network/sockets/websocket_server_beast.hpp>
 #include <ossia/protocols/oscquery/oscquery_client_asio.hpp>
 
@@ -92,6 +93,7 @@ oscquery_server_protocol_base::oscquery_server_protocol_base(
     , m_forceWS{forceWS}
 {
   m_clients.reserve(2);
+  set_allowed_origins({});
   m_websocketServer->set_open_handler(
       [&](ossia::net::ws_connection_handle hdl) { on_connectionOpen(hdl); });
   m_websocketServer->set_close_handler(
@@ -568,6 +570,13 @@ void oscquery_server_protocol_base::set_build_apart(bool apart) noexcept
 {
   if(auto* ws = dynamic_cast<ossia::net::websocket_server_beast*>(m_websocketServer.get()))
     ws->set_build_apart(apart);
+}
+
+void oscquery_server_protocol_base::set_allowed_origins(
+    const std::vector<std::string>& origins)
+{
+  if(auto* ws = dynamic_cast<ossia::net::websocket_server_beast*>(m_websocketServer.get()))
+    ws->set_request_filter(ossia::oscquery::detail::web_origin_rule{origins});
 }
 
 bool oscquery_server_protocol_base::build_apart() const noexcept

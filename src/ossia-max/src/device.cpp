@@ -373,6 +373,9 @@ void device::expose_impl(device* x, t_symbol*, long argc, t_atom* argv)
         auto oscq_proto
             = std::make_unique<ossia::oscquery_asio::oscquery_server_protocol>(
                 x->network_context, settings.oscport, settings.wsport, false, bind);
+        // ossia.panel.html and the pages of a jweb are opened from a file: their
+        // origin is "null", and they write over the WebSocket
+        oscq_proto->set_allowed_origins({"null"});
         x->m_device->set_echo(true);
 
         A_SETSYM(a + 1, gensym("oscquery"));
@@ -417,6 +420,7 @@ void device::expose_impl(device* x, t_symbol*, long argc, t_atom* argv)
         auto oscq_proto
             = std::make_unique<ossia::oscquery_asio::oscquery_server_protocol>(
                 x->network_context, settings.oscport, settings.wsport, true);
+        oscq_proto->set_allowed_origins({"null"});
         x->m_device->set_echo(true);
 
         A_SETSYM(a + 1, gensym("oscquery_tcp"));
