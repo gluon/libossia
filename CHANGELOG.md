@@ -4,6 +4,49 @@ All notable changes to **ossia-prism**, the Max package built from this reposito
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow [Semantic Versioning](https://semver.org/) as `UPSTREAM+prism.N`: the ossia version the package is built from, then the number of the ossia-prism release on top of it.
 
+## [2.1.0+prism.26] - 2026-12-26
+
+The WebSocket client of the library, destroyed, stopped, connected again. The
+Max and Unity packages do not meet these defects in their OSCQuery client: it
+makes a WebSocket client for each connection, and waits for its thread before
+destroying it. A program that uses OSC over WebSocket, the WebSocket client or
+the QML protocols does.
+
+### Changed
+
+- WebSocket client: an idle timeout of 0 turns the pings and the watch of the
+  silence off; it closed the connection at once. A ping interval of 0, or not
+  below the idle timeout, is replaced by half the idle timeout, with a warning.
+  The defaults, 5 s and 15 s, do not change.
+- WebSocket client: its destructor closes a connection still being made, and
+  waits for the callback that runs in another thread, if any. No callback comes
+  after it, nor those given to `after_pending_writes()`.
+
+### Fixed
+
+- WebSocket client: destroyed while its `io_context` runs, it crashed, with or
+  without `stop()` before; so did the removal of an OSC device over a WebSocket
+  client. `[ws-client-destroyed]` of `tests/Network/WsClientLifeTest.cpp`.
+- WebSocket client: a connection that dropped in the middle of a message left
+  its half in front of the first message of the next connection of the same
+  client. `[ws-client-reconnect]`.
+- WebSocket client: with a ping interval of 0, it pinged without a pause, some
+  150 000 times a second; with one not below the idle timeout, it left a server
+  that was there. `[ws-client-ping-interval]`.
+- WebSocket client: stopped while it was connecting, it could open all the
+  same. `[ws-client-stop-connecting]`.
+- WebSocket client: `stop()`, called as its connection ended by itself, could
+  close the socket while the thread of the client was still using it. Seen under
+  ThreadSanitizer, `[ws-queue-limit]` of `tests/Network/ReproWsClientStopTest.cpp`.
+- QML, in neither package: the WebSocket client of `outboundWS` was never freed,
+  and a socket opened again kept its first connection. The test compiles the
+  real header against stand-ins for the Qt types: not run with Qt.
+  `tests/Network/WsClientQmlTest.cpp`.
+
+### Known issues
+
+- Unchanged since `2.1.0+prism.25` (see there).
+
 ## [2.1.0+prism.25] - 2026-12-25
 
 OSCQuery server: a client that reads a large tree slowly gets it whole; only its
