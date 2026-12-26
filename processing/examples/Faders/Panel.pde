@@ -143,6 +143,11 @@ public class Panel {
     rect(x + w - 1, y, 1, h);
   }
 
+  // A point whatever the language of the system, as the clients show it
+  private String number(float v, int digits) {
+    return String.format(java.util.Locale.ROOT, "%." + digits + "f", v);
+  }
+
   private void write(String s, float x, float y, int ink) {
     fill(ink);
     text(s, x, y);
@@ -213,7 +218,7 @@ public class Panel {
       fill(ink());
       rect(x, round(y + (1 - now) * (h - 4)), w, 4);
       box(x, y, w, h, hover ? LIGHT : GREY);
-      write(whole ? str(int(shown)) : nf(shown, 0, max - min > 20 ? 1 : 2), x, y + h + 20, ink());
+      write(whole ? str(int(shown)) : number(shown, max - min > 20 ? 1 : 2), x, y + h + 20, ink());
       write(name, x, y + h + 36, LIGHT);
     }
     private float min(float a, float b) { return a < b ? a : b; }
@@ -283,7 +288,7 @@ public class Panel {
       fill(ink());
       rect(constrain(px - 5, x, x + w - 10), constrain(py - 5, y, y + h - 10), 10, 10);
       box(x, y, w, h, hover ? LIGHT : GREY);
-      write(nf(shownX, 0, 2) + " " + nf(shownY, 0, 2), x, y + h + 20, ink());
+      write(number(shownX, 2) + " " + number(shownY, 2), x, y + h + 20, ink());
       write(name, x, y + h + 36, LIGHT);
     }
   }
