@@ -1,12 +1,15 @@
 // SPDX-FileCopyrightText: 2026 CNRS
 // SPDX-FileContributor: Julien Bayle, PRISM <https://www.prism.cnrs.fr/>
 
-// Only the silence of the other side ends a plain HTTP exchange, not how long
-// a large one takes. Two clocks of 30 s bounded a whole body: that of the
+// A plain HTTP exchange may take more than 30 s; one whose other side falls
+// silent is given up. Two clocks of 30 s bounded a whole body: that of the
 // server that writes an answer (websocket_server_beast) and those of the
 // client of the QML protocols (http_client_request), which reads an answer and
-// writes a request. The exchanges of a case run side by side: it takes the
-// time of the longest, some 50 s.
+// writes a request. The slow side reads 2 MiB per second here: one that reads
+// a few tens of KiB per second can still be given up, the system taking
+// nothing for it meanwhile (websocket_server_beast::http_timeout). The
+// exchanges of a case run side by side: it takes the time of the longest, some
+// 50 s.
 #include "ReproCommon.hpp"
 
 #include <ossia/network/http/http_client_request.hpp>
@@ -15,7 +18,6 @@
 #include <boost/asio/ip/tcp.hpp>
 #include <boost/asio/read.hpp>
 #include <boost/asio/read_until.hpp>
-#include <boost/asio/streambuf.hpp>
 #include <boost/asio/write.hpp>
 
 #include "include_catch.hpp"
@@ -40,37 +42,104 @@ double seconds_since(clock_type::time_point t)
 constexpr std::size_t large_body = 80u * 1024u * 1024u;
 constexpr int slow_seconds = 40;
 
-// Reads from a socket, a part of `total` each tenth of a second, until the end
-// of the stream, an error, or `stop_after` bytes. Gives the bytes read.
-std::size_t read_slowly(tcp::socket& socket, std::size_t total, std::size_t stop_after)
-{
-  std::vector<char> part(total / (slow_seconds * 10) + 1);
-  std::size_t got = 0;
-  const auto t0 = clock_type::now();
-  for(int i = 1; got < stop_after; i++)
-  {
-    boost::system::error_code ec;
-    got += asio::read(
-        socket, asio::buffer(part.data(), std::min(part.size(), stop_after - got)), ec);
-    if(ec)
-      break;
-    std::this_thread::sleep_until(t0 + i * 100ms);
-  }
-  return got;
-}
+// The longest a side of a test waits for the other one
+constexpr auto patience = 10s;
 
-std::size_t read_to_the_end(tcp::socket& socket)
+// One side of an exchange. Each operation has a deadline: with a peer that
+// neither sends nor closes, a test fails and does not hang. The header is read
+// apart: only the bytes of the body are counted.
+struct peer
 {
-  std::vector<char> part(1 << 20);
-  std::size_t got = 0;
+  asio::io_context& io;
+  tcp::socket socket{io};
+  std::string head;
+  std::size_t body{};
   boost::system::error_code ec;
-  while(!ec)
-    got += asio::read(socket, asio::buffer(part), ec);
-  return got;
-}
+
+  explicit peer(asio::io_context& c)
+      : io{c}
+  {
+  }
+
+  bool timed_out() const { return ec == asio::error::timed_out; }
+
+  // Runs what `start` begins, given the handler that ends it
+  template <typename F>
+  bool within(clock_type::duration deadline, F start)
+  {
+    bool done = false;
+    io.restart();
+    start([&](boost::system::error_code e, auto&&...) {
+      ec = e;
+      done = true;
+    });
+    io.run_for(deadline);
+    if(!done)
+    {
+      boost::system::error_code ignored;
+      socket.close(ignored);
+      io.restart();
+      io.run_for(1s);
+      ec = asio::error::timed_out;
+    }
+    return !ec;
+  }
+
+  // The first line and the header; what came after them is of the body
+  bool read_head(clock_type::duration deadline = patience)
+  {
+    if(!within(deadline, [&](auto f) {
+      asio::async_read_until(socket, asio::dynamic_buffer(head), "\r\n\r\n", f);
+    }))
+      return false;
+    const auto header = head.find("\r\n\r\n") + 4;
+    body = head.size() - header;
+    head.resize(header);
+    return true;
+  }
+
+  // n more bytes of the body
+  bool read_body(std::size_t n, clock_type::duration deadline = patience)
+  {
+    part.resize(std::max(part.size(), n));
+    return within(deadline, [&](auto f) {
+      asio::async_read(
+          socket, asio::buffer(part.data(), n), [this, f](auto e, std::size_t k) mutable {
+        body += k;
+        f(e);
+      });
+    });
+  }
+
+  // Up to `until` bytes of the body, at the pace that takes slow_seconds for
+  // the whole of large_body
+  void read_slowly(std::size_t until)
+  {
+    const std::size_t some = large_body / (slow_seconds * 10) + 1;
+    const auto t0 = clock_type::now();
+    for(int i = 1; body < until && read_body(std::min(some, until - body)); i++)
+      std::this_thread::sleep_until(t0 + i * 100ms);
+  }
+
+  // The rest, until the end of the stream, an error or a deadline
+  void read_to_the_end(clock_type::duration deadline = patience)
+  {
+    while(read_body(1 << 20, deadline))
+      ;
+  }
+
+  bool send(const std::string& what)
+  {
+    return within(patience, [&](auto f) { asio::async_write(socket, asio::buffer(what), f); });
+  }
+
+private:
+  std::vector<char> part;
+};
 }
 
-TEST_CASE("HTTP server: only the silence of a client ends its answer", "[slow-peer][slow-reader]")
+TEST_CASE("HTTP server: an answer read for more than 30 s is whole, a silent client is given up",
+          "[slow-peer][slow-reader]")
 {
   auto ctx = ossia::net::create_network_context();
   ossia::net::websocket_server_beast ws{ctx};
@@ -84,35 +153,42 @@ TEST_CASE("HTTP server: only the silence of a client ends its answer", "[slow-pe
 
   struct outcome
   {
-    std::size_t got{};
+    std::string head;
+    std::size_t body{};
     double took{};
+    bool timed_out{};
   };
   const auto t0 = clock_type::now();
-  auto ask = [&](asio::io_context& io) {
-    tcp::socket socket{io};
-    socket.open(tcp::v4());
-    socket.set_option(tcp::socket::receive_buffer_size(64 * 1024));
-    socket.connect({asio::ip::make_address("127.0.0.1"), port});
-    asio::write(socket, asio::buffer(std::string{"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n"}));
-    return socket;
+  auto ask = [&](auto read) {
+    asio::io_context io;
+    peer p{io};
+    p.socket.open(tcp::v4());
+    p.socket.set_option(tcp::socket::receive_buffer_size(64 * 1024));
+    p.socket.connect({asio::ip::make_address("127.0.0.1"), port});
+    if(p.send("GET / HTTP/1.1\r\nHost: localhost\r\n\r\n") && p.read_head())
+      read(p);
+    return outcome{p.head, p.body, seconds_since(t0), p.timed_out()};
   };
   outcome slow, silent;
   std::thread a{[&] {
-    asio::io_context io;
-    auto socket = ask(io);
-    slow.got = read_slowly(socket, large_body, std::size_t(-1));
-    slow.took = seconds_since(t0);
+    slow = ask([](peer& p) {
+      p.read_slowly(large_body);
+      // Nothing after the body, and the server closes
+      if(!p.ec)
+        p.read_to_the_end();
+    });
   }};
   // Reads for 2 s, then nothing for longer than the server waits: the system
   // may still take a few KiB for it some seconds later, and the 30 s start
   // again from there
   std::thread b{[&] {
-    asio::io_context io;
-    auto socket = ask(io);
-    silent.got = read_slowly(socket, large_body, large_body / 20);
-    std::this_thread::sleep_for(50s);
-    silent.got += read_to_the_end(socket);
-    silent.took = seconds_since(t0);
+    silent = ask([](peer& p) {
+      p.read_slowly(large_body / 20);
+      if(p.ec)
+        return;
+      std::this_thread::sleep_for(50s);
+      p.read_to_the_end();
+    });
   }};
   a.join();
   b.join();
@@ -120,13 +196,21 @@ TEST_CASE("HTTP server: only the silence of a client ends its answer", "[slow-pe
   server.join();
   ws.stop();
 
-  std::printf("slow-reader: %zu bytes of %zu after %.1f s; silent: %zu after %.1f s\n",
-              slow.got, large_body, slow.took, silent.got, silent.took);
-  // Reading without a silence: the whole answer, the header with it
-  CHECK(slow.got > large_body);
+  std::printf("slow-reader: %zu bytes of the body of %zu after %.1f s; silent: %zu after %.1f s\n",
+              slow.body, large_body, slow.took, silent.body, silent.took);
+  const auto length = "Content-Length: " + std::to_string(large_body) + "\r\n";
+  for(const auto* o : {&slow, &silent})
+  {
+    CHECK(o->head.starts_with("HTTP/1.1 200 "));
+    CHECK(o->head.find(length) != std::string::npos);
+    CHECK(!o->timed_out);
+  }
+  // Reading without a silence: the whole answer
+  CHECK(slow.body == large_body);
   CHECK(slow.took > 35);
-  // Silent for good: its answer is given up
-  CHECK(silent.got < large_body);
+  // Silent for good: a first part, then its answer is given up
+  CHECK(silent.body >= large_body / 20);
+  CHECK(silent.body < large_body);
 }
 
 namespace
@@ -163,11 +247,9 @@ request_outcome one_request(const char* verb, std::string_view body, F serve)
   tcp::acceptor acceptor{server_io, {asio::ip::make_address("127.0.0.1"), 0}};
   acceptor.set_option(tcp::socket::receive_buffer_size(64 * 1024));
   std::thread server{[&] {
-    tcp::socket socket{server_io};
-    boost::system::error_code ec;
-    acceptor.accept(socket, ec);
-    if(!ec)
-      serve(socket);
+    peer p{server_io};
+    if(p.within(patience, [&](auto f) { acceptor.async_accept(p.socket, f); }) && p.read_head())
+      serve(p);
   }};
   request_outcome o;
   const auto t0 = clock_type::now();
@@ -178,66 +260,53 @@ request_outcome one_request(const char* verb, std::string_view body, F serve)
         std::vector<std::pair<std::string, std::string>>{}, body);
     req->resolve("127.0.0.1", std::to_string(acceptor.local_endpoint().port()));
     req.reset();
-    io.run();
+    // Longer than any of these exchanges
+    io.run_for(90s);
+    if(!io.stopped())
+      o.error = "the request does not end";
   }
   o.took = seconds_since(t0);
   server.join();
   return o;
 }
-
-// The header of the request; gives the bytes of the body that came with it
-std::size_t read_header(tcp::socket& socket)
-{
-  asio::streambuf buf;
-  boost::system::error_code ec;
-  const auto header = asio::read_until(socket, buf, "\r\n\r\n", ec);
-  return buf.size() - header;
 }
 
-void send(tcp::socket& socket, const std::string& what)
-{
-  boost::system::error_code ec;
-  asio::write(socket, asio::buffer(what), ec);
-}
-}
-
-TEST_CASE("HTTP client request: only the silence of the server ends it", "[slow-peer][slow-request]")
+TEST_CASE("HTTP client request: an exchange of more than 30 s is whole, a silent server is given up",
+          "[slow-peer][slow-request]")
 {
   request_outcome slow_answer, silent, slow_upload;
   std::vector<std::thread> threads;
   // An answer in 41 parts, a second apart
   threads.emplace_back([&] {
-    slow_answer = one_request("GET", {}, [](tcp::socket& s) {
-      read_header(s);
-      send(s, "HTTP/1.1 200 OK\r\nContent-Length: 4100\r\nConnection: close\r\n\r\n");
+    slow_answer = one_request("GET", {}, [](peer& p) {
+      p.send("HTTP/1.1 200 OK\r\nContent-Length: 4100\r\nConnection: close\r\n\r\n");
       for(int i = 0; i < 41; i++)
       {
-        send(s, std::string(100, 'x'));
+        p.send(std::string(100, 'x'));
         std::this_thread::sleep_for(1s);
       }
     });
   });
   // Three of these parts, then nothing, the connection open
   threads.emplace_back([&] {
-    silent = one_request("GET", {}, [](tcp::socket& s) {
-      read_header(s);
-      send(s, "HTTP/1.1 200 OK\r\nContent-Length: 4100\r\nConnection: close\r\n\r\n");
+    silent = one_request("GET", {}, [](peer& p) {
+      p.send("HTTP/1.1 200 OK\r\nContent-Length: 4100\r\nConnection: close\r\n\r\n");
       for(int i = 0; i < 3; i++)
       {
-        send(s, std::string(100, 'x'));
+        p.send(std::string(100, 'x'));
         std::this_thread::sleep_for(1s);
       }
-      read_to_the_end(s);
+      // Until the client gives up
+      p.read_to_the_end(45s);
     });
   });
   // A large body that the server reads slowly
   threads.emplace_back([&] {
     const std::string body(large_body, 'x');
-    slow_upload = one_request("POST", body, [](tcp::socket& s) {
-      const auto came = read_header(s);
-      const auto got = came + read_slowly(s, large_body, large_body - came);
-      if(got == large_body)
-        send(s, "HTTP/1.1 201 Created\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok");
+    slow_upload = one_request("POST", body, [](peer& p) {
+      p.read_slowly(large_body);
+      if(p.body == large_body)
+        p.send("HTTP/1.1 201 Created\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok");
     });
   });
   for(auto& t : threads)
