@@ -1,0 +1,85 @@
+# Builds the Java bindings on the three systems, checks each one, and makes one Processing library of them.
+name: processing
+
+on:
+  push:
+    branches: [void/java-processing]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  jar:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: macos, os: macos-latest, options: '-DCMAKE_OSX_ARCHITECTURES="x86_64;arm64"' }
+          - { name: linux, os: ubuntu-24.04, options: "" }
+          - { name: windows, os: windows-latest, options: "" }
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "15.0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y ninja-build libavahi-client-dev
+      - if: runner.os == 'macOS'
+        run: command -v ninja || brew install ninja
+      - if: runner.os == 'Windows'
+        uses: ./.github/actions/latest-msvc-toolchain
+      - if: runner.os != 'Windows'
+        run: |
+          cmake -S . -B build -GNinja -DCMAKE_BUILD_TYPE=Release -DOSSIA_JAVA_ONLY=1 ${{ matrix.options }}
+          cmake --build build
+      - if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          cmake -S . -B build -GNinja -DCMAKE_BUILD_TYPE=Release -DOSSIA_JAVA_ONLY=1
+          cmake --build build
+      - name: Check
+        shell: bash
+        run: |
+          mkdir -p out/check
+          cp build/src/ossia-java/ossia-java.jar out/ossia.jar
+          cp build/src/ossia-java/jna.jar out/jna.jar
+          sep=":"; [ "$RUNNER_OS" = Windows ] && sep=";"
+          javac -d out/check -cp "out/ossia.jar${sep}out/jna.jar" processing/check/Check.java
+          java -cp "out/check${sep}out/ossia.jar${sep}out/jna.jar" Check
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jar-${{ matrix.name }}
+          path: out/*.jar
+
+  library:
+    needs: jar
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: jars
+      - name: One jar with the library of each system
+        run: |
+          mkdir -p all pkg/ossia/library
+          for system in macos linux windows; do unzip -qo "jars/jar-$system/ossia.jar" -d all; done
+          (cd all && zip -qr ../pkg/ossia/library/ossia.jar .)
+          cp jars/jar-linux/jna.jar pkg/ossia/library/
+          cp -r processing/library.properties processing/examples LICENSE* pkg/ossia/
+          unzip -l pkg/ossia/library/ossia.jar | grep -E 'ossia\.(so|dll|dylib)'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ossia-processing
+          path: pkg/
