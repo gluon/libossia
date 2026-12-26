@@ -17,12 +17,21 @@ public class Check {
     Device device = new Device(server, "check");
     Parameter radius = device.getRootNode().create("/circle/radius", "float", 0f, 200f);
     radius.push(50f);
+    Parameter level = device.getRootNode().create("/level", "float", 0f, 1f);
+    level.setAccessMode(AccessMode.GET);
+    level.setBoundingMode(BoundingMode.WRAP);
 
     String body = HttpClient.newHttpClient().send(
       HttpRequest.newBuilder(URI.create("http://127.0.0.1:12341/circle/radius")).build(),
       HttpResponse.BodyHandlers.ofString()).body();
     System.out.println(body);
     if (!body.matches("(?s).*\"VALUE\":\\[?50\\.?0*[],}].*")) throw new Exception("the value published is not read");
+
+    String read = HttpClient.newHttpClient().send(
+      HttpRequest.newBuilder(URI.create("http://127.0.0.1:12341/level")).build(),
+      HttpResponse.BodyHandlers.ofString()).body();
+    System.out.println(read);
+    if (!read.contains("\"ACCESS\":1") || !read.contains("\"CLIPMODE\":\"wrap\"")) throw new Exception("the access or bounding mode is not the one set");
 
     ByteArrayOutputStream bytes = new ByteArrayOutputStream();
     DataOutputStream out = new DataOutputStream(bytes);
