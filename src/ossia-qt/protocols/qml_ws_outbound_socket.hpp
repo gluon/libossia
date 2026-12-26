@@ -26,8 +26,9 @@ public:
   struct state
   {
     std::string url;
-    std::unique_ptr<ossia::net::websocket_client_beast> client;
     std::atomic_bool alive{true};
+    // Last: its destructor waits for the callback that runs, which reads alive
+    std::unique_ptr<ossia::net::websocket_client_beast> client;
   };
 
   qml_websocket_outbound_socket() { }
@@ -49,15 +50,16 @@ public:
   {
     m_state = std::make_shared<state>();
     m_state->url = "ws://" + conf.host + ":" + std::to_string(conf.port); // FIXME wss
-    auto st = m_state;
-    auto self = QPointer{this};
+    // The client does not hold the state, which holds it: neither would ever be
+    // freed. It calls nothing once destroyed, and m_state goes before the rest
+    // of the socket.
     m_state->client = std::make_unique<ossia::net::websocket_client_beast>(
         ctx, ossia::net::ws_client_message_handler{
-            [st, self](const ossia::net::ws_connection_handle&, ossia::net::ws_opcode opcode, std::string& msg) {
-      if(!st->alive)
-        return;
-      if(auto* ptr = self.get())
-        ptr->on_message(opcode, msg);
+                 [this, st = m_state.get()](
+                     const ossia::net::ws_connection_handle&,
+                     ossia::net::ws_opcode opcode, std::string& msg) {
+      if(st->alive)
+        on_message(opcode, msg);
     }});
 
     if(onOpen.isCallable())
