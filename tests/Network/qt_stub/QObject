@@ -1,0 +1,81 @@
+// SPDX-FileCopyrightText: 2026 CNRS
+// SPDX-FileContributor: Julien Bayle, PRISM <https://www.prism.cnrs.fr/>
+
+// The few Qt types that ossia-qt/protocols/qml_ws_outbound_socket.hpp uses, for
+// a test without Qt (WsClientQmlTest). Never in the include path of a Qt build.
+#pragma once
+#include <cstddef>
+#include <functional>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace Qt
+{
+enum ConnectionType
+{
+  AutoConnection,
+  QueuedConnection
+};
+}
+
+struct QObject
+{
+  virtual ~QObject() = default;
+};
+
+template <typename T>
+struct QPointer
+{
+  explicit QPointer(T* t)
+      : ptr{t}
+  {
+  }
+  T* get() const { return ptr; }
+  T* ptr{};
+};
+
+struct QString
+{
+  std::string str;
+  std::string toStdString() const { return str; }
+  static QString fromStdString(const std::string& s) { return {s}; }
+};
+
+struct QByteArray
+{
+  QByteArray(const char* d, std::size_t n)
+      : str(d, n)
+  {
+  }
+  const char* data() const { return str.data(); }
+  std::size_t size() const { return str.size(); }
+  std::string str;
+};
+
+struct QJSValue
+{
+  QJSValue() = default;
+  explicit QJSValue(std::function<void()> f)
+      : function{std::move(f)}
+  {
+  }
+  QJSValue(const QString&) { }
+  bool isCallable() const { return bool(function); }
+  void call(const std::vector<QJSValue>& = {}) const { function(); }
+  std::function<void()> function;
+};
+
+struct QJSEngine
+{
+  QJSValue newQObject(QObject*) { return {}; }
+  QJSValue toScriptValue(const QByteArray&) { return {}; }
+};
+inline QJSEngine* qjsEngine(const QObject*)
+{
+  static QJSEngine engine;
+  return &engine;
+}
+
+#define W_OBJECT(...)
+#define W_SLOT(...)

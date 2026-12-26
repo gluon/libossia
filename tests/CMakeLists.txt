@@ -163,6 +163,13 @@ if(OSSIA_PROTOCOL_OSCQUERY)
   ossia_add_test(ReproBundlesTest    "${CMAKE_CURRENT_SOURCE_DIR}/Network/ReproBundlesTest.cpp")
   ossia_add_test(ReproServerStopTest "${CMAKE_CURRENT_SOURCE_DIR}/Network/ReproServerStopTest.cpp")
   ossia_add_test(ReproWsClientStopTest "${CMAKE_CURRENT_SOURCE_DIR}/Network/ReproWsClientStopTest.cpp")
+  # The pings, the stop, the destruction and the reconnection of the WebSocket client
+  ossia_add_test(WsClientLifeTest "${CMAKE_CURRENT_SOURCE_DIR}/Network/WsClientLifeTest.cpp")
+  # The WebSocket client socket of the QML protocols, without Qt
+  if(NOT OSSIA_QT)
+    ossia_add_test(WsClientQmlTest "${CMAKE_CURRENT_SOURCE_DIR}/Network/WsClientQmlTest.cpp")
+    target_include_directories(ossia_WsClientQmlTest BEFORE PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/Network/qt_stub")
+  endif()
   # The answers to the HTTP reads of a subtree, built on a thread of their own
   ossia_add_test(HttpBuildApartTest "${CMAKE_CURRENT_SOURCE_DIR}/Network/HttpBuildApartTest.cpp")
   # An HTTP exchange that takes longer than 30 s without a silence
