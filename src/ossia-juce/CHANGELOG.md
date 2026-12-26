@@ -6,11 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [0.2.2] - 2026-12-25
 
-The module comes with libossia 2.1.0+prism.25, whose OSCQuery server no longer cuts a client that reads a large tree slowly. The code of the module is that of 0.2.0: a plugin built on 0.2.0 or 0.2.1 needs no change, only a new build.
+The module comes with libossia 2.1.0+prism.25, whose OSCQuery server no longer cuts a client because it takes more than 30 s to read a large tree. The code of the module is that of 0.2.0: a plugin built on 0.2.0 or 0.2.1 needs no change, only a new build.
 
 ### Fixed
 
-- A client was cut 30 s after the server started to send it an answer, even while it was receiving, so a tree read more slowly than that never arrived. The 30 s now count the silence of the client, from the last part it took; a client that stops reading is still cut. The fix is in libossia, in the server the module runs: `[slow-reader]` of `tests/Network/HttpSlowPeerTest.cpp`.
+- A client was cut 30 s after the server started to send it an answer, even while it was receiving, so a tree read more slowly than that never arrived. The 30 s now count from the last part the system took for the client; a client that stops reading is still cut, and so can be one that reads a few tens of KiB per second or less (corrected on 2026-12-26: this said that only the silence of the client counted). The fix is in libossia, in the server the module runs: `[slow-reader]` of `tests/Network/HttpSlowPeerTest.cpp`.
 
 ### Built on
 

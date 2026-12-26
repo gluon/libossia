@@ -4,6 +4,40 @@ All notable changes to **ossia-prism**, the Max package built from this reposito
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow [Semantic Versioning](https://semver.org/) as `UPSTREAM+prism.N`: the ossia version the package is built from, then the number of the ossia-prism release on top of it.
 
+## [Unreleased]
+
+No change for a patch, a project or a program: a test made stricter, and the
+texts on the 30 s of the HTTP answers corrected.
+
+### Changed
+
+- The comments, the README and this file said that the OSCQuery server gives an
+  answer up only when its client is silent. It gives it up when the system has
+  taken nothing more of it for 30 s: a client that stops reading, but also one
+  that reads too slowly for the system to ask for more. Tried on 2026-12-26 with
+  an answer of 64 MiB, client and server on the same machine: a client that
+  reads 20 KiB per second is cut on Linux, not on macOS nor on Windows in 100 s;
+  one that reads 10 KiB per second is cut on Linux and on macOS, not on Windows;
+  none is at 40 KiB per second or more. A client was cut there before
+  `2.1.0+prism.25` too, 30 s after the start whatever its pace.
+- `[slow-reader]` and `[slow-request]` of `tests/Network/HttpSlowPeerTest.cpp`:
+  each operation has a deadline, and the body is counted without the header. An
+  answer that missed its last 50 bytes passed, and a server that neither sent
+  nor closed hung the test. As ossia did for the same test in
+  [ossia#1086](https://github.com/ossia/libossia/pull/1086).
+
+### Known issues
+
+- OSCQuery server: the limit above, for a client that reads a few tens of KiB
+  per second or less.
+- OSCQuery server, for a client that receives over UDP: a bundle that holds a
+  critical value goes over the WebSocket with all its values, and a newer value
+  sent over UDP just after can arrive first, so that the client ends on the
+  older one. Present in ossia too.
+- OSCQuery server: a client that asks for UDP while it has not read all that its
+  WebSocket holds can get the first values over UDP before those. Not seen in
+  300 starts with a client that reads at once.
+
 ## [2.1.0+prism.26] - 2026-12-26
 
 The WebSocket client of the library, destroyed, stopped, connected again. The
@@ -49,8 +83,8 @@ the QML protocols does.
 
 ## [2.1.0+prism.25] - 2026-12-25
 
-OSCQuery server: a client that reads a large tree slowly gets it whole; only its
-silence ends the answer. OSCQuery client: a tree that could not be read says why.
+OSCQuery server: a client that takes more than 30 s to read a large tree gets it
+whole. OSCQuery client: a tree that could not be read says why.
 
 ### Changed
 
@@ -63,8 +97,10 @@ silence ends the answer. OSCQuery client: a tree that could not be read says why
 
 - OSCQuery server: a client was cut 30 s after the server started to send it an
   answer, even while it was receiving, so a tree served by Max or Unity and read
-  more slowly than that never arrived. The 30 s now count the silence of the
-  client, from the last part it took. A client that stops reading is still cut.
+  more slowly than that never arrived. The 30 s now count from the last part the
+  system took for the client. A client that stops reading is still cut, and so
+  can be one that reads a few tens of KiB per second or less (corrected on
+  2026-12-26: this said that only the silence of the client counted).
   A client reading 84 MB in 40 s got 64 MB before, all of it now.
   `[slow-reader]` of `tests/Network/HttpSlowPeerTest.cpp`.
 - `ossia.client`: when the server fell silent while sending its tree, the error
@@ -75,7 +111,8 @@ silence ends the answer. OSCQuery client: a tree that could not be read says why
   `tests/Network/ReproLargeTreeTest.cpp`.
 - The HTTP client of the QML protocols, in neither package: an answer, or the
   body of a request, that took more than 30 s was given up while it was still
-  going. The 30 s now count the silence of the server. `[slow-request]` of
+  going. The 30 s now count the silence of the server; for the body of a
+  request, from the last part the system took. `[slow-request]` of
   `tests/Network/HttpSlowPeerTest.cpp`.
 
 ### Known issues
