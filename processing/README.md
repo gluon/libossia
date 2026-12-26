@@ -9,6 +9,8 @@ By Julien Bayle ([Structure Void](https://structure-void.com)), on top of the
 Java bindings of [libossia](https://github.com/ossia/libossia). LGPL-3.0, as
 libossia; the examples are MIT.
 
+![The example Faders: a moiré of two gratings, and below it a panel of faders, buttons and an XY pad. The fader in orange has just been moved from the network.](images/faders.png)
+
 ## Install
 
 Processing 4, on macOS (Apple Silicon and Intel), Windows x64, Linux x64 and
@@ -61,6 +63,26 @@ void draw() {
 `setAccessMode(AccessMode.GET)` publishes a parameter as read-only.
 `setBoundingMode(BoundingMode.CLIP)` publishes that values are held within the
 range. The example **Shape** shows each type.
+
+## Examples
+
+- **Circle**: one number and one switch, the shortest sketch there is.
+- **Shape**: each type of parameter.
+- **Faders**: two gratings and the moiré between them, played with a panel of
+  faders, buttons and an XY pad.
+
+The panel is a tab, `Panel.pde`, to copy into your own sketch. One line makes a
+control, creates its parameter and publishes it:
+
+```java
+Panel panel = new Panel(this, device.getRootNode());
+Parameter spacing = panel.fader("/a/spacing", 4.0, 60.0, 14);   // smallest, largest, first value
+Parameter drift   = panel.button("/a/drift", true);
+Parameter centre  = panel.pad("/view/centre", 0.5, 0.5);        // x and y, from 0 to 1
+```
+
+White is the value; orange is a value that has just come from the network. Shift
+sets finely, a double click gives the first value again, `h` hides the panel.
 
 ## Limits
 

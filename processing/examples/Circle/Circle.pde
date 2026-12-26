@@ -9,20 +9,22 @@ Device device;
 Parameter radius, filled;
 
 void setup() {
-  size(400, 400);
+  size(600, 600);
+  pixelDensity(displayDensity());
   server = new OscQueryServer(1234, 5678);   // OSC port, HTTP and WebSocket port
   device = new Device(server, "processing");
   Node root = device.getRootNode();
-  radius = root.create("/circle/radius", "float", 0.0, 200.0);
+  radius = root.create("/circle/radius", "float", 0.0, 280.0);
   filled = root.create("/circle/filled", "bool");
-  radius.push(50.0);
+  radius.push(120.0);
   filled.push(true);
 }
 
 void draw() {
-  background(20);
+  background(0);
   stroke(255);
-  if (filled.getBoolean()) fill(230); else noFill();
+  strokeWeight(3);
+  if (filled.getBoolean()) fill(255); else noFill();
   float r = radius.getFloat();               // the value of now, whoever set it
   circle(width / 2, height / 2, 2 * r);
 }
