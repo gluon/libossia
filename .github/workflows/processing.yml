@@ -1,4 +1,4 @@
-# Builds the Java bindings on the three systems, checks each one, and makes one Processing library of them.
+# Builds the Java bindings on each system, checks each one, and makes one Processing library of them.
 name: processing
 
 on:
@@ -23,6 +23,7 @@ jobs:
         include:
           - { name: macos, os: macos-15-intel, options: '-DCMAKE_OSX_ARCHITECTURES="x86_64;arm64"' }
           - { name: linux, os: ubuntu-24.04, options: "" }
+          - { name: linux-arm64, os: ubuntu-24.04-arm, options: "" }
           - { name: windows, os: windows-latest, options: "" }
     env:
       MACOSX_DEPLOYMENT_TARGET: "15.0"
@@ -76,7 +77,7 @@ jobs:
       - name: One jar with the library of each system
         run: |
           mkdir -p all pkg/ossia/library
-          for system in macos linux windows; do unzip -qo "jars/jar-$system/ossia.jar" -d all; done
+          for system in macos linux linux-arm64 windows; do unzip -qo "jars/jar-$system/ossia.jar" -d all; done
           (cd all && zip -qr ../pkg/ossia/library/ossia.jar .)
           cp jars/jar-linux/jna.jar pkg/ossia/library/
           cp -r processing/library.properties processing/examples LICENSE* pkg/ossia/
