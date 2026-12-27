@@ -68,7 +68,9 @@ extern "C" void* ossia_router_new(t_symbol* s, long argc, t_atom* argv)
 
   if(argc == 0)
   {
-    x->m_inlets.push_back(proxy_new(x, 2, 0L));
+    // One address, given by the right inlet: until then it takes nothing
+    x->m_patterns.resize(1);
+    x->m_inlets.push_back(proxy_new(x, 1, 0L));
     x->m_outlets.push_back(outlet_new(x, nullptr));
   }
   else
@@ -110,6 +112,9 @@ extern "C" void* ossia_router_new(t_symbol* s, long argc, t_atom* argv)
 
 void router::change_pattern(int index, std::string&& pattern)
 {
+  if(index < 0 || index >= std::ssize(m_patterns))
+    return;
+
   try
   {
     m_patterns[index].set(pattern);

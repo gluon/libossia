@@ -50,6 +50,9 @@ TEST_CASE("an address with wildcards", "[router]")
   CHECK(route("/t?rack.{1..2}", "/trrack.2/play") == "[play]");
   CHECK(route("/t?rack.{1..2}", "/track.3/play") == "no match");
 
+  // As in the addresses of ossia.remote, "." is any character here
+  CHECK(route("/track.*", "/tracks/play") == "[play]");
+
   // One level at a time
   CHECK(route("/*/gain", "/synth/gain") == "[]");
   CHECK(route("/*/gain", "/synth/osc/gain") == "no match");

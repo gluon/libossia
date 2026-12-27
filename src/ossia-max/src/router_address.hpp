@@ -28,22 +28,26 @@ public:
   {
     m_kind = none;
 
-    if(!address.empty() && address[0] == '/')
-      address = address.substr(1);
+    address.erase(0, address.find_first_not_of('/'));
 
-    const bool simple = ossia::traversal::is_pattern(address);
-    ossia::net::expand_ranges(address);
-    address = ossia::traversal::substitute_characters(address);
-
-    if(!simple)
-      m_regex = std::regex("^/?" + address + "($|/)");
-    m_address = std::move(address);
-    m_kind = simple ? literal : wildcard;
+    if(!ossia::traversal::is_pattern(address))
+    {
+      m_address = std::move(address);
+      m_kind = literal;
+    }
+    else
+    {
+      ossia::net::expand_ranges(address);
+      m_regex = std::regex(
+          "^/?" + ossia::traversal::substitute_characters(address) + "($|/)");
+      m_kind = wildcard;
+    }
   }
 
   /**
    * What is left of the address of a message after this one, when this one takes
-   * it: whole levels only. The view goes to the end of the given one.
+   * it: whole levels only, without its first '/'. The view goes to the end of
+   * the given one.
    */
   std::optional<std::string_view> match(std::string_view address) const
   {
@@ -56,9 +60,11 @@ public:
         if(!rest.starts_with(m_address))
           return std::nullopt;
         rest.remove_prefix(m_address.size());
-        if(!rest.empty() && rest[0] != '/')
+        if(rest.empty())
+          return rest;
+        if(rest[0] != '/')
           return std::nullopt;
-        return rest;
+        return rest.substr(1);
       }
       case wildcard: {
         std::cmatch m;
