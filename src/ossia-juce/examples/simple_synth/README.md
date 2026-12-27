@@ -25,7 +25,7 @@ From a clone of the fork, as [docs/integration.md](../../docs/integration.md#the
 ```sh
 git clone https://gitlab.prism.cnrs.fr/labo/outils/libossia.git
 cd libossia
-git checkout ossia-juce/v0.2.2
+git checkout ossia-juce/v0.2.3
 git submodule update --init --recursive
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DOSSIA_JUCE=ON -DOSSIA_TESTING=ON -DOSSIA_STATIC=ON -DOSSIA_OVERRIDE_PROTOCOLS=OSCQUERY -DOSSIA_DNSSD=ON -DOSSIA_DATAFLOW=OFF -DOSSIA_EDITOR=OFF -DOSSIA_QT=OFF -DOSSIA_C=OFF -DOSSIA_SUBMODULE_AUTOUPDATE=OFF -DBoost_NO_SYSTEM_PATHS=ON -DBoost_NO_BOOST_CMAKE=ON
 cmake --build build --target SimpleSynth_VST3 SimpleSynth_Standalone SimpleSynthOSCQuery_VST3 SimpleSynthOSCQuery_Standalone

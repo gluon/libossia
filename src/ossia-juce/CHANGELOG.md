@@ -4,6 +4,43 @@ All notable changes to **ossia-juce**, the JUCE module of this repository (`src/
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.2.3] - 2026-12-27
+
+The page of another site no longer reads nor writes a plugin. The module comes with libossia 2.1.0+prism.27, whose OSCQuery server refuses it. The code of the module is that of 0.2.0: a plugin built on 0.2.0, 0.2.1 or 0.2.2 needs no change, only a new build, and it is not protected until then.
+
+### Behavior changes
+
+- A web page of another site is answered 403, over HTTP and over the WebSocket, by the server of a plugin and by that of a host (`graph_server`). Programs that are not browsers, and pages served from this machine or its local network, are answered as before. A page opened from a file in a browser reads over HTTP and no longer writes: serve it from this machine.
+- Over HTTP, a request whose `Host` is a name of the Internet is answered 403, except the name of this machine for a program: use the address, the short name or the name in `.local`. The rule, whole: [docs/plugin.md](docs/plugin.md#web-pages).
+
+### Fixed
+
+- Any page of any site, open in a browser of the machine or of its network, could write every parameter of a plugin: a browser lets it open a WebSocket to `127.0.0.1`, and nothing looked at its `Origin`. The fix is in libossia, in the server the module runs. `[origin]` of `tests/Juce/JuceTest.cpp`, with `Origin: http://attacker.example`: refused here, answered and written by 0.2.2.
+
+### Changed
+
+- The text of 0.2.2 on the 30 s of an answer is corrected, below: the server gives an answer up once the system has taken nothing more of it for the client for 30 s, not only when the client is silent. A client that reads a few tens of KiB per second or less can still be cut. The server does the same as in 0.2.2.
+
+### Built on
+
+- libossia 2.1.0+prism.27. The changes of 2.1.0+prism.26 are in the WebSocket client, which the module, a server, does not use.
+
+### Known issues
+
+- A page served from another site, or under a name of the Internet, that of this machine included, cannot be let in: `set_allowed_origins()` of libossia has no option in the module.
+- As in 0.2.0: with a hook, a bundle received over OSC reaches it message by message, and the reason of a refusal goes to the JUCE log only.
+
+### Tried
+
+| What | On | Result |
+|---|---|---|
+| The module and its tests without a host, `[origin]` and the hosting of the examples' VST3s included | macOS arm64 (Xcode 27.3), Windows 11 x64, Linux x86_64 | pass |
+| `[origin]` against 0.2.2 | macOS arm64 (Xcode 27.3) | fails, as it must |
+| The server frames of `spec/frames` (`spec/` 1.3.0), against the module | macOS arm64 (Xcode 27.3), Linux x86_64 | pass; those the module cannot play are listed in `spec/conformance.md` |
+| The plugin of `docs/integration.md`, built from the source archive | macOS 15 arm64 | built, VST3, AU and standalone |
+
+Not tried: a real browser against a plugin, the origin is written by the test; a slow client against a plugin; a DAW, OSCQuery Inspector, PRISM Automation and Max with this version; a DAW on Linux; ThreadSanitizer, not run again.
+
 ## [0.2.2] - 2026-12-25
 
 The module comes with libossia 2.1.0+prism.25, whose OSCQuery server no longer cuts a client because it takes more than 30 s to read a large tree. The code of the module is that of 0.2.0: a plugin built on 0.2.0 or 0.2.1 needs no change, only a new build.

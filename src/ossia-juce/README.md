@@ -2,7 +2,7 @@
 
 A JUCE module that publishes the parameters of an `AudioProcessor` over [OSCQuery](https://github.com/Vidvox/OSCQueryProposal), with libossia. A client (OSCQuery Inspector, Max, TouchDesigner, PRISM Automation) reads the tree, listens to values and writes them. A value a client writes reaches the plugin as if someone turned the knob: the host sees it, and can record it as automation (REAPER needs a setting: [Known issues](#known-issues)).
 
-Version 0.2.2, server side only.
+Version 0.2.3, server side only.
 
 ## Start here: one synth, with and without the module
 
@@ -120,7 +120,7 @@ One DAW has run the module: REAPER 7.71 on macOS, with the VST3s of `examples/ga
 - **REAPER records the values a client writes only while the window of the plugin is open.** Seen in REAPER 7.71, its settings left at their defaults, a track in Latch: with the window closed, the parameter follows the client and nothing is recorded; and a parameter that already has an envelope goes back to it at once. The module announces each value as a gesture, window open or not; it is REAPER that ignores it. To record with the window closed, in REAPER: Preferences, Plug-ins, VST, set `Parameter automation notifications` to `Process all notifications` (its default is `Ignore when plug-in window is not open`); tried, all the values are recorded. Other DAWs have not been tried.
 - **On Linux, no DAW has run the module.** The tests host the VST3 of the examples there, and pass. The packages a build takes are in [docs/integration.md](docs/integration.md).
 
-## Known limits of 0.2.2
+## Known limits of 0.2.3
 
 - A choice (`AudioParameterChoice`, published as a string with `VALS`) cannot be bound in PRISM Automation, which binds numbers and booleans only. A client that writes strings (OSCQuery Inspector, Max) controls it.
 - On Windows, the mDNS announcement needs the Bonjour service; without it, give the server fixed ports.
@@ -131,11 +131,13 @@ One DAW has run the module: REAPER 7.71 on macOS, with the VST3s of `examples/ga
 - With a hook, what a client sees of a plugin is what the host sends by `set()`: a change made in the plugin's own window reaches no client unless the host sends it.
 - With a hook, the messages of an OSC bundle a client sends reach the hook one by one, as separate writes: the hook cannot accept or refuse them together. Planned, below.
 - With a hook, the reason of a refusal goes to the JUCE log only: its writer sees its node take back its value, not why. Planned, below.
+- A web page served from another site, or under a name of the Internet, that of this machine included, cannot be let in: the module has no option for it ([docs/plugin.md](docs/plugin.md#web-pages)).
+- A client that reads a few tens of KiB per second or less can be cut while it still reads a large tree: the server gives an answer up once the system has taken nothing more of it for 30 s.
 - Projucer is not supported: CMake only.
 
 ## Planned
 
-Asked by prism-host, the first host with a hub, for a version after 0.2.2. Nothing changes for it in 0.2.2.
+Asked by prism-host, the first host with a hub, for a version after 0.2.3. Nothing changes for it in 0.2.3.
 
 - A bundle received over OSC reaches the hook as one batch, all or nothing: accepted, all its values are taken; refused, none is, and each of its nodes takes back its value.
 - The reason of a refusal goes to its writer only, as the message `/host/refused <error> <address>`, as the OSC of prism-host does. `examples/graph_host --hub` publishes a counter at that address today: it will move.
