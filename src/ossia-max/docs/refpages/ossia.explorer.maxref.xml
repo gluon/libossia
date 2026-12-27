@@ -94,8 +94,52 @@
 			<description>
 				Search for addresses based on their <a>tags</a> attribute. Adding filtering based on the <a>tags</a> attribute gets combined with string sent as argument to the <m>search</m> input message.
 			</description>
-		</attribute>	
+		</attribute>
 
+		<attribute name="type" get="1" set="1" type="symbol" size="1">
+			<digest>
+				Keep the nodes of one kind of object
+			</digest>
+			<description>
+				<m>model</m>: the nodes that carry an <o>ossia.model</o> of this Max; <m>parameter</m>: those that carry an <o>ossia.parameter</o>. Only the first word is read. Empty (default): no filter.
+			</description>
+		</attribute>
+
+		<attribute name="terminal" get="1" set="1" type="int" size="1">
+			<digest>
+				Keep the nodes without children
+			</digest>
+			<description>
+				1: only the leaves of the tree; 0 (default): every node.
+			</description>
+		</attribute>
+
+		<attribute name="depth" get="1" set="1" type="int" size="1">
+			<digest>
+				Levels explored
+			</digest>
+			<description>
+				How many levels to go down from the address; 0 (default): all.
+			</description>
+		</attribute>
+
+		<attribute name="sort" get="1" set="1" type="symbol" size="1">
+			<digest>
+				Order of the list
+			</digest>
+			<description>
+				<m>alphabetic</m>, <m>priority</m> (the highest first), or <m>none</m> (default), the order of the tree.
+			</description>
+		</attribute>
+
+		<attribute name="format" get="1" set="1" type="symbol" size="1">
+			<digest>
+				Form of the list
+			</digest>
+			<description>
+				<m>list</m> (default): one <m>namespace</m> message per node, with its address and its value. <m>jit.cellblock</m>: messages that fill a <o>jit.cellblock</o>, one row per node.
+			</description>
+		</attribute>
 
 	</attributelist>
 

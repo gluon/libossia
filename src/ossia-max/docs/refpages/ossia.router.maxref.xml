@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?>
+<?xml-stylesheet href="./_c74_ref.xsl" type="text/xsl"?>
+
+<c74object name="ossia.router" module="Ossia" category="Ossia">
+
+	<digest>
+		Route messages by their address
+	</digest>
+
+	<description>
+		<o>ossia.router</o> sends an OSC message to the outlet of the argument its address starts with, like <o>route</o> for addresses of several levels. It works alone, without a device.
+	</description>
+
+	<discussion>
+		Known limit: an address that holds a wildcard (<m>/track.*</m>, <m>/track.{1..2}</m>, <m>/t?rack</m>) matches nothing, and its messages leave by the right outlet. Give one argument per address (<m>/track.1</m> <m>/track.2</m>), or route the levels one after the other.
+	</discussion>
+
+	<!--METADATA-->
+	<metadatalist>
+		<metadata name="author">Ossia</metadata>
+		<metadata name="tag">Ossia</metadata>
+		<metadata name="tag">Network</metadata>
+		<metadata name="tag">osc</metadata>
+	</metadatalist>
+
+	<!--INLETS-->
+	<inletlist>
+		<inlet id="0" name="Message to route" type="any">
+			<digest>An address and its values</digest>
+			<description>An address and its values, <m>/synth/gain 0.5</m>, as a message or as a list. A number alone, or a list that starts with a number, is dropped without output.</description>
+		</inlet>
+		<inlet id="1" name="Address of the first outlet" type="any">
+			<digest>Change the first address</digest>
+			<description>One inlet per argument, in their order: an address received there takes the place of the argument.</description>
+		</inlet>
+	</inletlist>
+
+	<!--OUTLETS-->
+	<outletlist>
+		<outlet id="0" name="First address" type="any">
+			<digest>The messages of the first argument</digest>
+			<description>One outlet per argument, in their order. With <at>truncate</at>, the rest of the address and the values, or the values alone when nothing is left of the address.</description>
+		</outlet>
+		<outlet id="1" name="No match" type="any">
+			<digest>The other messages</digest>
+			<description>The outlet on the right: the messages that match no argument, unchanged.</description>
+		</outlet>
+	</outletlist>
+
+	<!--ARGUMENTS-->
+	<objarglist>
+		<objarg name="addresses" optional="1" type="list">
+			<digest>
+				The addresses to route
+			</digest>
+			<description>
+				One address per outlet, of one level or more (<m>/synth</m>, <m>/synth/osc.1</m>). The first / is ignored: <m>synth</m> and <m>/synth</m> are the same, and each routes the messages written both ways. An argument matches whole levels: <m>/synth</m> does not take <m>/synthesis/gain</m>. A message leaves by one outlet only; when several arguments match, the last one: put the most precise address at the end. Without an argument, every message leaves by the right outlet.
+			</description>
+		</objarg>
+	</objarglist>
+
+	<!--METHODS-->
+	<methodlist>
+		<method name="anything">
+			<arglist>
+				<arg name="address" type="symbol" optional="0"/>
+				<arg name="values" type="list" optional="1"/>
+			</arglist>
+			<digest>
+				Route a message, or change an address
+			</digest>
+			<description>
+				In the left inlet, routes the message. In another inlet, sets the address of the outlet of the same rank.
+			</description>
+		</method>
+
+		<method name="list">
+			<arglist>
+				<arg name="address" type="symbol" optional="0"/>
+				<arg name="values" type="list" optional="1"/>
+			</arglist>
+			<digest>
+				Route a list that starts with an address
+			</digest>
+			<description>
+				Same as the message without <m>list</m>.
+			</description>
+		</method>
+	</methodlist>
+
+	<!--ATTRIBUTES-->
+	<attributelist>
+		<attribute name="truncate" get="1" set="1" type="int" size="1">
+			<digest>
+				Remove what matched from the address
+			</digest>
+			<description>
+				1 (default): <m>/synth/gain 0.5</m> leaves the outlet of <m>/synth</m> as <m>gain 0.5</m>. 0: with its whole address.
+			</description>
+		</attribute>
+
+		<attribute name="leading-slash" get="1" set="1" type="int" size="1">
+			<digest>
+				Put a / before the address
+			</digest>
+			<description>
+				1: an address that leaves by the outlet of an argument without a / gets one, <m>/gain 0.5</m>. 0 (default): it leaves as it is.
+			</description>
+		</attribute>
+	</attributelist>
+
+	<!--SEEALSO-->
+	<seealsolist>
+		<seealso name="ossia.parameter"/>
+		<seealso name="ossia.remote"/>
+	</seealsolist>
+
+</c74object>

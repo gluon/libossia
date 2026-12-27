@@ -92,7 +92,32 @@
 				Sending the <m>reset</m> message to the leftmost inlet will recall the model's parameters to their default state
 			</description>
 		</method>
-		
+
+		<method name="get">
+			<arglist>
+				<arg name="attribute" type="symbol" optional="0"/>
+			</arglist>
+			<digest>
+				Output the value of an attribute
+			</digest>
+			<description>
+				The message <m>get</m> followed by the name of an attribute outputs that attribute, as the nodes the object is bound to have it, on the right outlet: global_address (the full address), description, tags, invisible, priority, recall_safe or zombie.
+			</description>
+		</method>
+
+		<method name="set">
+			<arglist>
+				<arg name="relative node address" type="symbol" optional="0"/>
+				<arg name="node value" type="any" optional="0"/>
+			</arglist>
+			<digest>
+				Send a value to a parameter below this node
+			</digest>
+			<description>
+				The message <m>set</m> followed by an address relative to this node, with wildcards or not, and a value sends the value to the parameters found.
+			</description>
+		</method>
+
 	</methodlist>	
 	
 	<!--ATTRIBUTES-->

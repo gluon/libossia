@@ -1,0 +1,411 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?>
+<?xml-stylesheet href="./_c74_ref.xsl" type="text/xsl"?>
+
+<c74object name="ossia.cue" module="Ossia" category="Ossia">
+
+	<digest>
+		Keep and recall the states of a device
+	</digest>
+
+	<description>
+		<o>ossia.cue</o> keeps a list of cues. A cue holds the addresses and the values of the selected parameters of a device; recalling it sends the values back. The list is written to a JSON file and read from it.
+	</description>
+
+	<discussion>
+		The device is the one of <at>device</at>, else the <o>ossia.device</o> or <o>ossia.client</o> of the patcher or of a patcher above it, else the global device. The object binds to it when its patcher loads; one typed in an open patcher is bound by the message <m>device</m> and a name.<br/><br/>The selection is what the next <m>new</m> or <m>update</m> stores. It starts with the whole device, and a new parameter joins it. Recalling a cue makes the parameters of that cue the selection. Changing the selection changes no cue: send <m>update</m> after it.<br/><br/>The list starts with one cue, Init, that holds nothing until <m>update Init</m>.<br/><br/>Known limit: Max freezes when a node is created in the device while the selection does not hold its root. This is so after the recall of a cue that holds nothing (Init before <m>update Init</m>, or a name that does not exist), and after <m>selection/remove /</m>. Before opening a patcher or adding an <o>ossia.parameter</o>, recall a cue that holds values, or send <m>selection/add /</m>.
+	</discussion>
+
+	<!--METADATA-->
+	<metadatalist>
+		<metadata name="author">Ossia</metadata>
+		<metadata name="tag">Ossia</metadata>
+		<metadata name="tag">Network</metadata>
+		<metadata name="tag">Preset</metadata>
+	</metadatalist>
+
+	<!--INLETS-->
+	<inletlist>
+		<inlet id="0" name="Messages" type="any">
+			<digest>Messages to the list of cues</digest>
+			<description>Messages to the list of cues</description>
+		</inlet>
+	</inletlist>
+
+	<!--OUTLETS-->
+	<outletlist>
+		<outlet id="0" name="Data" type="any">
+			<digest>Values and lists</digest>
+			<description>The addresses and values of <m>output</m>; the lists of <m>explore</m> and <m>display_model</m>, to patch to a <o>jit.cellblock</o> after a <o>route</o>.</description>
+		</outlet>
+		<outlet id="1" name="Info" type="any">
+			<digest>Replies</digest>
+			<description>The name of each message done and its arguments; <m>names</m> and the names of the cues after <m>new</m>, <m>read</m> and <m>names</m>; <m>current</m> and the name of the current cue after <m>new</m>.</description>
+		</outlet>
+	</outletlist>
+
+	<!--ARGUMENTS-->
+	<objarglist>
+	</objarglist>
+
+	<!--METHODS-->
+	<methodlist>
+		<method name="new">
+			<arglist>
+				<arg name="name" type="symbol" optional="0"/>
+			</arglist>
+			<digest>
+				Make a cue from the selection
+			</digest>
+			<description>
+				Makes a cue at the end of the list, stores the selection in it and makes it the current one. If a cue has that name already, it is the one stored.
+			</description>
+		</method>
+
+		<method name="update">
+			<arglist>
+				<arg name="cue" type="any" optional="1"/>
+			</arglist>
+			<digest>
+				Store the selection in a cue
+			</digest>
+			<description>
+				Replaces what the cue holds by the addresses and the present values of the selection. Without an argument, the current cue; with a name, that cue; with a number, the cue of that rank, from 0. A name that does not exist makes a new cue.
+			</description>
+		</method>
+
+		<method name="recall">
+			<arglist>
+				<arg name="cue" type="any" optional="1"/>
+			</arglist>
+			<digest>
+				Send the values of a cue
+			</digest>
+			<description>
+				Sends the values the cue holds, by order of <at>priority</at> (the highest first), and makes it the current one. The parameters with <at>recall_safe</at> keep their value, and the addresses the device no longer has are left out. Without an argument, the current cue; with a name, that cue; with a number, the cue of that rank, from 0. A name that does not exist makes a new cue, that holds nothing. The left outlet then gives the lists of <m>explore /</m>.
+			</description>
+		</method>
+
+		<method name="recall/next">
+			<arglist/>
+			<digest>
+				Recall the next cue
+			</digest>
+			<description>
+				The last cue is recalled again at the end of the list.
+			</description>
+		</method>
+
+		<method name="recall/previous">
+			<arglist/>
+			<digest>
+				Recall the previous cue
+			</digest>
+			<description>
+				The first cue is recalled again at the start of the list.
+			</description>
+		</method>
+
+		<method name="remove">
+			<arglist>
+				<arg name="cue" type="any" optional="1"/>
+			</arglist>
+			<digest>
+				Remove a cue
+			</digest>
+			<description>
+				Without an argument, the current cue; with a name, that cue; with a number, the cue of that rank, from 0. When the last one goes, an empty Init takes its place.
+			</description>
+		</method>
+
+		<method name="rename">
+			<arglist>
+				<arg name="cue" type="any" optional="1"/>
+				<arg name="new name" type="symbol" optional="0"/>
+			</arglist>
+			<digest>
+				Rename a cue
+			</digest>
+			<description>
+				With one name, renames the current cue; with a name or a rank and a new name, that cue.
+			</description>
+		</method>
+
+		<method name="move">
+			<arglist>
+				<arg name="cue" type="any" optional="0"/>
+				<arg name="rank" type="int" optional="0"/>
+			</arglist>
+			<digest>
+				Move a cue in the list
+			</digest>
+			<description>
+				Moves the cue, given by its name or its rank, to another rank. Ranks start at 0.
+			</description>
+		</method>
+
+		<method name="clear">
+			<arglist/>
+			<digest>
+				Remove every cue
+			</digest>
+			<description>
+				The list is empty after it, without Init: make a cue with <m>new</m>.
+			</description>
+		</method>
+
+		<method name="names">
+			<arglist/>
+			<digest>
+				Output the names of the cues
+			</digest>
+			<description>
+				Sends <m>names</m> and the names, in the order of the list, on the right outlet.
+			</description>
+		</method>
+
+		<method name="output">
+			<arglist>
+				<arg name="cue" type="any" optional="1"/>
+				<arg name="start of address" type="symbol" optional="1"/>
+			</arglist>
+			<digest>
+				Output what a cue holds, without sending it to the device
+			</digest>
+			<description>
+				Sends an address and its value per parameter on the left outlet. Without an argument, the current cue; with a name, that cue; with a number, the cue of that rank, from 0. With a second argument, only the addresses that start with it: <m>output verse /synth</m>.
+			</description>
+		</method>
+
+		<method name="json">
+			<arglist/>
+			<digest>
+				Output the list as JSON
+			</digest>
+			<description>
+				Sends <m>json</m> and the text of the file <m>write</m> would make, as one symbol, on the right outlet.
+			</description>
+		</method>
+
+		<method name="write">
+			<arglist>
+				<arg name="file" type="symbol" optional="1"/>
+			</arglist>
+			<digest>
+				Write the list to a file
+			</digest>
+			<description>
+				Writes every cue to a JSON file. A path that starts with neither / nor ~ is relative to the folder of the patcher, which must have been saved. Without an argument, asks for the file.
+			</description>
+		</method>
+
+		<method name="read">
+			<arglist>
+				<arg name="file" type="symbol" optional="1"/>
+			</arglist>
+			<digest>
+				Read the list from a file
+			</digest>
+			<description>
+				Replaces every cue by those of the file. The path is the one of <m>write</m>. No value is sent: recall a cue after it.
+			</description>
+		</method>
+
+		<method name="selection/add">
+			<arglist>
+				<arg name="address" type="symbol" optional="0"/>
+			</arglist>
+			<digest>
+				Add to the selection
+			</digest>
+			<description>
+				Adds the nodes that match the address, with wildcards or not, and all that is below them.
+			</description>
+		</method>
+
+		<method name="selection/remove">
+			<arglist>
+				<arg name="address" type="symbol" optional="0"/>
+			</arglist>
+			<digest>
+				Remove from the selection
+			</digest>
+			<description>
+				Removes the nodes that match the address, and all that is below them.
+			</description>
+		</method>
+
+		<method name="selection/switch">
+			<arglist>
+				<arg name="address" type="symbol" optional="0"/>
+			</arglist>
+			<digest>
+				Add or remove
+			</digest>
+			<description>
+				Each node that matches the address is removed if it was in the selection, added if not, with all that is below it.
+			</description>
+		</method>
+
+		<method name="selection/filter_all">
+			<arglist>
+				<arg name="criteria" type="list" optional="0"/>
+			</arglist>
+			<digest>
+				Keep the parameters that meet every criterion
+			</digest>
+			<description>
+				The criteria are words after a name: <m>@valuetype</m> (float, int, bool, string and the others of <o>ossia.parameter</o>), <m>@access</m> (bi, get, set), <m>@bounding</m> (free, clip, low, high, wrap, fold), <m>@tags</m>. Tags are compared in lower case: a tag that has a capital letter is never found. <m>selection/filter_all @valuetype float @access bi</m>.
+			</description>
+		</method>
+
+		<method name="selection/filter_any">
+			<arglist>
+				<arg name="criteria" type="list" optional="0"/>
+			</arglist>
+			<digest>
+				Keep the parameters that meet one criterion or more
+			</digest>
+			<description>
+				Same criteria as <m>selection/filter_all</m>.
+			</description>
+		</method>
+
+		<method name="selection/dump">
+			<arglist/>
+			<digest>
+				Output the selection
+			</digest>
+			<description>
+				Sends <m>namespace/dump</m> and the address of each selected parameter on the right outlet.
+			</description>
+		</method>
+
+		<method name="explore">
+			<arglist>
+				<arg name="address" type="symbol" optional="1"/>
+			</arglist>
+			<digest>
+				List the models, for a jit.cellblock
+			</digest>
+			<description>
+				Sends on the left outlet <m>size</m> and the number of <o>ossia.model</o> found below the address, then <m>models</m> followed by messages for a <o>jit.cellblock</o>, one row per model, blue when it is in the selection; then the list of <m>display_model</m> for the first one.
+			</description>
+		</method>
+
+		<method name="display_model">
+			<arglist>
+				<arg name="address" type="symbol" optional="0"/>
+			</arglist>
+			<digest>
+				List the parameters of a model, for a jit.cellblock
+			</digest>
+			<description>
+				Sends on the left outlet <m>size</m>, then <m>parameters</m> followed by messages for a <o>jit.cellblock</o>, one row per parameter below the address, blue when it is in the selection.
+			</description>
+		</method>
+
+		<method name="select_model">
+			<arglist>
+				<arg name="address" type="symbol" optional="0"/>
+			</arglist>
+			<digest>
+				Same as display_model
+			</digest>
+			<description>
+				Same as <m>display_model</m>: the selection does not change.
+			</description>
+		</method>
+	</methodlist>
+
+	<!--ATTRIBUTES-->
+	<attributelist>
+		<attribute name="device" get="1" set="1" type="symbol" size="1">
+			<digest>
+				Name of the device to bind to
+			</digest>
+			<description>
+				The name of an <o>ossia.device</o> or <o>ossia.client</o> of this Max. Setting it selects the whole device again. A name not found gives the device of the patcher.
+			</description>
+		</attribute>
+
+		<attribute name="sort" get="1" set="1" type="symbol" size="1">
+			<digest>
+				Order of the lists
+			</digest>
+			<description>
+				<m>alphabetic</m>, <m>priority</m>, or <m>none</m> (default), the order of the tree. For <m>explore</m> and <m>display_model</m>.
+			</description>
+		</attribute>
+
+		<attribute name="depth" get="1" set="1" type="int" size="1">
+			<digest>
+				Levels explored
+			</digest>
+			<description>
+				How many levels <m>explore</m> goes down; 0 (default): all.
+			</description>
+		</attribute>
+
+		<attribute name="tags" get="1" set="1" type="symbol" size="1">
+			<digest>
+				List the nodes that have these tags
+			</digest>
+			<description>
+				For <m>explore</m> and <m>display_model</m>: a node is listed when its <at>tags</at> hold every tag given. Empty (default): no filter.
+			</description>
+		</attribute>
+
+		<attribute name="mode" get="1" set="1" type="symbol" size="1">
+			<digest>
+				List the parameters of these access modes
+			</digest>
+			<description>
+				<m>bi</m>, <m>get</m> or <m>set</m>, up to three, for <m>display_model</m>. An <o>ossia.model</o> has no access mode: with this attribute set, <m>explore</m> lists none. Empty (default): no filter.
+			</description>
+		</attribute>
+
+		<attribute name="visible" get="1" set="1" type="int" size="1">
+			<digest>
+				List the visible or the hidden nodes
+			</digest>
+			<description>
+				For <m>explore</m> and <m>display_model</m>. 0 (default): both; 1: the nodes that are not <at>invisible</at>; 2: the <at>invisible</at> ones only.
+			</description>
+		</attribute>
+
+		<attribute name="terminal" get="1" set="1" type="int" size="1">
+			<digest>
+				List the models without children
+			</digest>
+			<description>
+				For <m>explore</m>. 0 (default): every model.
+			</description>
+		</attribute>
+
+		<attribute name="type" get="1" set="1" type="symbol" size="1">
+			<digest>
+				Kept, not used
+			</digest>
+			<description>
+				The object keeps this attribute and does not use it: <m>explore</m> lists the models, <m>display_model</m> the parameters.
+			</description>
+		</attribute>
+
+		<attribute name="format" get="1" set="1" type="symbol" size="1">
+			<digest>
+				Kept, not used
+			</digest>
+			<description>
+				The object keeps this attribute and does not use it: the lists are always for a <o>jit.cellblock</o>.
+			</description>
+		</attribute>
+	</attributelist>
+
+	<!--SEEALSO-->
+	<seealsolist>
+		<seealso name="ossia.device"/>
+		<seealso name="ossia.model"/>
+		<seealso name="ossia.parameter"/>
+	</seealsolist>
+
+</c74object>

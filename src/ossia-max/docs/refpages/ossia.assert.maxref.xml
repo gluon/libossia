@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?>
+<?xml-stylesheet href="./_c74_ref.xsl" type="text/xsl"?>
+
+<c74object name="ossia.assert" module="Ossia" category="Ossia">
+
+	<digest>
+		Report the result of a test
+	</digest>
+
+	<description>
+		<o>ossia.assert</o> takes the result of a test, 0 or not 0, shows it by the color of its box, and reports it to the log server of every <o>ossia.logger</o> of this Max. It is meant for test patchers: <o>ossia.equals</o> or any comparison gives the result.
+	</description>
+
+	<discussion>
+		Each result leaves as a JSON object on the WebSocket of <o>ossia.logger</o>: {"operation": "assert", "name": "&lt;name&gt;", "status": "success"}, with the status success, fail or norun. When the patcher closes, a test that received nothing reports norun, so that a test never reached is seen too. Without an <o>ossia.logger</o>, only the color changes.
+	</discussion>
+
+	<!--METADATA-->
+	<metadatalist>
+		<metadata name="author">Ossia</metadata>
+		<metadata name="tag">Ossia</metadata>
+		<metadata name="tag">Network</metadata>
+		<metadata name="tag">Test</metadata>
+	</metadatalist>
+
+	<!--INLETS-->
+	<inletlist>
+		<inlet id="0" name="Result of the test" type="int">
+			<digest>0: failed; any other number: passed</digest>
+			<description>0: failed; any other number: passed</description>
+		</inlet>
+	</inletlist>
+
+	<!--OUTLETS-->
+	<outletlist>
+		<outlet id="0" name="Unused" type="any">
+			<digest>Nothing comes out</digest>
+			<description>This outlet sends nothing.</description>
+		</outlet>
+	</outletlist>
+
+	<!--ARGUMENTS-->
+	<objarglist>
+		<objarg name="name" optional="1" type="symbol">
+			<digest>
+				Name of the test
+			</digest>
+			<description>
+				The name the reports carry. Same as the <at>name</at> attribute, which it takes the place of.
+			</description>
+		</objarg>
+	</objarglist>
+
+	<!--METHODS-->
+	<methodlist>
+		<method name="int">
+			<arglist>
+				<arg name="result" type="int" optional="0"/>
+			</arglist>
+			<digest>
+				Give the result of the test
+			</digest>
+			<description>
+				0 reports fail and turns the box red; any other number reports success and turns it green. Each number received makes a report.
+			</description>
+		</method>
+
+		<method name="reset">
+			<arglist/>
+			<digest>
+				Forget the result
+			</digest>
+			<description>
+				The test is as if it had received nothing: it reports norun if the patcher closes before a new result. The red or the green goes away.
+			</description>
+		</method>
+	</methodlist>
+
+	<!--ATTRIBUTES-->
+	<attributelist>
+		<attribute name="name" get="1" set="1" type="symbol" size="1">
+			<digest>
+				Name of the test
+			</digest>
+			<description>
+				The name the reports carry.
+			</description>
+		</attribute>
+	</attributelist>
+
+	<!--SEEALSO-->
+	<seealsolist>
+		<seealso name="ossia.logger"/>
+		<seealso name="ossia.equals"/>
+	</seealsolist>
+
+</c74object>

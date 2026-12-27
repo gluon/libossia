@@ -34,7 +34,7 @@ Prerequisites: Max 9 (`v8` and `v8ui` are objects of Max 9), macOS. Tested on ma
    ```
 
 6. Start Max, create an `ossia.v8connector` object: the Max console shows `ossia-prism 2.1.0+prism.N, PRISM CNRS`.
-7. Extras menu > `ossia-prism examples` opens the examples; right click on `ossia.v8connector` > Open Help opens its help.
+7. Extras menu > `ossia-prism examples` opens the examples; right click on any ossia object > Open Help opens its help, Open Reference its reference page.
 
 The package root also holds `LISEZMOI.txt`, which points to this README.
 
@@ -229,7 +229,7 @@ Load bench, 3000 parameters pushed as `ossia.remote` pushes them, through a clie
 
 ### Demo and help
 
-The Extras menu of Max lists `ossia-prism examples`, which opens each example of `ossia.v8connector` (demo, grid, load) in one click. The demo patcher `examples/ossia.v8connector.demo.maxpat` mixes, in one tree, an `ossia.parameter` placed by hand, a `v8ui` that declares its parameters through the object and a second `v8ui` that binds to them, with `ossia.remote` objects listening to the same addresses.
+The Extras menu of Max lists `ossia-prism examples`, which opens each example of the package in one click: `ossia.panel`, those of `ossia.v8connector` (demo, grid, load), the models and views, the patterns in addresses, the client of ossia score. The demo patcher `examples/ossia.v8connector.demo.maxpat` mixes, in one tree, an `ossia.parameter` placed by hand, a `v8ui` that declares its parameters through the object and a second `v8ui` that binds to them, with `ossia.remote` objects listening to the same addresses.
 
 ![Demo patcher](docs/prism/demo.png)
 
@@ -268,7 +268,8 @@ Everything `2.1.0+prism.1` to `2.1.0+prism.27` add to ossia 2.1.0, one line per 
 | Values pushed during a tick leave at its end in OSC bundles of at most 1400 bytes | `@bundle` of `ossia.device` and `ossia.client` (default -1: on over OSCQuery) | .5 | [Bundles](#bundles); reference of `ossia.device`; reference of `ossia.client`; help of `ossia.device`, PRISM; help of `ossia.client`, PRISM | `device_bundles`, `device_bundles_default` |
 | The values of an instance leave together; a parameter set several times leaves once | `@bundle` of `ossia.v8connector` (default 1) | .5 | [Bundles](#bundles); reference of `ossia.v8connector` | `v8connector_bundles`, `v8connector_bundles_served_leaves` |
 | 3000 parameters set at each frame, drawn as a cloud of points | `examples/ossia.v8connector.load.maxpat` | .5 | [Bundles](#bundles), [Demo and help](#demo-and-help) | `tests/Network/V8ConnectorLoadExampleTest.js` |
-| Opens each example in one click | Extras menu, `ossia-prism examples` | .5 | [Demo and help](#demo-and-help) | no automated test |
+| Opens each example in one click | Extras menu, `ossia-prism examples` | .5, every example .28 (unreleased) | [Demo and help](#demo-and-help) | `tests/Max/check_docs.py` |
+| A reference page and a help for each external of the package | `docs/refpages/`, `help/`: the pages of `ossia.assert`, `ossia.cue`, `ossia.equals`, `ossia.monitor`, `ossia.router`, `ossia.search`, the help of `ossia.cue` and `ossia.equals` | .28 (unreleased) | the pages and the help, in Max | `tests/Max/check_docs.py` |
 | The load bench | `v8connector_load`, run by hand | .5 | [Bundles](#bundles) | `v8connector_load` |
 | A client by URL does not hold Max, and reaches a device of the same Max | `ossia.client`, `connect oscquery <url>` | .5 | [Differences from ossia 2.1.0](#differences-from-ossia-210); reference of `ossia.client` | `v8connector_client_connects_to_same_process_server`, `oscquery_mirror_on_the_polling_thread_fails` |
 | A client connects to a device whose tree takes more than 3 s to come (Live with a large set), and a tree that fails ends the attempt at once | `ossia.client`, the listener of `_oscjson._tcp`, `client_mirror.cpp` | .14 | [Differences from ossia 2.1.0](#differences-from-ossia-210); CHANGELOG, `[2.1.0+prism.14]` | `[large-tree]` of `ReproLargeTreeTest`, `tests/Network/LargeTreeBench.md` |

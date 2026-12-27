@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?>
+<?xml-stylesheet href="./_c74_ref.xsl" type="text/xsl"?>
+
+<c74object name="ossia.equals" module="Ossia" category="Ossia">
+
+	<digest>
+		Compare two numbers, with a tolerance
+	</digest>
+
+	<description>
+		<o>ossia.equals</o> is <o>==</o> for floating-point numbers: it says that two numbers are equal when they differ only by the rounding of the computation. 0.1 + 0.2 and 0.3 are equal for it. It works alone, without a device.
+	</description>
+
+	<discussion>
+		The two numbers a and b are equal when |a - b| is at most <at>tolerance</at> x epsilon x the largest of 1, |a| and |b|, where epsilon is the step of a 64-bit number near 1 (about 2.2e-16), or of a 32-bit one (about 1.2e-7) with <at>single_precision</at>.
+	</discussion>
+
+	<!--METADATA-->
+	<metadatalist>
+		<metadata name="author">Ossia</metadata>
+		<metadata name="tag">Ossia</metadata>
+		<metadata name="tag">Test</metadata>
+	</metadatalist>
+
+	<!--INLETS-->
+	<inletlist>
+		<inlet id="0" name="Number to test" type="float">
+			<digest>Compare this number and output the result</digest>
+			<description>Compare this number and output the result</description>
+		</inlet>
+		<inlet id="1" name="Operand" type="float">
+			<digest>Set the number to compare with, without output</digest>
+			<description>Set the number to compare with, without output</description>
+		</inlet>
+	</inletlist>
+
+	<!--OUTLETS-->
+	<outletlist>
+		<outlet id="0" name="Result" type="int">
+			<digest>1 if the numbers are equal, 0 if not</digest>
+			<description>1 if the numbers are equal, 0 if not</description>
+		</outlet>
+	</outletlist>
+
+	<!--ARGUMENTS-->
+	<objarglist>
+		<objarg name="operand" optional="1" type="float">
+			<digest>
+				The number to compare with
+			</digest>
+			<description>
+				The number to compare with, 0 without an argument. The right inlet changes it.
+			</description>
+		</objarg>
+	</objarglist>
+
+	<!--METHODS-->
+	<methodlist>
+		<method name="float">
+			<arglist>
+				<arg name="number" type="float" optional="0"/>
+			</arglist>
+			<digest>
+				Compare, or set the operand
+			</digest>
+			<description>
+				In the left inlet, compares the number with the operand and outputs 1 or 0. In the right inlet, sets the operand.
+			</description>
+		</method>
+	</methodlist>
+
+	<!--ATTRIBUTES-->
+	<attributelist>
+		<attribute name="tolerance" get="1" set="1" type="int" size="1">
+			<digest>
+				How far apart two equal numbers may be
+			</digest>
+			<description>
+				The number of rounding steps allowed between the two numbers (default: 2). See the discussion for the computation.
+			</description>
+		</attribute>
+
+		<attribute name="single_precision" get="1" set="1" type="int" size="1">
+			<digest>
+				Compare as 32-bit numbers
+			</digest>
+			<description>
+				1: the numbers are compared as 32-bit ones, for values that went through a 32-bit float, those of OSC and of an ossia float parameter among them. 0 (default): as 64-bit ones.
+			</description>
+		</attribute>
+	</attributelist>
+
+	<!--SEEALSO-->
+	<seealsolist>
+		<seealso name="ossia.assert"/>
+	</seealsolist>
+
+</c74object>

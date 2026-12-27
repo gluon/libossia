@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8" standalone="yes"?>
 <?xml-stylesheet href="./_c74_ref.xsl" type="text/xsl"?>
 
-<c74object name="ossia.parameter" module="Ossia" category="Ossia">
+<c74object name="ossia.fuzzysearch" module="Ossia" category="Ossia">
 
 	<digest>
 		Search through the namespace using fuzzy search matching
@@ -11,6 +11,7 @@
 		ossia.fuzzysearch allows to search for addresses in the namespace matching defined chain of characters</description>
 	<discussion>
 		With <at>scope</at> global, the search covers the devices of this Max, its clients, and the OSCQuery devices announced over mDNS: since 2.1.0+prism.15 the package connects to an announced device only when asked, and a global search asks for all of them; a device whose tree is not read yet is searched at the next search.
+		<br/>The attributes typed in the object box are not read by this object: set them by a message (<m>tags video</m>) or in the inspector.
   </discussion>
 	
 	<!--METADATA-->
@@ -95,8 +96,43 @@
 			<description>
 				Search for addresses based on their <a>tags</a> attribute. Adding filtering based on the <a>tags</a> attribute gets combined with string sent as argument to the <m>search</m> input message.
 			</description>
-		</attribute>	
+		</attribute>
 
+		<attribute name="type" get="1" set="1" type="symbol" size="1">
+			<digest>
+				Keep the nodes of one kind of object
+			</digest>
+			<description>
+				<m>model</m>: the nodes that carry an <o>ossia.model</o> of this Max; <m>parameter</m>: those that carry an <o>ossia.parameter</o>. Only the first word is read. Empty (default): no filter.
+			</description>
+		</attribute>
+
+		<attribute name="terminal" get="1" set="1" type="int" size="1">
+			<digest>
+				Keep the nodes without children
+			</digest>
+			<description>
+				1: only the leaves of the tree; 0 (default): every node.
+			</description>
+		</attribute>
+
+		<attribute name="scope" get="1" set="1" type="symbol" size="1">
+			<digest>
+				Where to search
+			</digest>
+			<description>
+				<m>Global</m> (default): every device, as said above. <m>Absolute</m> and <m>Relative</m> do not restrict the search: they search again the devices of the last <m>Global</m> one, none if there was none.
+			</description>
+		</attribute>
+
+		<attribute name="insensitive" get="1" set="1" type="int" size="1">
+			<digest>
+				Tell capital letters from small ones
+			</digest>
+			<description>
+				1: capital and small letters are different; 0 (default): they are the same. The name says the opposite of what the attribute does.
+			</description>
+		</attribute>
 
 	</attributelist>
 

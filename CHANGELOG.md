@@ -4,6 +4,58 @@ All notable changes to **ossia-prism**, the Max package built from this reposito
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow [Semantic Versioning](https://semver.org/) as `UPSTREAM+prism.N`: the ossia version the package is built from, then the number of the ossia-prism release on top of it.
 
+## [Unreleased]
+
+The documentation of the Max package, in Max. No external changes.
+
+### Added
+
+- Reference pages of `ossia.assert`, `ossia.cue`, `ossia.equals`,
+  `ossia.monitor`, `ossia.router` and `ossia.search`.
+- Help patchers of `ossia.cue` and `ossia.equals`.
+- Reference pages, what the objects had and their pages did not: `get` of
+  `ossia.parameter`, `ossia.remote`, `ossia.model` and `ossia.view`; `set` of
+  `ossia.model` and `ossia.view`; `namespace`, `preset` and `reset` of
+  `ossia.view`; `@deferset` of `ossia.remote`; `@feedback` of `ossia.client`;
+  `get`, `help`, `osc`, `send_all_values`, `enable_buffering`, `send_buffer`,
+  `register`, `@savebi`, `@saveget` and `@saveset` of `ossia.device`; `@type`,
+  `@terminal`, `@scope` and `@insensitive` of `ossia.fuzzysearch`; `@type`,
+  `@terminal`, `@depth`, `@sort` and `@format` of `ossia.explorer`.
+- `tests/Max/check_docs.py`: each external has its reference page and its help,
+  and the launcher opens each patcher of `examples/`. Without Max.
+
+### Fixed
+
+- Extras menu, `ossia-prism examples`: it opens the seven example patchers of
+  the package, where it opened the three of `ossia.v8connector`. Nothing in Max
+  led to `ossia.panel.maxpat`.
+- The reference page of `ossia.fuzzysearch` said it was that of
+  `ossia.parameter`.
+
+### Known issues
+
+Read in the code of the externals while writing their pages, present in ossia
+too, not fixed here. The pages say them.
+
+- `ossia.cue`: Max freezes when a node is created in the device after the recall
+  of a cue that holds nothing, or after `selection/remove /`:
+  `namespace_selection::on_node_created` of `src/ossia/preset/cue.cpp` never
+  leaves its loop. Tried with the library, without Max. The first cue of the
+  list, `Init`, holds nothing until `update Init`.
+- `ossia.router`: an argument with a wildcard matches nothing, though the help
+  of the object shows some: the test of `router::change_pattern` is turned
+  round. Tried with the functions of the library, without Max.
+- `ossia.monitor`: every change comes out as `parameter created`, a node removed
+  or renamed too, and its attributes filter nothing.
+- `ossia.device`: `enable_buffering` and `send_buffer` act on the first protocol
+  whatever the index, and their errors do not reach the Max console.
+- `ossia.fuzzysearch`: `@insensitive 1` makes the search tell capital letters
+  from small ones; `@scope Absolute` and `@scope Relative` do not restrict it.
+- `ossia.search`, `ossia.monitor` and `ossia.fuzzysearch`: the attributes typed
+  in the object box are not read.
+- `ossia.cue`: `select` and `selection/grab` do nothing, `select_model` does not
+  change the selection, and the criterion `@visibility` is ignored.
+
 ## [2.1.0+prism.27] - 2026-12-27
 
 The page of another site no longer reaches an OSCQuery server; a test made
