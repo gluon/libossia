@@ -18,9 +18,11 @@ stricter, and the texts on the 30 s of the HTTP answers corrected.
   a browser but also a frame any site can make, reads over HTTP and opens no
   WebSocket. `set_allowed_origins()` of the two servers opens others: an
   origin, `"null"`, or `"*"` for every page, as before.
-- `ossia.device` allows `"null"`, so that `ossia.panel.html` and the other pages
-  of a `jweb`, opened from a file, go on writing. In Max, a frame made to have no
-  origin still reaches the device, as before; a page of another site does not.
+- `ossia.panel.html` and the other pages of a `jweb`, opened from a file, go on
+  writing to an `ossia.device`: the origin of such a page is `file://`, that of
+  an application, not `null`. Read in Max 9.2.1 on macOS, over HTTP and over the
+  WebSocket. The same page in Chrome has the origin `null`: it reads the device
+  and no longer writes.
 - OSCQuery servers, over HTTP: a `Host` that is a name of the Internet is
   answered 403, as a site can make its name lead to this machine. The short name
   of the machine under any domain, `console.example.org` for `console`, is
@@ -63,10 +65,12 @@ stricter, and the texts on the 30 s of the HTTP answers corrected.
   for the tree under that name is refused too, and so is a program that sends an
   `Accept-Language`, as `fetch` of Node.js does: use the address, the short name
   or the name in `.local`.
-- Out of Max, a page opened from a file in a browser reads and no longer
-  writes: `ossia.panel.html` in Chrome on a server that is not an
-  `ossia.device`, and the example pages of Pure Data and Python. Served from
-  this machine, `http://localhost:8000`, they write.
+- A page opened from a file in a browser reads and no longer writes:
+  `ossia.panel.html` in Chrome, and the example pages of Pure Data and Python.
+  Served from this machine, `http://localhost:8000`, they write.
+- Max on Windows: the origin of a page of a `jweb` has not been read there. If it
+  is `null`, `ossia.panel.html` reads an `ossia.device` and does not write. The
+  package is published for macOS only. `jweb~` has not been tried either.
 - OSCQuery server: `ADD_NODE`, `REMOVE_NODE` and `RENAME_NODE` asked by an image
   of another site are refused to `127.0.0.1`, not to an address of the local
   network: Chrome says nothing there of where the request comes from. No value

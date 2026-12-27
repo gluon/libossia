@@ -143,9 +143,10 @@ inline bool is_local_name(std::string_view host)
  * - No Origin header: a program that is not a browser, answered.
  * - A page whose origin is an address or a name of the local network, or the
  *   address the request reached, one of the origins allowed, or the page of
- *   an application (file://, app://...): answered. The name of the Internet
- *   this machine may have, http://console.example.org, is not one of those:
- *   to allow with set_allowed_origins().
+ *   an application (app://..., or file://, that of a file in the jweb of
+ *   Max on macOS): answered. The name of the Internet this machine may have,
+ *   http://console.example.org, is not one of those: to allow with
+ *   set_allowed_origins().
  * - A page of any other site: refused, over HTTP as over the WebSocket.
  * - "null", a page opened from a file in most browsers, but also a frame any
  *   site can make: it may read over HTTP, and opens no WebSocket.

@@ -100,7 +100,7 @@ void web_pages(Protocol& proto, ossia::net::node_base& root, uint16_t port)
     CHECK(value() == v);
   }
 
-  // A page opened from a file reads over HTTP (ossia.panel in a jweb)
+  // A page opened from a file in Chrome reads over HTTP
   CHECK(http({"null"}) == 200);
 
   // The name of another site, made to lead to this machine
