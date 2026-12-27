@@ -4,7 +4,7 @@ All notable changes to **ossia-prism**, the Max package built from this reposito
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow [Semantic Versioning](https://semver.org/) as `UPSTREAM+prism.N`: the ossia version the package is built from, then the number of the ossia-prism release on top of it.
 
-## [Unreleased]
+## [2.1.0+prism.27] - 2026-12-27
 
 The page of another site no longer reaches an OSCQuery server; a test made
 stricter, and the texts on the 30 s of the HTTP answers corrected.
