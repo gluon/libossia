@@ -151,7 +151,11 @@ inline bool is_local_name(std::string_view host)
  *   site can make: it may read over HTTP, and opens no WebSocket.
  * - A Host that is a name of the Internet other than this machine's: refused
  *   over HTTP. A site whose name was made to lead here sends no Origin when
- *   it reads, but its Host is that name.
+ *   it reads, but its Host is that name. The short name of this machine under
+ *   any domain, console.example.org for "console", is answered to a program,
+ *   which may know the machine by its full name, and refused to a browser, as
+ *   a site can take such a name. A browser is a request with an
+ *   Accept-Language, or a User-Agent that starts with "Mozilla/".
  * - ADD_NODE, REMOVE_NODE and RENAME_NODE, which a GET is enough for: refused
  *   to the pages above that only read, and to a request a browser says comes
  *   from another site (Sec-Fetch-Site), an image for instance. A browser says
@@ -212,7 +216,7 @@ public:
 
     if(!r.websocket)
       for(auto header : r.hosts)
-        if(!host_allowed(host_of(header)))
+        if(!host_allowed(host_of(header), r.browser))
           return false;
     return true;
   }
@@ -247,16 +251,20 @@ private:
     return ip && (is_local_address(*ip) || *ip == ip_of(reached.to_string()));
   }
 
-  bool host_allowed(const std::string& host) const
+  bool host_allowed(const std::string& host, bool browser) const
   {
     // None, or nothing a browser would send
     if(host.empty() || is_local_name(host) || ip_of(host) || contains(m_hosts, host))
       return true;
-    // This machine's name, whatever the domain it is reached under
+    // This machine's name; under any domain for a program only, as the first
+    // label of the name of a site can be made the same
     boost::system::error_code ec;
     const auto machine = lower_case(boost::asio::ip::host_name(ec));
-    return !ec && !machine.empty()
-           && host.substr(0, host.find('.')) == machine.substr(0, machine.find('.'));
+    if(ec || machine.empty())
+      return false;
+    return host == machine
+           || (!browser
+               && host.substr(0, host.find('.')) == machine.substr(0, machine.find('.')));
   }
 
   std::vector<std::string> m_origins, m_hosts;

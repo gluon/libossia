@@ -16,6 +16,8 @@ namespace
 struct headers
 {
   std::string origin, host, fetch_site;
+  //! Whole lines, each with its CRLF
+  std::string others;
 };
 
 // The status of a request with those headers. A WebSocket that opens is sent
@@ -33,6 +35,7 @@ int request(
     r += "Origin: " + h.origin + "\r\n";
   if(!h.fetch_site.empty())
     r += "Sec-Fetch-Site: " + h.fetch_site + "\r\n";
+  r += h.others;
   if(websocket)
     r += "Upgrade: websocket\r\nConnection: Upgrade\r\n"
          "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n";
@@ -133,6 +136,59 @@ void web_pages(Protocol& proto, ossia::net::node_base& root, uint16_t port)
   CHECK(value() == v);
   CHECK(http({"", "attacker.example"}) == 200);
 }
+
+// The name of another site whose first label is the short name of this machine,
+// made to lead to it. The page is then of the same origin as the server: the
+// browser sends no Origin, and over http no Sec-Fetch-Site.
+struct add_node_counter
+{
+  std::atomic_int count{0};
+  void on_add(std::string, const ossia::net::parameter_data&) { count++; }
+};
+
+std::string forged_name()
+{
+  const auto machine = boost::asio::ip::host_name();
+  return machine.substr(0, machine.find('.')) + ".example.org";
+}
+
+const char* const chrome = "User-Agent: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+                           "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36\r\n"
+                           "Accept: */*\r\nAccept-Encoding: gzip, deflate\r\n"
+                           "Accept-Language: fr-FR,fr;q=0.9\r\n";
+// A page of Firefox may set its User-Agent, and empty its Accept-Language
+const char* const firefox_disguised
+    = "User-Agent: curl/8\r\nAccept: */*\r\nAccept-Language: \r\nAccept-Encoding: gzip, deflate\r\n";
+
+void forged_page(ossia::net::device_base& dev, uint16_t port)
+{
+  add_node_counter added;
+  dev.on_add_node_requested.connect<&add_node_counter::on_add>(added);
+  for(const char* browser : {chrome, firefox_disguised})
+  {
+    INFO(browser);
+    const headers h{"", forged_name() + ":" + std::to_string(port), "", browser};
+    CHECK(request(port, h, false) == 403);
+    CHECK(request(port, h, false, "/?ADD_NODE=forged&TYPE=f") == 403);
+    CHECK(added.count == 0);
+  }
+  dev.on_add_node_requested.disconnect<&add_node_counter::on_add>(added);
+}
+
+// The same name, of a program that reaches this machine by its full name
+void full_name(uint16_t port)
+{
+  for(const char* program :
+      {"", "User-Agent: ossia\r\nAccept: */*\r\n", "User-Agent: curl/8.7.1\r\nAccept: */*\r\n",
+       "Accept-Encoding: identity\r\nUser-Agent: Python-urllib/3.15\r\n"})
+  {
+    INFO(program);
+    const headers h{"", forged_name(), "", program};
+    CHECK(request(port, h, false) == 200);
+    CHECK(request(port, h, false, "/?ADD_NODE=full&TYPE=f") == 200);
+    CHECK(request(port, h, true) == 101);
+  }
+}
 }
 
 TEST_CASE("test_oscquery_web_pages", "[oscquery]")
@@ -182,4 +238,34 @@ TEST_CASE("test_oscquery_web_origin_rule", "[oscquery]")
     CHECK_FALSE(is_local_address(boost::asio::ip::make_address(ip)));
   for(const char* ip : {"172.31.0.1", "100.64.0.1", "169.254.1.1", "fe80::1", "fd00::1"})
     CHECK(is_local_address(boost::asio::ip::make_address(ip)));
+}
+
+TEST_CASE("test_oscquery_web_forged_name", "[oscquery][forged-name]")
+{
+  repro::api_server s{"origin"};
+  repro::add_float(s.root(), "/p", 0.f);
+  forged_page(*s.dev, s.ws);
+}
+
+TEST_CASE("test_oscquery_web_forged_name_asio", "[oscquery][forged-name]")
+{
+  repro::asio_server s{"origin_asio"};
+  repro::add_float(s.root(), "/p", 0.f);
+  s.start();
+  forged_page(*s.dev, s.ws);
+}
+
+TEST_CASE("test_oscquery_full_name_program", "[oscquery][full-name]")
+{
+  repro::api_server s{"origin"};
+  repro::add_float(s.root(), "/p", 0.f);
+  full_name(s.ws);
+}
+
+TEST_CASE("test_oscquery_full_name_program_asio", "[oscquery][full-name]")
+{
+  repro::asio_server s{"origin_asio"};
+  repro::add_float(s.root(), "/p", 0.f);
+  s.start();
+  full_name(s.ws);
 }

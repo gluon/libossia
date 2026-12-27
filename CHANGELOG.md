@@ -21,6 +21,13 @@ stricter, and the texts on the 30 s of the HTTP answers corrected.
 - `ossia.device` allows `"null"`, so that `ossia.panel.html` and the other pages
   of a `jweb`, opened from a file, go on writing. In Max, a frame made to have no
   origin still reaches the device, as before; a page of another site does not.
+- OSCQuery servers, over HTTP: a `Host` that is a name of the Internet is
+  answered 403, as a site can make its name lead to this machine. The short name
+  of the machine under any domain, `console.example.org` for `console`, is
+  answered to a program and refused to a browser, known by its
+  `Accept-Language` or by a `User-Agent` that starts with `Mozilla/`. Addresses,
+  names without a dot and names in `.local` are answered to both.
+  `[forged-name]` and `[full-name]` of `tests/Network/OSCQueryOriginTest.cpp`.
 
 ### Changed
 
@@ -52,7 +59,10 @@ stricter, and the texts on the 30 s of the HTTP answers corrected.
 - OSCQuery server: a page served under a name of the Internet, that of this
   machine included (`http://console.example.org`), is a page of another site.
   `set_allowed_origins()` opens it, in C++ only: Max, Pure Data, Python, QML,
-  the C API, Unity and ossia-juce have no setting for it.
+  the C API, Unity and ossia-juce have no setting for it. A browser that asks
+  for the tree under that name is refused too, and so is a program that sends an
+  `Accept-Language`, as `fetch` of Node.js does: use the address, the short name
+  or the name in `.local`.
 - Out of Max, a page opened from a file in a browser reads and no longer
   writes: `ossia.panel.html` in Chrome on a server that is not an
   `ossia.device`, and the example pages of Pure Data and Python. Served from

@@ -17,6 +17,9 @@ struct http_request_info
   std::vector<std::string_view> origins, hosts;
   //! Sec-Fetch-Site, empty when there is none
   std::string_view fetch_site;
+  //! Sent by a browser: a page of Firefox can change its User-Agent, and any
+  //! page empty its Accept-Language, not take it out
+  bool browser{};
   //! The address of this machine it reached
   boost::asio::ip::address local;
   bool websocket{};

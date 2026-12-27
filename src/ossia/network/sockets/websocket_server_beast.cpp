@@ -243,6 +243,10 @@ bool beast_ws_connection::request_allowed(websocket_server_beast& server)
       info.hosts.push_back(view(field.value()));
     else if(boost::beast::iequals(field.name_string(), "Sec-Fetch-Site"))
       info.fetch_site = view(field.value());
+    else if(field.name() == http::field::accept_language)
+      info.browser = true;
+    else if(field.name() == http::field::user_agent)
+      info.browser |= field.value().starts_with("Mozilla/");
   }
   info.websocket = boost::beast::websocket::is_upgrade(m_http_req);
   boost::beast::error_code ec;
