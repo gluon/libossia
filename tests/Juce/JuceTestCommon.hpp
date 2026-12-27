@@ -66,15 +66,18 @@ struct http_reply
   std::string body;
 };
 
-// GET target on the loopback, "Connection: close"
-inline http_reply http_get(uint16_t port, const std::string& target, int timeout_ms = 3000)
+// GET target on the loopback, "Connection: close". headers: whole lines, each
+// with its CRLF
+inline http_reply http_get(
+    uint16_t port, const std::string& target, int timeout_ms = 3000,
+    const std::string& headers = {})
 {
   http_reply r;
   juce::StreamingSocket s;
   if(!s.connect("127.0.0.1", port, timeout_ms))
     return r;
   const std::string req = "GET " + target + " HTTP/1.1\r\nHost: 127.0.0.1:" + std::to_string(port)
-                          + "\r\nConnection: close\r\n\r\n";
+                          + "\r\n" + headers + "Connection: close\r\n\r\n";
   s.write(req.data(), int(req.size()));
   std::string raw;
   char buf[8192];
@@ -180,13 +183,16 @@ struct ws_client
   juce::StreamingSocket s;
   std::vector<osc_message> received;
   bool open{};
+  int status{-1}; // of the answer to the handshake, 101 when it opens
 
-  bool connect(uint16_t port)
+  // headers: whole lines, each with its CRLF
+  bool connect(uint16_t port, const std::string& headers = {})
   {
     if(!s.connect("127.0.0.1", port, 2000))
       return false;
     const std::string req = "GET / HTTP/1.1\r\nHost: 127.0.0.1:" + std::to_string(port)
-                            + "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                            + "\r\n" + headers
+                            + "Upgrade: websocket\r\nConnection: Upgrade\r\n"
                               "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
                               "Sec-WebSocket-Version: 13\r\n\r\n";
     s.write(req.data(), int(req.size()));
@@ -198,6 +204,7 @@ struct ws_client
         return false;
       head.push_back(c);
     }
+    status = head.size() < 12 ? -2 : std::atoi(head.c_str() + 9);
     open = head.rfind("HTTP/1.1 101", 0) == 0;
     return open;
   }
