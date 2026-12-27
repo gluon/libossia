@@ -7,6 +7,16 @@ public class Device implements AutoCloseable
   {
     if(p != null && p.impl != null)
       impl = Ossia.INSTANCE.ossia_device_create(p.impl, n);
+    if(impl != null)
+      setEcho(true);
+  }
+
+  /**
+   * Whether the value a client writes is sent to the other clients that
+   * listen to it; never to the one that wrote it. True unless said otherwise.
+   */
+  public void setEcho(boolean echo) {
+    Ossia.INSTANCE.ossia_device_set_echo(impl, echo ? 1 : 0);
   }
 
   @Override

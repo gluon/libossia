@@ -55,6 +55,10 @@ public interface Ossia extends Library
      void ossia_device_free (
       Pointer device);
 
+     void ossia_device_set_echo (
+        Pointer device,
+        int echo);
+
      int ossia_device_update_namespace (
       Pointer device);
 
