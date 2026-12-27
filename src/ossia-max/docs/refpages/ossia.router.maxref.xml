@@ -12,7 +12,7 @@
 	</description>
 
 	<discussion>
-		Known limit: an address that holds a wildcard (<m>/track.*</m>, <m>/track.{1..2}</m>, <m>/t?rack</m>) matches nothing, and its messages leave by the right outlet. Give one argument per address (<m>/track.1</m> <m>/track.2</m>), or route the levels one after the other.
+		An address may hold wildcards, for one level each: <m>/track.*</m> any instance, <m>/track.{1..3}</m> and <m>/track.{1,3}</m> some of them, <m>/*/gain</m> any name, <m>?</m> one character or none. In a wildcard address, <m>.</m> stands for any character: <m>/track.*</m> takes <m>/tracks</m> too.
 	</discussion>
 
 	<!--METADATA-->
@@ -54,7 +54,7 @@
 				The addresses to route
 			</digest>
 			<description>
-				One address per outlet, of one level or more (<m>/synth</m>, <m>/synth/osc.1</m>). The first / is ignored: <m>synth</m> and <m>/synth</m> are the same, and each routes the messages written both ways. An argument matches whole levels: <m>/synth</m> does not take <m>/synthesis/gain</m>. A message leaves by one outlet only; when several arguments match, the last one: put the most precise address at the end. Without an argument, every message leaves by the right outlet.
+				One address per outlet, of one level or more (<m>/synth</m>, <m>/synth/osc.1</m>). The first / is ignored: <m>synth</m> and <m>/synth</m> are the same, and each routes the messages written both ways. An argument matches whole levels: <m>/synth</m> does not take <m>/synthesis/gain</m>. A message leaves by one outlet only; when several arguments match, the last one: put the most precise address at the end. Without an argument, there is one address, that the right inlet gives: until then every message leaves by the right outlet.
 			</description>
 		</objarg>
 	</objarglist>

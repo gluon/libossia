@@ -1208,7 +1208,7 @@
 						480.0,
 						96.0
 					],
-					"text": "Known limit: after the recall of a cue that holds nothing (Init before its update, a name that does not exist), or after selection/remove /, Max freezes as soon as a parameter is created in the device. Recall a cue that holds values, or send selection/add /, before adding an object. Here Init is filled when the patcher opens.",
+					"text": "After the recall of a cue that holds nothing (Init before its update, a name that does not exist), or after selection/remove /, the selection is empty: the next new or update stores nothing, and a new parameter does not join it. selection/add / selects the whole device again. Here Init is filled when the patcher opens.",
 					"fontname": "Lato Regular",
 					"fontsize": 12.0,
 					"linecount": 6

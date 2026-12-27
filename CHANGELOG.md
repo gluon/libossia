@@ -6,7 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-The documentation of the Max package, in Max. No external changes.
+Two defects of `ossia.cue` and `ossia.router` corrected, and the documentation of
+the Max package, in Max.
 
 ### Added
 
@@ -26,6 +27,18 @@ The documentation of the Max package, in Max. No external changes.
 
 ### Fixed
 
+- `ossia.cue`: Max no longer freezes when a node is created in the device after
+  the recall of a cue that holds nothing (`Init` before `update Init`, a name
+  that does not exist) or after `selection/remove /`.
+  `namespace_selection::on_node_created` never left its loop. A node created
+  below a selected one joins the selection, at any depth.
+- `ossia.router`: an address with wildcards takes its messages (`/track.*`,
+  `/track.{1..3}`, `/t?rack`), where it took none. An address without wildcard
+  is compared as it is written: `/track.1` no longer takes `/trackx1`, and
+  `/a+b` takes `/a+b`. What comes out has not changed: the rest of the address,
+  without its first `/`.
+- `ossia.router` without an argument: an address sent to its right inlet is that
+  of its left outlet. It was written out of the memory of the object.
 - Extras menu, `ossia-prism examples`: it opens the seven example patchers of
   the package, where it opened the three of `ossia.v8connector`. Nothing in Max
   led to `ossia.panel.maxpat`.
@@ -37,14 +50,6 @@ The documentation of the Max package, in Max. No external changes.
 Read in the code of the externals while writing their pages, present in ossia
 too, not fixed here. The pages say them.
 
-- `ossia.cue`: Max freezes when a node is created in the device after the recall
-  of a cue that holds nothing, or after `selection/remove /`:
-  `namespace_selection::on_node_created` of `src/ossia/preset/cue.cpp` never
-  leaves its loop. Tried with the library, without Max. The first cue of the
-  list, `Init`, holds nothing until `update Init`.
-- `ossia.router`: an argument with a wildcard matches nothing, though the help
-  of the object shows some: the test of `router::change_pattern` is turned
-  round. Tried with the functions of the library, without Max.
 - `ossia.monitor`: every change comes out as `parameter created`, a node removed
   or renamed too, and its attributes filter nothing.
 - `ossia.device`: `enable_buffering` and `send_buffer` act on the first protocol
