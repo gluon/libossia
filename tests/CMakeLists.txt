@@ -20,6 +20,10 @@ ossia_add_test(FilterTest   "${CMAKE_CURRENT_SOURCE_DIR}/Network/FilterTest.cpp"
 ossia_add_test(FuzzyTest    "${CMAKE_CURRENT_SOURCE_DIR}/Network/FuzzyTest.cpp")
 ossia_add_test(WSLoggerTest "${CMAKE_CURRENT_SOURCE_DIR}/Network/WSLogger.cpp")
 
+# Max-independent part of ossia.router (ossia-max): the addresses it takes
+ossia_add_test(RouterAddressTest "${CMAKE_CURRENT_SOURCE_DIR}/Network/RouterAddressTest.cpp")
+target_include_directories(ossia_RouterAddressTest PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../src/ossia-max/src")
+
 # The last value of each slot from one thread to another, and a cap per key on
 # the values sent: ossia/detail/last_value_mailbox.hpp and rate_cap.hpp
 ossia_add_test(LastValueMailboxTest "${CMAKE_CURRENT_SOURCE_DIR}/Detail/LastValueMailboxTest.cpp")
