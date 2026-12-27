@@ -3,7 +3,7 @@ name: processing
 
 on:
   push:
-    branches: [void/java-processing]
+    branches: [void/processing-prism]
   workflow_dispatch:
 
 permissions:
