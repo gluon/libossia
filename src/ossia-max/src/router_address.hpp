@@ -1,4 +1,5 @@
 #pragma once
+#include <ossia/network/base/node_functions.hpp>
 #include <ossia/network/common/path.hpp>
 
 #include <optional>
