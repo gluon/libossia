@@ -38,7 +38,8 @@
 //                       The results are then recorded and not compared with
 //                       the list, which is that of the default.
 //
-// macOS and Linux. Loopback only.
+// macOS, Linux and Windows, where a frame runs in this program started again
+// and not in a fork. Loopback only.
 #include "ReproCommon.hpp"
 
 #include <ossia/detail/json.hpp>
@@ -52,9 +53,13 @@
 
 #include <rapidjson/stringbuffer.h>
 
+#if defined(_WIN32)
+#include <windows.h>
+#else
 #include <poll.h>
 #include <signal.h>
 #include <sys/wait.h>
+#endif
 
 #include <algorithm>
 #include <cmath>
@@ -719,11 +724,24 @@ private:
 
 // ------------------------------------------------------------------ sockets
 
+using test_sockets::close_socket;
+
+// Whether a socket has something to read, or to accept, within 50 ms
+inline bool readable(int fd)
+{
+#if defined(_WIN32)
+  WSAPOLLFD p{test_sockets::native(fd), POLLIN, 0};
+  return ::WSAPoll(&p, 1, 50) > 0;
+#else
+  pollfd p{fd, POLLIN, 0};
+  return ::poll(&p, 1, 50) > 0;
+#endif
+}
+
 // Bytes from a socket, waiting 50 ms at most: >0 read, 0 closed, -1 nothing yet.
 inline int read_some(int fd, std::string& buffer)
 {
-  pollfd p{fd, POLLIN, 0};
-  if(::poll(&p, 1, 50) <= 0)
+  if(!readable(fd))
     return -1;
   char buf[65536];
   auto n = ::recv(fd, buf, sizeof(buf), 0);
@@ -795,7 +813,7 @@ inline http_result http_fetch(uint16_t port, const std::string& target, int time
     if(chunked && raw.size() >= 5 && raw.compare(raw.size() - 5, 5, "0\r\n\r\n") == 0)
       break;
   }
-  ::close(fd);
+  close_socket(fd);
   if(raw.size() < 12)
   {
     r.status = -2;
@@ -841,7 +859,7 @@ public:
     m_stop = true;
     if(m_thread.joinable())
       m_thread.join();
-    ::close(m_fd);
+    close_socket(m_fd);
     m_fd = -1;
   }
 
@@ -990,12 +1008,12 @@ inline std::shared_ptr<ws_end> ws_connect(uint16_t port, ws_end::handler on_text
   while(raw.find("\r\n\r\n") == std::string::npos)
     if(read_some(fd, raw) == 0 || steady::now() > end)
     {
-      ::close(fd);
+      close_socket(fd);
       return {};
     }
   if(raw.compare(0, 12, "HTTP/1.1 101") != 0)
   {
-    ::close(fd);
+    close_socket(fd);
     return {};
   }
   auto ws = std::make_shared<ws_end>(
@@ -1012,7 +1030,7 @@ struct udp_port
   std::thread thread;
   explicit udp_port(std::function<void(const std::string&)> on_packet)
   {
-    fd = ::socket(AF_INET, SOCK_DGRAM, 0);
+    fd = (int)::socket(AF_INET, SOCK_DGRAM, 0);
     sockaddr_in a{};
     a.sin_family = AF_INET;
     a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
@@ -1034,7 +1052,7 @@ struct udp_port
   {
     stop = true;
     thread.join();
-    ::close(fd);
+    close_socket(fd);
   }
   void send_to(uint16_t to, const std::string& data)
   {
@@ -1777,9 +1795,8 @@ public:
     if(auto it = frame.FindMember("tree"); it != frame.MemberEnd())
       for(auto& m : it->value.GetObject())
         add(m.name.GetString(), m.value);
-    m_tcp = ::socket(AF_INET, SOCK_STREAM, 0);
-    int one = 1;
-    ::setsockopt(m_tcp, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+    m_tcp = (int)::socket(AF_INET, SOCK_STREAM, 0);
+    test_sockets::set_option(m_tcp, SOL_SOCKET, SO_REUSEADDR, 1);
     sockaddr_in a{};
     a.sin_family = AF_INET;
     a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
@@ -1809,7 +1826,7 @@ public:
       if(m_ws)
         m_ws->close();
     }
-    ::close(m_tcp);
+    close_socket(m_tcp);
   }
 
   void add(const std::string& address, const json& leaf)
@@ -2108,10 +2125,9 @@ private:
   {
     while(!m_stop)
     {
-      pollfd p{m_tcp, POLLIN, 0};
-      if(::poll(&p, 1, 50) <= 0)
+      if(!readable(m_tcp))
         continue;
-      int fd = ::accept(m_tcp, nullptr, nullptr);
+      int fd = (int)::accept(m_tcp, nullptr, nullptr);
       if(fd < 0)
         continue;
       {
@@ -2207,7 +2223,7 @@ private:
       if(!m_keep_alive || closed)
         break;
     }
-    ::close(fd);
+    close_socket(fd);
     if(counted)
     {
       std::lock_guard lock{m_mutex};
@@ -2369,6 +2385,126 @@ inline std::string one_line(std::string s)
   return s;
 }
 
+inline std::string report_line(const outcome& o)
+{
+  return o.status + "\t" + std::to_string(o.step) + "\t" + one_line(o.detail) + "\n";
+}
+
+inline outcome read_line(const std::string& line, std::size_t nl)
+{
+  outcome o;
+  const auto t1 = line.find('\t'), t2 = line.find('\t', t1 + 1);
+  o.status = line.substr(0, t1);
+  o.step = std::atoi(line.substr(t1 + 1, t2 - t1 - 1).c_str());
+  o.detail = line.substr(t2 + 1, nl - t2 - 1);
+  return o;
+}
+
+inline void add_detail(outcome& o, const std::string& what)
+{
+  o.detail += (o.detail.empty() ? "" : "; ") + what;
+}
+
+#if defined(_WIN32)
+// Windows has no fork: a frame runs in this program started again, for that
+// frame and that target alone, which the environment names. It writes its
+// result in a file.
+inline std::string child_env(const char* name)
+{
+  const char* v = std::getenv(name);
+  return v ? v : "";
+}
+inline bool is_child()
+{
+  return !child_env("OSSIA_SPEC_CHILD").empty();
+}
+inline bool is_child_of(const std::string& target, const std::string& key)
+{
+  return child_env("OSSIA_SPEC_CHILD") == target + " " + key;
+}
+
+// In the child: runs the frame, writes its result, and ends the process
+[[noreturn]] inline void run_child(const std::function<void(const std::function<void(outcome)>&)>& run)
+{
+  ::SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX); // no dialog on a crash
+  const std::filesystem::path file = child_env("OSSIA_SPEC_CHILD_RESULT");
+  auto report = [&](outcome o) {
+    std::ofstream out{file, std::ios::app | std::ios::binary};
+    out << report_line(o);
+  };
+  try
+  {
+    run(report);
+  }
+  catch(const std::exception& e)
+  {
+    report({"fail", -1, std::string("exception: ") + e.what()});
+  }
+  catch(...)
+  {
+    report({"fail", -1, "exception"});
+  }
+  std::fflush(stdout);
+  std::fflush(stderr);
+  std::_Exit(0);
+}
+
+inline outcome isolated(const std::string& target, const std::string& key, int timeout_s)
+{
+  std::error_code ec;
+  const auto file = std::filesystem::temp_directory_path()
+                    / ("ossia_spec_" + std::to_string(::GetCurrentProcessId()) + ".result");
+  std::filesystem::remove(file, ec);
+  char exe[4096]{};
+  ::GetModuleFileNameA(nullptr, exe, sizeof(exe) - 1);
+  std::string command = "\"" + std::string(exe) + "\" [spec]";
+  // The child inherits the environment
+  ::SetEnvironmentVariableA("OSSIA_SPEC_CHILD", (target + " " + key).c_str());
+  ::SetEnvironmentVariableA("OSSIA_SPEC_CHILD_RESULT", file.string().c_str());
+  STARTUPINFOA si{};
+  si.cb = sizeof(si);
+  PROCESS_INFORMATION pi{};
+  std::fflush(stdout);
+  const BOOL started = ::CreateProcessA(nullptr, command.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi);
+  ::SetEnvironmentVariableA("OSSIA_SPEC_CHILD", nullptr);
+  ::SetEnvironmentVariableA("OSSIA_SPEC_CHILD_RESULT", nullptr);
+  if(!started)
+    return {"fail", -1, "CreateProcess failed: " + std::to_string(::GetLastError())};
+  const bool hung = ::WaitForSingleObject(pi.hProcess, DWORD(timeout_s) * 1000) != WAIT_OBJECT_0;
+  DWORD code = 0;
+  if(hung)
+  {
+    ::TerminateProcess(pi.hProcess, 1);
+    ::WaitForSingleObject(pi.hProcess, 5000);
+  }
+  else
+    ::GetExitCodeProcess(pi.hProcess, &code);
+  ::CloseHandle(pi.hThread);
+  ::CloseHandle(pi.hProcess);
+  std::string line;
+  {
+    std::ifstream in{file, std::ios::binary};
+    std::stringstream ss;
+    ss << in.rdbuf();
+    line = ss.str();
+  }
+  std::filesystem::remove(file, ec);
+  char hex[32];
+  std::snprintf(hex, sizeof(hex), "0x%08lx", (unsigned long)code);
+  if(auto nl = line.find('\n'); nl != std::string::npos)
+  {
+    outcome o = read_line(line, nl);
+    if(hung)
+      add_detail(o, "the process did not end within " + std::to_string(timeout_s) + " s");
+    else if(code != 0)
+      add_detail(o, "the process ended with the code " + std::string(hex) + " after its result");
+    return o;
+  }
+  if(hung)
+    return {"fail", -1, "no result within " + std::to_string(timeout_s) + " s"};
+  return {"fail", -1, "the process ended with the code " + std::string(hex) + " and no result"};
+}
+#else
 // Runs `run` in a child process. The child reports its result before it takes
 // its sockets down; a child that ends on a signal or does not end is a failure.
 inline outcome isolated(const std::function<void(const std::function<void(outcome)>&)>& run, int timeout_s)
@@ -2387,7 +2523,7 @@ inline outcome isolated(const std::function<void(const std::function<void(outcom
     for(int sig : {SIGSEGV, SIGABRT, SIGBUS, SIGFPE, SIGILL, SIGTERM, SIGINT})
       ::signal(sig, SIG_DFL);
     auto report = [&](outcome o) {
-      const std::string line = o.status + "\t" + std::to_string(o.step) + "\t" + one_line(o.detail) + "\n";
+      const std::string line = report_line(o);
       (void)!::write(fds[1], line.data(), line.size());
     };
     try
@@ -2430,19 +2566,13 @@ inline outcome isolated(const std::function<void(const std::function<void(outcom
     ::kill(pid, SIGKILL);
   }
   ::waitpid(pid, &status, 0);
-  outcome o;
   if(auto nl = line.find('\n'); nl != std::string::npos)
   {
-    const auto t1 = line.find('\t'), t2 = line.find('\t', t1 + 1);
-    o.status = line.substr(0, t1);
-    o.step = std::atoi(line.substr(t1 + 1, t2 - t1 - 1).c_str());
-    o.detail = line.substr(t2 + 1, nl - t2 - 1);
+    outcome o = read_line(line, nl);
     if(hung)
-      o.detail += std::string(o.detail.empty() ? "" : "; ") + "the process did not end within "
-                  + std::to_string(timeout_s) + " s after its result";
+      add_detail(o, "the process did not end within " + std::to_string(timeout_s) + " s after its result");
     else if(WIFSIGNALED(status))
-      o.detail += std::string(o.detail.empty() ? "" : "; ") + "the process ended on signal "
-                  + std::to_string(WTERMSIG(status)) + " after its result";
+      add_detail(o, "the process ended on signal " + std::to_string(WTERMSIG(status)) + " after its result");
     return o;
   }
   if(hung)
@@ -2451,6 +2581,7 @@ inline outcome isolated(const std::function<void(const std::function<void(outcom
     return {"fail", -1, "the process ended on signal " + std::to_string(WTERMSIG(status)) + " before any result"};
   return {"fail", -1, "the process ended with no result"};
 }
+#endif
 
 inline bool load(const std::filesystem::path& path, rapidjson::Document& doc)
 {
@@ -2520,29 +2651,37 @@ TEST_CASE("spec: every frame gives the result expected of it", "[spec]")
 #endif
     for(auto& target : targets)
     {
-      const auto o = spec::isolated(
-          [&](const std::function<void(spec::outcome)>& report) {
-            if(target == "asio")
-            {
-              spec::asio_adapter a;
-              spec::replay_server(frame, a, report);
-            }
+      const std::function<void(const std::function<void(spec::outcome)>&)> run
+          = [&](const std::function<void(spec::outcome)>& report) {
+          if(target == "asio")
+          {
+            spec::asio_adapter a;
+            spec::replay_server(frame, a, report);
+          }
 #if defined(OSSIA_SPEC_FRAMES_JUCE)
-            else if(target == "ossia-juce")
-              spec::run_juce_frame(frame, report);
+          else if(target == "ossia-juce")
+            spec::run_juce_frame(frame, report);
 #endif
-            else if(target == "classic")
-            {
-              spec::classic_adapter a;
-              spec::replay_server(frame, a, report);
-            }
-            else
-            {
-              spec::mirror_adapter a;
-              spec::replay_client(frame, a, report);
-            }
-          },
-          60);
+          else if(target == "classic")
+          {
+            spec::classic_adapter a;
+            spec::replay_server(frame, a, report);
+          }
+          else
+          {
+            spec::mirror_adapter a;
+            spec::replay_client(frame, a, report);
+          }
+        };
+#if defined(_WIN32)
+      if(spec::is_child_of(target, key))
+        spec::run_child(run);
+      if(spec::is_child())
+        continue;
+      const auto o = spec::isolated(target, key, 60);
+#else
+      const auto o = spec::isolated(run, 60);
+#endif
       count++;
       std::string shown = o.status;
       if(kind == "observation" && (o.status == "pass" || o.status == "fail"))
