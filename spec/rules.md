@@ -32,7 +32,7 @@ Two writers on one address at the same moment can end disagreeing, each on the o
 - This must hold for every write of a burst: after the last write, the writer and the server hold the same value.
 - A client facing a server that does not arbitrate must read the value again (`?VALUE`) shortly after a crossing, that is when a value arrives on an address it has just written. It must still do so when it was stalled right after its write.
 - A client must not drop the value an arbitrating server sends back because it equals the value the client wrote.
-- A write back to the last value received is still a write: a client must not skip sending a local change because it equals the last value it received, since the server may have moved on. A client may filter only the repeat of its own last write.
+- A write back to the last value received is still a write: a client must not skip sending a local change because it equals the last value it received, since the server may have moved on. A client may filter only the repeat of its own last write, and never a call of a function (R19).
 
 The time during which a received value is taken as crossing a sent one is not decided: it is 100 ms in the servers of this repository, and ten ticks in prism-oscquery. The frames write within a few milliseconds of the value they cross, or more than a second after it. No frame stalls a client: that takes a hook inside the client, which a frame does not have.
 
@@ -175,6 +175,18 @@ A client sends a value to the server only when the user or the host changes it. 
 Moving a binding to another control, or exchanging the bindings of two controls, by a command of the user (the menu of a plugin, for instance) is a change of the user, not a binding: the value it gives a control leaves like any other change.
 
 Frames: `client/r18-binding-writes-nothing`, for a client that follows the leaf it binds, and `client/r18-binding-a-writer-writes-nothing` (needs `client.bind`), for a client that writes and follows no value, such as a slot of a plugin. After each binding they wait 2 s for a value that must not come, several ticks of any host, and they check that a change of the host still leaves.
+
+## R19. A call is sent, every call
+
+A **function** is a node that a client calls, with arguments or none, and that holds no value. In the tree it is a node of `ACCESS` 2, with no `VALUE`, whose `TYPE` gives the type tags of its arguments, one per argument (`f`, `ff`, `fis`), or `I` when it takes none. The tree does not tell a function from a setting that can only be written: a client treats both as functions.
+
+A message to a function is a call, and a call is an event, not a state: two identical calls are two calls.
+
+- A client that writes to a function must send every call, one message per call, in the order the calls were made. It must not leave out a call because it equals the one before (the filter R2 allows is for a value), nor keep only the last call of a tick. The calls of one tick may leave in one bundle (R11), each one in it.
+- This must hold whatever the types of the arguments, several types in one call included.
+- A server must give its host every message it receives on a function, in the order received, two identical ones included, whether the messages come one by one over UDP, several in one bundle, or on the WebSocket.
+
+Frames: `client/r19-identical-calls`, `client/r19-identical-calls-of-a-listener` (case), `client/r19-identical-calls-in-a-row`, `client/r19-different-calls-in-a-row`, `client/r19-calls-of-mixed-types`, `client/r19-calls-without-arguments`, `server/r19-function-in-the-tree`, `server/r19-calls-over-udp`, `server/r19-calls-in-a-bundle`, `server/r19-calls-on-the-websocket`, `server/r19-calls-of-mixed-types`, `server/r19-calls-without-arguments`. The `server/r19-calls-*` frames need `host.calls`.
 
 ## Found by the frames, not decided
 

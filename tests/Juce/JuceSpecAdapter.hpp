@@ -85,6 +85,10 @@ struct juce_frame_processor final : juce::AudioProcessor
       const json& leaf = m.value;
       const std::string type = str(leaf, "TYPE");
       const int access = num(leaf, "ACCESS", 3);
+      if(server_adapter::is_function(leaf))
+        return std::string{"a function, a trigger of the module, which this adapter does not make"};
+      if(type == "I")
+        return std::string{"an impulse that is not write-only: a trigger of the module is"};
       if(type != "f" && type != "i" && type != "T" && type != "F")
         return "a parameter of TYPE " + type + ", which JUCE does not have";
       if(access == 2 && type != "f" && type != "i")

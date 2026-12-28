@@ -22,6 +22,13 @@ the Max package, in Max.
   `register`, `@savebi`, `@saveget` and `@saveset` of `ossia.device`; `@type`,
   `@terminal`, `@scope` and `@insensitive` of `ossia.fuzzysearch`; `@type`,
   `@terminal`, `@depth`, `@sort` and `@format` of `ossia.explorer`.
+- `spec/` 1.4.0: rule R19, a call is sent, every call. A client that writes to
+  a function sends each call, in order, two identical ones included, none
+  merged within a tick, whatever the types of the arguments; a server gives its
+  host each message a function receives. Six `client/r19-*` frames and six
+  `server/r19-*` frames, a host step `expect_calls` and the need `host.calls`
+  in the format of the frames. Nothing changes in the servers nor in the client
+  of this repository, which pass them.
 - `tests/Max/check_docs.py`: each external has its reference page and its help,
   and the launcher opens each patcher of `examples/`. Without Max.
 

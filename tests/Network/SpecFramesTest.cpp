@@ -232,6 +232,7 @@ struct atom
   char kind{'0'}; // 'n' number, 'b' boolean, 's' string, '0' nothing
   double number{};
   std::string text;
+  bool integer{}; // an argument whose type tag is i, set by typed()
 };
 using values = std::vector<atom>;
 
@@ -302,6 +303,14 @@ inline values from_json(const json& array)
       out.push_back({});
   }
   return out;
+}
+
+// The arguments of a function take the types of its TYPE: JSON does not tell 1 from 1.0
+inline values typed(values v, const std::string& type)
+{
+  for(std::size_t i = 0; i < v.size() && i < type.size(); i++)
+    v[i].integer = v[i].kind == 'n' && type[i] == 'i';
+  return v;
 }
 
 inline std::string to_json(const values& v)
@@ -1061,6 +1070,50 @@ inline std::optional<values> read_parameter(ossia::net::node_base& root, const s
   }
 }
 
+inline ossia::value list_to_ossia(const values& v)
+{
+  std::vector<ossia::value> out;
+  for(auto& a : v)
+  {
+    if(a.kind == 'b')
+      out.push_back(a.number != 0);
+    else if(a.kind == 's')
+      out.push_back(a.text);
+    else if(a.integer)
+      out.push_back(int(a.number));
+    else
+      out.push_back(float(a.number));
+  }
+  return out;
+}
+
+// The arguments of a call as the host receives them: an impulse has none
+inline values from_ossia(const ossia::value& v)
+{
+  switch(v.get_type())
+  {
+    case ossia::val_type::FLOAT:
+      return {{'n', double(v.get<float>()), {}}};
+    case ossia::val_type::INT:
+      return {{'n', double(v.get<int>()), {}, true}};
+    case ossia::val_type::BOOL:
+      return {{'b', v.get<bool>() ? 1. : 0., {}}};
+    case ossia::val_type::STRING:
+      return {{'s', 0., v.get<std::string>()}};
+    case ossia::val_type::LIST: {
+      values out;
+      for(auto& e : v.get<std::vector<ossia::value>>())
+      {
+        const auto one = from_ossia(e);
+        out.push_back(one.size() == 1 ? one[0] : atom{});
+      }
+      return out;
+    }
+    default:
+      return {};
+  }
+}
+
 inline ossia::value to_ossia(ossia::net::parameter_base& p, const values& v)
 {
   if(v.empty())
@@ -1075,6 +1128,8 @@ inline ossia::value to_ossia(ossia::net::parameter_base& p, const values& v)
       return v[0].number != 0;
     case ossia::val_type::STRING:
       return v[0].text;
+    case ossia::val_type::LIST:
+      return list_to_ossia(v);
     default:
       return ossia::impulse{};
   }
@@ -1098,8 +1153,15 @@ inline bool bundle_by_parameters()
 // A server of this repository, its device and its tree built from a frame.
 struct server_adapter
 {
-  std::set<std::string> provides{"host.set_many", "host.rename", "host.remove", "host.add"};
+  std::set<std::string> provides{"host.set_many", "host.rename", "host.remove", "host.add", "host.calls"};
   std::map<std::string, std::shared_ptr<std::atomic_int>> fired;
+  // host.calls: what the host received on each function, message by message
+  struct call_log
+  {
+    std::mutex mutex;
+    std::vector<values> calls;
+  };
+  std::map<std::string, std::shared_ptr<call_log>> functions;
 
   virtual ~server_adapter() = default;
   virtual ossia::net::generic_device& device() = 0;
@@ -1114,6 +1176,9 @@ struct server_adapter
   // interval of time, and the application sets that interval
   virtual void interval(int) { throw step_failed("this server does not cap the rate of its host's values"); }
   ossia::net::node_base& root() { return device().get_root_node(); }
+
+  // R19: ACCESS 2 and no VALUE
+  static bool is_function(const json& leaf) { return num(leaf, "ACCESS", 3) == 2 && !leaf.HasMember("VALUE"); }
 
   void add(const std::string& address, const json& leaf)
   {
@@ -1161,8 +1226,27 @@ struct server_adapter
       fired[address] = count;
       p->add_callback([count](const ossia::value&) { (*count)++; });
     }
+    else if(is_function(leaf) && type.size() > 1 && type.find_first_not_of("fis") == std::string::npos)
+    {
+      // Several arguments: a list. The servers give as its TYPE the type tags
+      // of the value it holds, so it starts with one of each type
+      values start;
+      for(char c : type)
+        start.push_back({c == 's' ? 's' : 'n', 0., {}, c == 'i'});
+      p = n.create_parameter(ossia::val_type::LIST);
+      p->set_value(list_to_ossia(start));
+    }
     else
       throw step_failed(address + ": TYPE " + type + " is not one the frames use");
+    if(is_function(leaf))
+    {
+      auto log = std::make_shared<call_log>();
+      functions[address] = log;
+      p->add_callback([log](const ossia::value& v) {
+        std::lock_guard lock{log->mutex};
+        log->calls.push_back(from_ossia(v));
+      });
+    }
     const std::string clip = str(leaf, "CLIPMODE", "none");
     p->set_bounding(
         clip == "both"   ? ossia::bounding_mode::CLIP
@@ -1217,6 +1301,14 @@ struct server_adapter
   {
     auto it = fired.find(address);
     return it == fired.end() ? 0 : it->second->load();
+  }
+  virtual std::vector<values> calls(const std::string& address)
+  {
+    auto it = functions.find(address);
+    if(it == functions.end())
+      throw step_failed("no function at " + address);
+    std::lock_guard lock{it->second->mutex};
+    return it->second->calls;
   }
   void rename(const std::string& from, const std::string& to)
   {
@@ -1575,6 +1667,25 @@ inline void replay_server(const json& frame, server_adapter& adapter, const std:
           if(adapter.pulses(address) != count)
             throw step_failed("expected " + std::to_string(count) + " pulse(s) at " + address + ", the host counted "
                               + std::to_string(adapter.pulses(address)));
+        }
+        else if(what == "expect_calls")
+        {
+          std::vector<values> want;
+          for(auto& c : step["calls"].GetArray())
+            want.push_back(from_json(c));
+          wait_for([&] { return adapter.calls(address).size() >= want.size(); }, num(step, "within_ms", 1000));
+          sleep_ms(200); // one more than expected is a failure too
+          const auto got = adapter.calls(address);
+          if(!std::equal(got.begin(), got.end(), want.begin(), want.end(), same))
+          {
+            auto list = [](const std::vector<values>& all) {
+              std::string out;
+              for(auto& v : all)
+                out += (out.empty() ? "" : ", ") + show(v);
+              return out.empty() ? std::string("nothing") : out;
+            };
+            throw step_failed("expected the calls " + list(want) + " at " + address + ", the host received " + list(got));
+          }
         }
         else if(what == "rename")
           adapter.rename(str(step, "from"), str(step, "to"));
@@ -2172,7 +2283,11 @@ inline void replay_client(const json& frame, Adapter& adapter, const std::functi
             throw step_failed("this adapter binds no control");
         }
         else if(what == "set")
-          adapter.set(address, from_json(step["value"]));
+        {
+          const json& tree = frame["tree"];
+          const auto leaf = tree.FindMember(address.c_str());
+          adapter.set(address, typed(from_json(step["value"]), leaf != tree.MemberEnd() ? str(leaf->value, "TYPE") : ""));
+        }
         else if(what == "expect")
           host_expect([&](const std::string& a) { return adapter.get(a); }, step, 2000, "the client");
         else
