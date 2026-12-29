@@ -61,6 +61,9 @@ A node can be removed while a client uses it. Two defects of `ossia.cue` and
 - Extras menu, `ossia-prism examples`: it opens the seven example patchers of
   the package, where it opened the three of `ossia.v8connector`. Nothing in Max
   led to `ossia.panel.maxpat`.
+- `ascii85` decoding (`Protocol.http`, the encodings of the sockets): an encoded
+  run of zeroes was decoded into too small a buffer, and written past its end.
+  The bound and its tests are those of ossia (`25748d01271`).
 - The reference page of `ossia.fuzzysearch` said it was that of
   `ossia.parameter`.
 

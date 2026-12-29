@@ -46,7 +46,10 @@ inline std::size_t max_decoded_size(encoding enc, std::size_t sz)
     case encoding::base64:
       return 3 * sz / 4 + 3;
     case encoding::ascii85:
-      return sz * 4 / 5 + 4;
+      // Not bounded by 4/5 of the input: the 'z' shorthand decodes one
+      // character into four zero bytes, so an all-'z' input - what a run of
+      // zeroes encodes to - expands fourfold. 4 * sz is the tight bound.
+      return sz * 4;
     case encoding::hex:
     case encoding::intel_hex:
     case encoding::srec:
