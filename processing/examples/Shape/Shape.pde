@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 CNRS
+// SPDX-FileContributor: Julien Bayle, PRISM <https://www.prism.cnrs.fr/>
+// SPDX-License-Identifier: MIT
+//
 // The types a sketch can publish over OSCQuery: a number, a whole number, a choice, a colour,
 // a switch, a text, and a value published as read-only.
 

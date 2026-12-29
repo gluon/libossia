@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 CNRS
+// SPDX-FileContributor: Julien Bayle, PRISM <https://www.prism.cnrs.fr/>
+// SPDX-License-Identifier: MIT
+//
 // The radius of a circle, controlled over the network with OSCQuery.
 // Run it, then open http://127.0.0.1:5678 in a browser to see what it publishes, and change
 // /circle/radius with any OSCQuery client.

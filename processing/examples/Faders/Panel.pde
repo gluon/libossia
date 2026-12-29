@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 CNRS
+// SPDX-FileContributor: Julien Bayle, PRISM <https://www.prism.cnrs.fr/>
+// SPDX-License-Identifier: MIT
+//
 // Faders, buttons and XY pads in a strip at the bottom of the window. Each one creates its parameter,
 // publishes it over OSCQuery, and follows it when a client changes it. Copy this tab into your sketch.
 //

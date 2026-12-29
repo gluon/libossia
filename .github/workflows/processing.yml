@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 CNRS
+# SPDX-FileContributor: Julien Bayle, PRISM <https://www.prism.cnrs.fr/>
 # Builds the Java bindings on each system, checks each one, and makes one Processing library of them.
 name: processing
 
@@ -80,14 +82,14 @@ jobs:
           for system in macos linux linux-arm64 windows; do unzip -qo "jars/jar-$system/ossia.jar" -d all; done
           (cd all && zip -qr ../pkg/ossia/library/ossia.jar .)
           cp jars/jar-linux/jna.jar pkg/ossia/library/
-          cp -r processing/library.properties processing/README.md processing/images processing/examples LICENSE* pkg/ossia/
+          cp -r processing/library.properties processing/README.md processing/CHANGELOG.md processing/LICENSE-examples.txt processing/images processing/examples LICENSE* pkg/ossia/
           unzip -l pkg/ossia/library/ossia.jar | grep -E 'ossia\.(so|dll|dylib)'
       - uses: actions/upload-artifact@v4
         with:
           name: ossia-processing
           path: pkg/
 
-  # The macOS library is universal and built on an Intel machine: this runs it on Apple Silicon.
+  # The assembled library, run once more on Apple Silicon.
   apple-silicon:
     needs: library
     runs-on: macos-latest

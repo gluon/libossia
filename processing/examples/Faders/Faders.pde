@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 CNRS
+// SPDX-FileContributor: Julien Bayle, PRISM <https://www.prism.cnrs.fr/>
+// SPDX-License-Identifier: MIT
+//
 // Two gratings and the moiré between them, played from the panel or from the network with OSCQuery.
 // The tab Panel makes the faders, the buttons and the pad. Run it, then connect any OSCQuery client:
 // it finds the sketch by its name, "faders", or at http://127.0.0.1:5678.

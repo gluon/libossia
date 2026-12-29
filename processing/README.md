@@ -5,18 +5,18 @@ Publish the parameters of a sketch over
 finds the sketch on the network, shows its parameters with their types and
 ranges, changes them, and follows them as they move.
 
-By Julien Bayle ([Structure Void](https://structure-void.com)), on top of the
-Java bindings of [libossia](https://github.com/ossia/libossia). LGPL-3.0, as
-libossia; the examples are MIT.
+By Julien Bayle, [PRISM](https://www.prism.cnrs.fr/), on top of the Java bindings
+of [libossia](https://github.com/ossia/libossia).
 
 ![The example Faders: a moiré of two gratings, and below it a panel of faders, buttons and an XY pad. The fader in orange has just been moved from the network.](images/faders.png)
 
 ## Install
 
-Processing 4, on macOS (Apple Silicon and Intel), Windows x64, Linux x64 and
-arm64.
+Processing 4, on macOS 15 or later (Apple Silicon and Intel), Windows x64, Linux
+x64 and arm64.
 
-1. Unzip the library: you get a folder named `ossia`.
+1. Download `ossia.zip` from the
+   [releases](https://github.com/gluon/ossia-processing/releases) and unzip it: you get a folder named `ossia`.
 2. Move it into the `libraries` folder of your sketchbook (its place is in
    Processing's preferences), and restart Processing.
 3. Open **File > Examples > Contributed Libraries > ossia > Circle** and run it.
@@ -84,10 +84,29 @@ Parameter centre  = panel.pad("/view/centre", 0.5, 0.5);        // x and y, from
 White is the value; orange is a value that has just come from the network. Shift
 sets finely, a double click gives the first value again, `h` hides the panel.
 
-## Limits
+## On the network
 
-- The server answers any program of the network, and any web page open on a
-  computer that reaches it. Use it on a network you trust.
-- A parameter published as read-only can still be written by a client.
-- When a client changes a value, the other clients are not told.
-- A client receives the values pushed by the sketch even if it did not ask for them.
+- A web page of another site, open in a browser of this computer or of its
+  network, is refused. Programs, and pages of this computer and of its local
+  network, are answered. There is no password: every device of the network can
+  change the parameters.
+- What a client writes reaches the other clients, and never comes back to it.
+- A client receives the values of the addresses it asked for, and only those.
+- A parameter published as read-only cannot be written by a client.
+
+## Tried
+
+| | |
+|---|---|
+| macOS, Apple Silicon | Circle and Faders, in Processing |
+| Linux x64 | the examples, in Processing 4.5.8 |
+| Windows x64, Linux arm64 | the library loads, publishes a parameter and receives a value; not tried in Processing |
+| macOS, Intel | built, not run |
+
+## License
+
+LGPL-3.0, as libossia: see [LICENSE](LICENSE). `SOURCE.txt` names the source of
+the compiled library. JNA 5.17.0, carried in `library/jna.jar`, is under LGPL-2.1
+or Apache-2.0. The examples are MIT: see
+[LICENSE-examples.txt](LICENSE-examples.txt). Copyright of the examples and of the
+packaging: 2026 CNRS. Author: Julien Bayle, [PRISM](https://www.prism.cnrs.fr/).
