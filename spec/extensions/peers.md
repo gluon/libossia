@@ -53,6 +53,7 @@ A client must not send `CLIENT_NAME` nor query `?PEERS` to a server that does no
   - `OSC_PORT`, `SENDER_PORT`: `LOCAL_SERVER_PORT` and `LOCAL_SENDER_PORT` of the client's `START_OSC_STREAMING`; absent if it sent none.
   - `LISTEN`: the addresses the client listens to.
   - `PACKETS`: the number of values received from that client.
+  - `CALLS_LOST`: the number of calls the server left out for that client since it connected, its queue being full (rule R20 of [rules.md](../rules.md)); absent if the server does not declare `LISTEN_CALLS`.
 - `SENDERS`: the UDP sources that are not matched to a WebSocket client, most recent first, bounded by the server. `LAST_MS`: milliseconds since the last packet of that source.
 - A field the server cannot fill is omitted, never `null`.
 

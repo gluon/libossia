@@ -1458,6 +1458,13 @@ inline std::optional<std::string> missing_need(const json& frame, const std::set
   return std::nullopt;
 }
 
+// A frame of a rule nothing here follows yet (R20) is read and not replayed
+inline outcome without(const std::string& need)
+{
+  const bool to_come = need == "host.listen_calls" || need == "client.listen_calls";
+  return {to_come ? "not replayed" : "not applicable", -1, "needs " + need};
+}
+
 template <typename Get>
 void host_expect(Get&& get, const json& step, int within_default, const char* who)
 {
@@ -1546,7 +1553,7 @@ inline void replay_server(const json& frame, server_adapter& adapter, const std:
   if(str(frame, "kind") == "manual")
     return report({"manual", -1, {}});
   if(auto need = missing_need(frame, adapter.provides))
-    return report({"not applicable", -1, "needs " + *need});
+    return report(without(*need));
   if(auto why = adapter.cannot_build(frame["tree"]))
     return report({"not applicable", -1, "the tree has " + *why});
   std::map<std::string, std::unique_ptr<peer>> peers;
@@ -2261,7 +2268,7 @@ inline void replay_client(const json& frame, Adapter& adapter, const std::functi
   if(str(frame, "kind") == "manual")
     return report({"manual", -1, {}});
   if(auto need = missing_need(frame, adapter.provides))
-    return report({"not applicable", -1, "needs " + *need});
+    return report(without(*need));
   device dev{frame};
   int index = -1;
   outcome result{"pass", -1, {}};
@@ -2700,7 +2707,8 @@ TEST_CASE("spec: every frame gives the result expected of it", "[spec]")
       std::printf("spec: %-8s %-52s %-16s %s\n", target.c_str(), key.c_str(), shown.c_str(), detail.c_str());
       if(results)
         results << target << '\t' << key << '\t' << kind << '\t' << shown << '\t' << detail << '\n';
-      if(kind == "observation" || o.status == "manual" || o.status == "not applicable")
+      if(kind == "observation" || o.status == "manual" || o.status == "not applicable"
+         || o.status == "not replayed")
         continue;
       if(spec::bundle_by_parameters())
         continue;
