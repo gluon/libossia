@@ -1379,7 +1379,7 @@ struct classic_adapter final : server_adapter
 // connect would have no last value to send again when a session reopens.
 struct mirror_adapter
 {
-  std::set<std::string> provides{"client.udp", "client.bind"};
+  std::set<std::string> provides{"client.udp", "client.bind", "client.call"};
   std::unique_ptr<ossia::net::generic_device> dev;
   ossia::oscquery::oscquery_mirror_protocol* mirror{};
   bool open{};
@@ -1426,6 +1426,9 @@ struct mirror_adapter
     auto& p = parameter_at(dev->get_root_node(), address);
     p.push_value(to_ossia(p, v));
   }
+  // The mirror has one gesture, push_value, which filters and merges nothing
+  // here: the host writes a setting and calls a function with it
+  void call(const std::string& address, const values& v) { set(address, v); }
   std::optional<values> get(const std::string& address)
   {
     if(!dev || !open)
@@ -2298,11 +2301,18 @@ inline void replay_client(const json& frame, Adapter& adapter, const std::functi
           else
             throw step_failed("this adapter binds no control");
         }
-        else if(what == "set")
+        else if(what == "set" || what == "call")
         {
           const json& tree = frame["tree"];
           const auto leaf = tree.FindMember(address.c_str());
-          adapter.set(address, typed(from_json(step["value"]), leaf != tree.MemberEnd() ? str(leaf->value, "TYPE") : ""));
+          const std::string type = leaf != tree.MemberEnd() ? str(leaf->value, "TYPE") : "";
+          if(what == "set")
+            adapter.set(address, typed(from_json(step["value"]), type));
+          // Only a frame that needs client.call has this step
+          else if constexpr(requires { adapter.call(address, values{}); })
+            adapter.call(address, typed(from_json(step["arguments"]), type));
+          else
+            throw step_failed("this adapter calls no function");
         }
         else if(what == "expect")
           host_expect([&](const std::string& a) { return adapter.get(a); }, step, 2000, "the client");

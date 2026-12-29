@@ -6,6 +6,7 @@
   "role": "client",
   "kind": "case",
   "note": "A client that filters repeats may do it only on the addresses it listens to: r19-identical-calls does not see it. What the client receives for a function is not checked here.",
+  "needs": ["client.call"],
   "tree": {
     "/hit": {"TYPE": "f", "ACCESS": 2, "RANGE": [{"MIN": 0.0, "MAX": 1.0}], "CLIPMODE": "none"}
   },
@@ -18,9 +19,9 @@
     {"client": "listen", "address": "/hit"},
     {"wait_ms": 500},
     {"device": "drain"},
-    {"client": "set", "address": "/hit", "value": [0.5]},
+    {"client": "call", "address": "/hit", "arguments": [0.5]},
     {"wait_ms": 200},
-    {"client": "set", "address": "/hit", "value": [0.5]},
+    {"client": "call", "address": "/hit", "arguments": [0.5]},
     {"device": "expect_osc", "osc": "2f686974000000002c6600003f000000", "within_ms": 2000},
     {"device": "expect_osc", "osc": "2f686974000000002c6600003f000000", "within_ms": 2000},
     {"device": "expect_no_osc", "address": "/hit", "for_ms": 500}

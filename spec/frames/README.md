@@ -177,7 +177,8 @@ Requests and text frames are consumed by the expectation that matches them, one 
 | `connect` | | The application connects the client to the device and waits until it has the tree. The client listens to nothing yet |
 | `listen` | `address` | It asks for the values of this address |
 | `bind` | `address` | The application binds the address to a control of its host, the way a user does: a control that writes the leaf, and that follows it if the client follows values (needs `client.bind`) |
-| `set` | `address`, `value` | It writes a value. On a function, it calls it with these arguments, of the types its `TYPE` gives: 1 for an `f` is a float; `[]` for none |
+| `set` | `address`, `value` | It writes a setting: the client may filter a repeat, and send only the last value of a tick (R2, R19) |
+| `call` | `address`, `arguments` | It calls a function (R19) with these arguments, of the types its `TYPE` gives: 1 for an `f` is a float; `[]` for none (needs `client.call`) |
 | `expect` | `address`, `value`, `within_ms` | It sees this value |
 | `disconnect` | | It closes the connection |
 
@@ -227,6 +228,7 @@ A frame lists in `needs` what it cannot do without. A runner whose adapter canno
 | `host.calls` | the application sees every message a function receives, one by one |
 | `host.interval` | the server sends at most one value of a parameter per interval of time, and the application sets that interval |
 | `client.udp` | the client writes over UDP when the server offers it; an adapter may have to set its client so |
+| `client.call` | the application can call a function through the client, and not only write a setting: the step, `call` or `set`, says which it does, the tree does not |
 | `client.bind` | the application binds an address to a control of its host, as `bind` says; a client that writes and follows no value binds this way, and cannot `listen` |
 
 ## Results
