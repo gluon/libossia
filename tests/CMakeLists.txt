@@ -195,6 +195,8 @@ if(OSSIA_PROTOCOL_OSCQUERY)
     ossia_add_test(ServusWindowsTest "${CMAKE_CURRENT_SOURCE_DIR}/Network/ServusWindowsTest.cpp")
     set_tests_properties(ossia_target_ServusWindowsTest PROPERTIES SKIP_RETURN_CODE 4)
   endif()
+  # A node or its parameter removed by the host while a client uses it
+  ossia_add_test(RemoveWhileReadTest "${CMAKE_CURRENT_SOURCE_DIR}/Network/RemoveWhileReadTest.cpp")
   # A LISTEN or IGNORE whose DATA is not a string, from any peer
   ossia_add_test(ReproListenDataTest "${CMAKE_CURRENT_SOURCE_DIR}/Network/ReproListenDataTest.cpp")
   # set_apply_access on the two servers, on and off

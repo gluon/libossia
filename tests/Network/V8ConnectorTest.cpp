@@ -2375,6 +2375,61 @@ struct main_thread_server
 };
 }
 
+// A script declares and removes leaves while a client writes to them: with
+// Overdrive, Max polls the network of a device on another thread than the
+// script's. Fails by a crash, or under AddressSanitizer.
+TEST_CASE("v8connector_leaves_removed_while_written", "v8connector_leaves_removed_while_written")
+{
+  auto ctx = ossia::net::create_network_context();
+  auto proto = std::make_unique<ossia::net::multiplex_protocol>();
+  auto* multiplex = proto.get();
+  ossia::net::generic_device dev{std::move(proto), "v8_flood"};
+  auto& synth = ossia::net::create_node(dev.get_root_node(), "/synth");
+  const uint16_t osc = free_port(false);
+  multiplex->expose_to(std::make_unique<ossia::oscquery_asio::oscquery_server_protocol>(
+      ctx, osc, free_port(true), false));
+  std::thread net([&] { ctx->run(); });
+
+  std::atomic_bool done{false};
+  std::thread writer([&] {
+    // /synth/late ,f 1.
+    static const char msg[] = "/synth/late\0,f\0\0\x3f\x80\0";
+    int fd = ::socket(AF_INET, SOCK_DGRAM, 0);
+    sockaddr_in to{};
+    to.sin_family = AF_INET;
+    to.sin_port = htons(osc);
+    to.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    while(!done)
+      ::sendto(fd, msg, sizeof(msg), 0, (sockaddr*)&to, sizeof(to));
+    ::close(fd);
+  });
+
+  std::size_t received = 0;
+  long removed = 0;
+  int refused = 0;
+  {
+    branch b;
+    b.attach(synth);
+    const auto late
+        = spec_of("late", attrs({{"type", {S("float")}}, {"min", {0}}, {"max", {1}}}));
+    for(auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(1500);
+        std::chrono::steady_clock::now() < end; removed++)
+    {
+      refused += !b.add(late).empty();
+      received += b.drain().size();
+      refused += !b.remove("late");
+    }
+    // The branch goes last: no message is being applied any more
+    done = true;
+    writer.join();
+    ossia::net::stop_network_context(*ctx);
+    net.join();
+  }
+  REQUIRE(refused == 0);
+  REQUIRE(removed > 0);
+  REQUIRE(received > 0);
+}
+
 // An ossia.client connected by URL to an ossia.device of the same Max: the
 // main thread polls the server and must not wait for the client. The attempt
 // runs on its own thread; the main thread only checks whether it is done.

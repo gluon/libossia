@@ -6,8 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-Two defects of `ossia.cue` and `ossia.router` corrected, and the documentation of
-the Max package, in Max.
+A node can be removed while a client uses it. Two defects of `ossia.cue` and
+`ossia.router` corrected, and the documentation of the Max package, in Max.
 
 ### Added
 
@@ -37,6 +37,15 @@ the Max package, in Max.
 
 ### Fixed
 
+- A server no longer crashes when its host removes a node, or its parameter,
+  while a client writes to it or reads it (OSC, Minuit, OSCQuery over UDP, HTTP
+  and WebSocket), nor a mirror when values arrive for a node it removes. The
+  thread that handles a message declares that it reads the tree
+  (`ossia::net::tree_reading`); what is removed meanwhile leaves the tree, and
+  its observers are told, at once, but its memory is freed after the message.
+  Neither thread waits for the other. The callback of a removed parameter may
+  still end, for a message that came before the removal, when the removal
+  returns. The nodes of MIDI and Phidgets devices are freed at once, as before.
 - `ossia.cue`: Max no longer freezes when a node is created in the device after
   the recall of a cue that holds nothing (`Init` before `update Init`, a name
   that does not exist) or after `selection/remove /`.
