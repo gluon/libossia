@@ -208,6 +208,8 @@ if(OSSIA_PROTOCOL_OSCQUERY)
   # A server given port 0 says the ports it took; with OSSIA_DNSSD, announces
   # on the local network for a few seconds
   ossia_add_test(OSCQueryPortZeroTest "${CMAKE_CURRENT_SOURCE_DIR}/Network/OSCQueryPortZeroTest.cpp")
+  # A TCP port has one server: a second one is told it is in use
+  ossia_add_test(PortInUseTest "${CMAKE_CURRENT_SOURCE_DIR}/Network/PortInUseTest.cpp")
   # The ossia-juce module, without a host
   if(OSSIA_JUCE)
     add_subdirectory(Juce)

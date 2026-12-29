@@ -1,6 +1,7 @@
 #pragma once
 #include <ossia/network/context.hpp>
 #include <ossia/network/sockets/configuration.hpp>
+#include <ossia/network/sockets/listen_port.hpp>
 
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/ip/tcp.hpp>
@@ -71,7 +72,12 @@ public:
     auto addr = boost::asio::ip::make_address(conf.bind);
     proto::endpoint ep{addr, conf.port};
     m_acceptor.open(ep.protocol());
-    m_acceptor.set_option(boost::asio::socket_base::reuse_address(true));
+    {
+      boost::system::error_code ec;
+      set_own_port(m_acceptor, ec);
+      if(ec)
+        throw boost::system::system_error{ec};
+    }
     if(addr.is_v6())
     {
       boost::system::error_code ec;
