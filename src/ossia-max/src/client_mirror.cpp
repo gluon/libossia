@@ -10,6 +10,8 @@
 #include <servus/servus.h>
 
 #include <boost/asio/connect.hpp>
+#include <ossia/network/context_functions.hpp>
+
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/ip/tcp.hpp>
 
@@ -61,6 +63,7 @@ bool oscquery_server_reachable(std::string_view ws_url, int timeout_ms)
 
   try
   {
+    ossia::net::start_winsock();
     boost::asio::io_context ctx;
     boost::asio::ip::tcp::resolver resolver{ctx};
     boost::asio::ip::tcp::socket socket{ctx};
