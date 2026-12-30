@@ -7,6 +7,7 @@
 #include "oscquery_mirror.hpp"
 
 #include <ossia/detail/thread.hpp>
+#include <ossia/network/context_functions.hpp>
 #include <ossia/network/base/device.hpp>
 #include <ossia/network/common/node_visitor.hpp>
 #include <ossia/network/exceptions.hpp>
@@ -171,6 +172,8 @@ using http_request = ossia::net::http_get_request<http_answer, http_error>;
 
 struct http_client_context
 {
+  http_client_context() { ossia::net::start_winsock(); }
+
   std::thread thread;
   boost::asio::io_context context;
   std::shared_ptr<boost::asio::executor_work_guard<boost::asio::io_context::executor_type>> worker;

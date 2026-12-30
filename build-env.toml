@@ -54,7 +54,8 @@ artefacts = ["{install}"]
 # V8ConnectorTest concerns Max only, and Max does not exist on Linux.
 exclude = [{ args = ["-E", "^ossia_target_V8ConnectorTest$"], reason = "V8ConnectorTest concerns Max only, absent on Linux" }]
 
-# The ossia-juce module: its tests without a DAW, the hosting of its example's
+# The ossia-juce module: its tests without a DAW, the server frames of spec/
+# (POSIX), the start of Winsock (Windows), the hosting of its example's
 # VST3 included, and its examples, VST3 and standalone, and AU on macOS, and
 # the graph host. libossia as a product takes it: static, OSCQuery alone. JUCE
 # 9.0.6 is fetched by CMake, pinned by its commit (src/ossia-juce/CMakeLists.txt).
@@ -80,9 +81,12 @@ configure = ["cmake", "-S", "{src}", "-B", "{build}", "-GNinja",
   "-DOSSIA_JUCE=1"]
 # -k 0: every error of a run, not the first one only
 compile = ["cmake", "--build", "{build}", "--target", "ossia_JuceTest", "OssiaJuceGain_VST3", "OssiaJuceGain_Standalone", "OssiaJuceGraphHost", "SimpleSynth_VST3", "SimpleSynth_Standalone", "SimpleSynthOSCQuery_VST3", "SimpleSynthOSCQuery_Standalone", "--", "-k", "0"]
-test = ["ctest", "--test-dir", "{build}", "--output-on-failure", "--no-tests=error", "--timeout", "600", "-R", "^ossia_target_JuceTest$"]
+test = ["ctest", "--test-dir", "{build}", "--output-on-failure", "--no-tests=error", "--timeout", "600", "-R", "^ossia_target_Juce(Winsock|SpecFrames)?Test$"]
 artefacts = ["{build}/src/ossia-juce/examples/gain/OssiaJuceGain_artefacts", "{build}/src/ossia-juce/examples/simple_synth/SimpleSynth_artefacts", "{build}/src/ossia-juce/examples/simple_synth/SimpleSynthOSCQuery_artefacts"]
 
 [build.override.mac]
 # a target more for Ninja, after the "--" of compile
-compile_add = ["OssiaJuceGain_AU", "SimpleSynth_AU", "SimpleSynthOSCQuery_AU"]
+compile_add = ["ossia_JuceSpecFramesTest", "OssiaJuceGain_AU", "SimpleSynth_AU", "SimpleSynthOSCQuery_AU"]
+
+[build.override.linux-x86_64]
+compile_add = ["ossia_JuceSpecFramesTest"]

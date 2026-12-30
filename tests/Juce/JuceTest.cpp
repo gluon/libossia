@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <exception>
 
 using namespace ojt;
 
@@ -210,6 +211,92 @@ TEST_CASE("A fixed port", "[fixed]")
   d.Parse(r.body.c_str());
   CHECK(str_at(d, "NAME") == "fixed");
   CHECK(int_at(d, "WS_PORT") == port);
+}
+
+TEST_CASE("A port in use: the host is told which one, and nothing runs", "[port-in-use]")
+{
+  juce::ScopedJuceInitialiser_GUI juce;
+  const uint16_t port = free_tcp_port();
+  test_processor first{{.name = "first", .ws_port = port}};
+  first.oscquery.start();
+  REQUIRE(first.oscquery.ws_port() == port);
+
+  // A message a host can show: one short line, the port, what is wrong
+  const auto readable = [&](const std::string& what) {
+    std::printf("port in use: %s\n", what.c_str());
+    CHECK(what.find(std::to_string(port)) != std::string::npos);
+    CHECK(what.find("in use") != std::string::npos);
+    CHECK(what.size() < 130);
+    CHECK(juce::CharPointer_UTF8::isValidString(what.c_str(), int(what.size())));
+  };
+  const auto told = [&](const std::function<void()>& start) {
+    std::string what = "<no error>";
+    try
+    {
+      start();
+    }
+    catch(const std::exception& e)
+    {
+      what = e.what();
+    }
+    readable(what);
+  };
+
+  SECTION("start() of a plugin throws")
+  {
+    test_processor p{{.name = "second", .ws_port = port}};
+    told([&] { p.oscquery.start(); });
+    CHECK_FALSE(p.oscquery.running());
+    CHECK(p.oscquery.name().empty());
+    CHECK(p.oscquery.ws_port() == 0);
+  }
+  SECTION("start() of a plugin throws, for the OSC port")
+  {
+    test_processor p{{.name = "second", .osc_port = first.oscquery.osc_port()}};
+    std::string what = "<no error>";
+    try
+    {
+      p.oscquery.start();
+    }
+    catch(const std::exception& e)
+    {
+      what = e.what();
+    }
+    std::printf("port in use: %s\n", what.c_str());
+    CHECK(what == "port " + std::to_string(first.oscquery.osc_port()) + " (OSC) is in use by another server or program");
+    CHECK_FALSE(p.oscquery.running());
+  }
+  SECTION("start() of a host throws")
+  {
+    ossia::juce::graph_server s{{.name = "second", .ws_port = port}};
+    told([&] { s.start(); });
+    CHECK_FALSE(s.running());
+    CHECK(s.ws_port() == 0);
+  }
+  SECTION("a server that starts when the plugin is used writes it to the log")
+  {
+    struct logger final : juce::Logger
+    {
+      std::string text;
+      void logMessage(const juce::String& m) override { text += m.toStdString(); }
+    } log;
+    juce::Logger::setCurrentLogger(&log);
+    {
+      test_processor p{{.name = "second", .ws_port = port}};
+      p.setRateAndBufferSizeDetails(48000., 256);
+      p.prepareToPlay(48000., 256);
+      run_until([&] { return !log.text.empty() || p.oscquery.running(); });
+      CHECK_FALSE(p.oscquery.running());
+    }
+    juce::Logger::setCurrentLogger(nullptr);
+    readable(log.text);
+  }
+
+  // The first server still has its clients
+  const auto r = http_get(port, "/?HOST_INFO");
+  rapidjson::Document d;
+  d.Parse(r.body.c_str());
+  CHECK(str_at(d, "NAME") == "first");
 }
 
 TEST_CASE("Names: the instances of a binary are numbered", "[names]")

@@ -19,7 +19,7 @@ server.remove(*node->getProcessor());           // or destroy the processor: it 
 - `remove(processor)` unmounts it. A processor destroyed without `remove` (the graph destroyed its node) leaves the tree by itself, through the destructor of its `parameter_server`. A `graph_server` destroyed unmounts all it mounted.
 - The tree changes on the network thread of the server, which also answers clients: a client never reads a node while it is removed.
 - `graph_server` does not follow a graph by itself: the host calls `add` and `remove`.
-- `start()` throws when a fixed port cannot be listened on. `name()`, `osc_port()` and `ws_port()` say what it uses.
+- `start()` throws when a fixed port cannot be listened on, and says which ([plugin.md](plugin.md), Name and ports). `name()`, `osc_port()` and `ws_port()` say what it uses.
 
 What the publish setting of each plugin does once mounted ([plugin.md](plugin.md)):
 
@@ -89,7 +89,10 @@ bool mount(juce::AudioProcessor& processor, ossia::net::node_base& under);
 void unmount(juce::AudioProcessor& processor);
 ```
 
-`mount` builds the parameters and nodes of the processor under `under`, pushes their values into them, and sends to the plugin what the host's server receives, as without a hook. It returns false for a processor without a `parameter_server`, or mounted already. Call both on the message thread. They change the host's tree on the calling thread: a host whose server reads that tree from another thread keeps the two apart, as `graph_server` does by changing its tree on its network thread.
+`mount` builds the parameters and nodes of the processor under `under`, pushes their values into them, and sends to the plugin what the host's server receives, as without a hook. It returns false for a processor without a `parameter_server`, or mounted already. Call both on the message thread. They change the host's tree on the calling thread, while the server of the host usually reads it from another:
+
+- `unmount`, or the destruction of a mounted processor: nothing to do. Clients may write to its nodes and read them meanwhile. It returns once no message is being applied to the processor: a callback the host itself added to one of those nodes must not wait for the message thread.
+- `mount`: a client that reads a node while its attributes are being set can crash the host. A host whose server runs on another thread keeps the two apart, as `graph_server` does by changing its tree on its network thread.
 
 ## examples/graph_host
 

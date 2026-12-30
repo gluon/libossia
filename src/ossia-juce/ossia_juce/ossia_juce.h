@@ -8,7 +8,7 @@
 
   ID:                 ossia_juce
   vendor:             ossia
-  version:            0.2.3
+  version:            0.2.4
   name:               ossia-juce
   description:        Publishes the parameters of a JUCE AudioProcessor over OSCQuery, with libossia
   website:            https://ossia.io
@@ -343,7 +343,9 @@ private:
  * already running stops).
  *
  * mount and unmount change the tree of the host's device on the calling
- * thread. false: the processor has no parameter_server, or is mounted
+ * thread. A client may write to the nodes and read them during unmount, or the
+ * destruction of the processor, but not read them during mount: a host whose
+ * server runs on another thread keeps the two apart. false: the processor has no parameter_server, or is mounted
  * already. On the message thread.
  */
 bool mount(::juce::AudioProcessor& processor, ossia::net::node_base& under);

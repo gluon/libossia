@@ -4,10 +4,24 @@ All notable changes to **ossia-prism**, the Max package built from this reposito
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow [Semantic Versioning](https://semver.org/) as `UPSTREAM+prism.N`: the ossia version the package is built from, then the number of the ossia-prism release on top of it.
 
-## [Unreleased]
+## [2.1.0+prism.28] - 2026-12-30
 
-A node can be removed while a client uses it. Two defects of `ossia.cue` and
+A node can be removed while a client uses it. On Windows, a TCP port has one
+server, and libossia starts Winsock itself. Two defects of `ossia.cue` and
 `ossia.router` corrected, and the documentation of the Max package, in Max.
+
+### Behavior changes
+
+- Windows: a server given a TCP port another program or server listens on gets
+  an error, where both listened and a client reached either. That is the
+  WebSocket and HTTP port of the OSCQuery servers and the TCP server of OSC; the
+  Socket.IO server, which reports no error, then listens nowhere. macOS and
+  Linux did so already. The option is that of ossia (`02449659ace`), here for
+  the three servers.
+- Windows, built with MSVC: libossia calls `WSAStartup` where it first makes
+  what opens a socket (`ossia::net::start_winsock()`), once, and never
+  `WSACleanup`. In a DLL, neither its load nor its unload touches Winsock. A
+  program that calls `WSAStartup` itself has nothing to change: Windows counts.
 
 ### Added
 
@@ -46,6 +60,13 @@ A node can be removed while a client uses it. Two defects of `ossia.cue` and
   Neither thread waits for the other. The callback of a removed parameter may
   still end, for a message that came before the removal, when the removal
   returns. The nodes of MIDI and Phidgets devices are freed at once, as before.
+- Windows, built with MSVC: in a program that does not call `WSAStartup`, the
+  asio OSCQuery server, the WebSocket client, the mirror and the resolution of
+  names work, where every socket failed with the error 10093. The server of the
+  C API did not fail: oscpack starts Winsock for it. ossia had kept asio from
+  starting Winsock while a DLL loads, which could block its host, and started it
+  in `ossia::context` (2018, `cb8f3666ded`); that call went with a build fix
+  (2021, `a368ac8f737`).
 - `ossia.cue`: Max no longer freezes when a node is created in the device after
   the recall of a cue that holds nothing (`Init` before `update Init`, a name
   that does not exist) or after `selection/remove /`.
