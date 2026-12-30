@@ -59,8 +59,15 @@ jobs:
           cp build/src/ossia-java/ossia-java.jar out/ossia.jar
           cp build/src/ossia-java/jna.jar out/jna.jar
           sep=":"; [ "$RUNNER_OS" = Windows ] && sep=";"
-          javac -d out/check -cp "out/ossia.jar${sep}out/jna.jar" processing/check/Check.java
+          javac -d out/check -cp "out/ossia.jar${sep}out/jna.jar" processing/check/Check.java processing/check/Port.java processing/check/Fire.java
+          echo "CLASSPATH=out/check${sep}out/ossia.jar${sep}out/jna.jar" >> "$GITHUB_ENV"
           java -cp "out/check${sep}out/ossia.jar${sep}out/jna.jar" Check
+      - name: One server on a port
+        run: java Port
+      - name: A parameter taken away while a client writes to it
+        timeout-minutes: 5
+        shell: bash
+        run: for i in 1 2 3 4 5; do java Fire fire || exit 1; done
       - if: runner.os == 'macOS'
         run: lipo -archs build/src/libossia.dylib && lipo build/src/libossia.dylib -verify_arch x86_64 arm64
       - uses: actions/upload-artifact@v4
