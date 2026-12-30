@@ -82,6 +82,7 @@ This table is the record of one replay; the lists the runners check on every run
 | R20 | `r20-call-of-mixed-types` |  | not replayed | not replayed | not replayed | not replayed |
 | R20 | `r20-call-of-the-host` |  | not replayed | not replayed | not replayed | not replayed |
 | R20 | `r20-call-without-arguments` |  | not replayed | not replayed | not replayed | not replayed |
+| R20 | `r20-calls-to-judge-are-bounded` |  | not replayed | not replayed | not replayed | not replayed |
 | R20 | `r20-crossing-calls-are-not-arbitrated` | case | not replayed | not replayed | not replayed | not replayed |
 | R20 | `r20-declared-in-extensions-and-on-the-node` |  | not replayed | not replayed | not replayed | not replayed |
 | R20 | `r20-every-call-in-order` |  | not replayed | not replayed | not replayed | not replayed |

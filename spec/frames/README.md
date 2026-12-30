@@ -95,7 +95,7 @@ Each peer has an inbox of the OSC messages it received, on its WebSocket and on 
 | `ws_close` | | Closes it |
 | `ws_text` | `json` or `text` | Sends a text frame |
 | `udp_open` | | Binds the peer's UDP port; `"${a.udp_port}"` then names it |
-| `send_osc` | `osc`, `via`: `ws` or `udp` | Sends the packet in a binary frame, or from the peer's UDP port to the server's `OSC_PORT` |
+| `send_osc` | `osc`, `via`: `ws` or `udp`, `repeat` | Sends the packet in a binary frame, or from the peer's UDP port to the server's `OSC_PORT`; `repeat`, 1 by default: that many times, one after the other, in as many packets |
 | `expect_osc` | `osc` or `address`, `within_ms` | A message equal to `osc`, or any message for `address`, arrives. Consumes the inbox up to it |
 | `expect_no_osc` | `address`, `for_ms` | No message for `address` arrives. Consumes the inbox |
 | `expect_last_osc` | `osc`, `for_ms` | After `for_ms`, the last message received for the address of `osc` equals it. Consumes the inbox |
