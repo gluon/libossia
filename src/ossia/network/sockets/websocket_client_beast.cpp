@@ -2,6 +2,7 @@
 #include <ossia/network/sockets/websocket_client_beast.hpp>
 
 #include <ossia/detail/json.hpp>
+#include <ossia/network/context_functions.hpp>
 
 #include <boost/asio/dispatch.hpp>
 #include <boost/asio/post.hpp>
@@ -484,6 +485,9 @@ std::shared_ptr<websocket_client_beast::session> websocket_client_beast::current
 
 void websocket_client_beast::connect(const std::string& uri)
 {
+  // The io_context may be the client's own, or the program's
+  start_winsock();
+
   auto parsed = parse_websocket_uri(uri);
 
   // TLS is not implemented in the beast backend yet. Rather than silently

@@ -1,0 +1,129 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?>
+<?xml-stylesheet href="./_c74_ref.xsl" type="text/xsl"?>
+
+<c74object name="ossia.search" module="Ossia" category="Ossia">
+
+	<digest>
+		Find the objects bound to an address
+	</digest>
+
+	<description>
+		<o>ossia.search</o> finds the ossia objects of this Max bound to an address or to a pattern of addresses, <o>ossia.parameter</o>, <o>ossia.remote</o>, <o>ossia.model</o> and the others: it lists them, or opens their patchers and highlights them.
+	</description>
+
+	<discussion>
+		The attributes typed in the object box are not read by this object: set them by a message (<m>type parameter</m>) or in the inspector.
+	</discussion>
+
+	<!--METADATA-->
+	<metadatalist>
+		<metadata name="author">Ossia</metadata>
+		<metadata name="tag">Ossia</metadata>
+		<metadata name="tag">Network</metadata>
+		<metadata name="tag">Query</metadata>
+		<metadata name="tag">Exploration</metadata>
+	</metadatalist>
+
+	<!--INLETS-->
+	<inletlist>
+		<inlet id="0" name="Messages" type="any">
+			<digest>search or open, and an address</digest>
+			<description>search or open, and an address</description>
+		</inlet>
+	</inletlist>
+
+	<!--OUTLETS-->
+	<outletlist>
+		<outlet id="0" name="Results" type="any">
+			<digest>The objects found</digest>
+			<description><m>size</m> and the number of objects, then for each one <m>result</m>, the name of its class and its address.</description>
+		</outlet>
+	</outletlist>
+
+	<!--ARGUMENTS-->
+	<objarglist>
+	</objarglist>
+
+	<!--METHODS-->
+	<methodlist>
+		<method name="search">
+			<arglist>
+				<arg name="address" type="symbol" optional="1"/>
+			</arglist>
+			<digest>
+				List the objects bound to an address
+			</digest>
+			<description>
+				Outputs <m>size</m> and the number of objects found, then for each one <m>result</m>, the name of its class and its address. The address is relative (<m>synth/gain</m>, from the <o>ossia.model</o> or the device of the patcher), absolute (<m>/synth/gain</m>, from the root of the device) or global (<m>mydevice:/synth/gain</m>), and may hold wildcards (<m>/synth/*</m>). Without an address, the root: <m>/</m>.
+			</description>
+		</method>
+
+		<method name="open">
+			<arglist>
+				<arg name="address" type="symbol" optional="1"/>
+			</arglist>
+			<digest>
+				Open the patchers of the objects bound to an address
+			</digest>
+			<description>
+				Finds the same objects as <m>search</m>, brings the patcher of each one to the front and highlights the object. Nothing comes out. A pattern that matches many objects opens as many patchers.
+			</description>
+		</method>
+	</methodlist>
+
+	<!--ATTRIBUTES-->
+	<attributelist>
+		<attribute name="type" get="1" set="1" type="symbol" size="1">
+			<digest>
+				Keep the nodes of one kind of object
+			</digest>
+			<description>
+				<m>model</m>: finds the nodes that carry an <o>ossia.model</o>; <m>parameter</m>: those that carry an <o>ossia.parameter</o>. Only the first word is read. Empty (default): no filter.
+			</description>
+		</attribute>
+
+		<attribute name="tags" get="1" set="1" type="symbol" size="1">
+			<digest>
+				Keep the nodes that have these tags
+			</digest>
+			<description>
+				A node is kept when its <at>tags</at> hold every tag given. Empty (default): no filter.
+			</description>
+		</attribute>
+
+		<attribute name="mode" get="1" set="1" type="symbol" size="1">
+			<digest>
+				Keep the parameters of these access modes
+			</digest>
+			<description>
+				<m>bi</m>, <m>get</m> or <m>set</m>, up to three: a parameter is kept when its <at>mode</at> is one of them, and a node without a parameter is left out. Empty (default): no filter.
+			</description>
+		</attribute>
+
+		<attribute name="visible" get="1" set="1" type="int" size="1">
+			<digest>
+				Keep the visible or the hidden nodes
+			</digest>
+			<description>
+				0 (default): both; 1: the nodes that are not <at>invisible</at>; 2: the <at>invisible</at> ones only.
+			</description>
+		</attribute>
+
+		<attribute name="terminal" get="1" set="1" type="int" size="1">
+			<digest>
+				Keep the nodes without children
+			</digest>
+			<description>
+				1: only the leaves of the tree; 0 (default): every node.
+			</description>
+		</attribute>
+	</attributelist>
+
+	<!--SEEALSO-->
+	<seealsolist>
+		<seealso name="ossia.explorer"/>
+		<seealso name="ossia.fuzzysearch"/>
+		<seealso name="ossia.monitor"/>
+	</seealsolist>
+
+</c74object>

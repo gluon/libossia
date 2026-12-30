@@ -10,7 +10,7 @@ set(MAXSDK_PATH "${OSSIA_3RDPARTY_FOLDER}/max-sdk" CACHE PATH "Path to Max SDK f
 # Name and version of the Max package, and name of the script-driven node
 # object. All are defined here only; the sources read them as compile definitions.
 set(OSSIA_MAX_PACKAGE_NAME "ossia-prism")
-set(OSSIA_MAX_PACKAGE_VERSION "2.1.0+prism.27")
+set(OSSIA_MAX_PACKAGE_VERSION "2.1.0+prism.28")
 set(OSSIA_V8CONNECTOR_NAME "ossia.v8connector")
 
 # docs/prism/LISEZMOI.txt and the release tag say the same version
@@ -110,6 +110,7 @@ set(PROJECT_SRCS
     src/remote.cpp
     src/router.cpp
     src/router.hpp
+    src/router_address.hpp
     src/search.hpp
     src/search.cpp
     src/search_filter.hpp

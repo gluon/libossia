@@ -832,6 +832,7 @@ oscquery_server_protocol::sent_within_window(std::string_view address, uintptr_t
 void oscquery_server_protocol::answer_crossing(
     std::string_view address, uintptr_t origin, const ossia::value& sent)
 {
+  ossia::net::tree_reading reading{*m_device};
   auto* node = ossia::net::find_node(m_device->get_root_node(), address);
   auto* param = node ? node->get_parameter() : nullptr;
   if(!param)

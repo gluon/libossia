@@ -38,7 +38,8 @@
 //                       The results are then recorded and not compared with
 //                       the list, which is that of the default.
 //
-// macOS and Linux. Loopback only.
+// macOS, Linux and Windows, where a frame runs in this program started again
+// and not in a fork. Loopback only.
 #include "ReproCommon.hpp"
 
 #include <ossia/detail/json.hpp>
@@ -52,9 +53,13 @@
 
 #include <rapidjson/stringbuffer.h>
 
+#if defined(_WIN32)
+#include <windows.h>
+#else
 #include <poll.h>
 #include <signal.h>
 #include <sys/wait.h>
+#endif
 
 #include <algorithm>
 #include <cmath>
@@ -232,6 +237,7 @@ struct atom
   char kind{'0'}; // 'n' number, 'b' boolean, 's' string, '0' nothing
   double number{};
   std::string text;
+  bool integer{}; // an argument whose type tag is i, set by typed()
 };
 using values = std::vector<atom>;
 
@@ -302,6 +308,14 @@ inline values from_json(const json& array)
       out.push_back({});
   }
   return out;
+}
+
+// The arguments of a function take the types of its TYPE: JSON does not tell 1 from 1.0
+inline values typed(values v, const std::string& type)
+{
+  for(std::size_t i = 0; i < v.size() && i < type.size(); i++)
+    v[i].integer = v[i].kind == 'n' && type[i] == 'i';
+  return v;
 }
 
 inline std::string to_json(const values& v)
@@ -710,11 +724,24 @@ private:
 
 // ------------------------------------------------------------------ sockets
 
+using test_sockets::close_socket;
+
+// Whether a socket has something to read, or to accept, within 50 ms
+inline bool readable(int fd)
+{
+#if defined(_WIN32)
+  WSAPOLLFD p{test_sockets::native(fd), POLLIN, 0};
+  return ::WSAPoll(&p, 1, 50) > 0;
+#else
+  pollfd p{fd, POLLIN, 0};
+  return ::poll(&p, 1, 50) > 0;
+#endif
+}
+
 // Bytes from a socket, waiting 50 ms at most: >0 read, 0 closed, -1 nothing yet.
 inline int read_some(int fd, std::string& buffer)
 {
-  pollfd p{fd, POLLIN, 0};
-  if(::poll(&p, 1, 50) <= 0)
+  if(!readable(fd))
     return -1;
   char buf[65536];
   auto n = ::recv(fd, buf, sizeof(buf), 0);
@@ -786,7 +813,7 @@ inline http_result http_fetch(uint16_t port, const std::string& target, int time
     if(chunked && raw.size() >= 5 && raw.compare(raw.size() - 5, 5, "0\r\n\r\n") == 0)
       break;
   }
-  ::close(fd);
+  close_socket(fd);
   if(raw.size() < 12)
   {
     r.status = -2;
@@ -832,7 +859,7 @@ public:
     m_stop = true;
     if(m_thread.joinable())
       m_thread.join();
-    ::close(m_fd);
+    close_socket(m_fd);
     m_fd = -1;
   }
 
@@ -981,12 +1008,12 @@ inline std::shared_ptr<ws_end> ws_connect(uint16_t port, ws_end::handler on_text
   while(raw.find("\r\n\r\n") == std::string::npos)
     if(read_some(fd, raw) == 0 || steady::now() > end)
     {
-      ::close(fd);
+      close_socket(fd);
       return {};
     }
   if(raw.compare(0, 12, "HTTP/1.1 101") != 0)
   {
-    ::close(fd);
+    close_socket(fd);
     return {};
   }
   auto ws = std::make_shared<ws_end>(
@@ -1003,7 +1030,7 @@ struct udp_port
   std::thread thread;
   explicit udp_port(std::function<void(const std::string&)> on_packet)
   {
-    fd = ::socket(AF_INET, SOCK_DGRAM, 0);
+    fd = (int)::socket(AF_INET, SOCK_DGRAM, 0);
     sockaddr_in a{};
     a.sin_family = AF_INET;
     a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
@@ -1025,7 +1052,7 @@ struct udp_port
   {
     stop = true;
     thread.join();
-    ::close(fd);
+    close_socket(fd);
   }
   void send_to(uint16_t to, const std::string& data)
   {
@@ -1061,6 +1088,50 @@ inline std::optional<values> read_parameter(ossia::net::node_base& root, const s
   }
 }
 
+inline ossia::value list_to_ossia(const values& v)
+{
+  std::vector<ossia::value> out;
+  for(auto& a : v)
+  {
+    if(a.kind == 'b')
+      out.push_back(a.number != 0);
+    else if(a.kind == 's')
+      out.push_back(a.text);
+    else if(a.integer)
+      out.push_back(int(a.number));
+    else
+      out.push_back(float(a.number));
+  }
+  return out;
+}
+
+// The arguments of a call as the host receives them: an impulse has none
+inline values from_ossia(const ossia::value& v)
+{
+  switch(v.get_type())
+  {
+    case ossia::val_type::FLOAT:
+      return {{'n', double(v.get<float>()), {}}};
+    case ossia::val_type::INT:
+      return {{'n', double(v.get<int>()), {}, true}};
+    case ossia::val_type::BOOL:
+      return {{'b', v.get<bool>() ? 1. : 0., {}}};
+    case ossia::val_type::STRING:
+      return {{'s', 0., v.get<std::string>()}};
+    case ossia::val_type::LIST: {
+      values out;
+      for(auto& e : v.get<std::vector<ossia::value>>())
+      {
+        const auto one = from_ossia(e);
+        out.push_back(one.size() == 1 ? one[0] : atom{});
+      }
+      return out;
+    }
+    default:
+      return {};
+  }
+}
+
 inline ossia::value to_ossia(ossia::net::parameter_base& p, const values& v)
 {
   if(v.empty())
@@ -1075,6 +1146,8 @@ inline ossia::value to_ossia(ossia::net::parameter_base& p, const values& v)
       return v[0].number != 0;
     case ossia::val_type::STRING:
       return v[0].text;
+    case ossia::val_type::LIST:
+      return list_to_ossia(v);
     default:
       return ossia::impulse{};
   }
@@ -1098,8 +1171,15 @@ inline bool bundle_by_parameters()
 // A server of this repository, its device and its tree built from a frame.
 struct server_adapter
 {
-  std::set<std::string> provides{"host.set_many", "host.rename", "host.remove", "host.add"};
+  std::set<std::string> provides{"host.set_many", "host.rename", "host.remove", "host.add", "host.calls"};
   std::map<std::string, std::shared_ptr<std::atomic_int>> fired;
+  // host.calls: what the host received on each function, message by message
+  struct call_log
+  {
+    std::mutex mutex;
+    std::vector<values> calls;
+  };
+  std::map<std::string, std::shared_ptr<call_log>> functions;
 
   virtual ~server_adapter() = default;
   virtual ossia::net::generic_device& device() = 0;
@@ -1114,6 +1194,9 @@ struct server_adapter
   // interval of time, and the application sets that interval
   virtual void interval(int) { throw step_failed("this server does not cap the rate of its host's values"); }
   ossia::net::node_base& root() { return device().get_root_node(); }
+
+  // R19: ACCESS 2 and no VALUE
+  static bool is_function(const json& leaf) { return num(leaf, "ACCESS", 3) == 2 && !leaf.HasMember("VALUE"); }
 
   void add(const std::string& address, const json& leaf)
   {
@@ -1161,8 +1244,27 @@ struct server_adapter
       fired[address] = count;
       p->add_callback([count](const ossia::value&) { (*count)++; });
     }
+    else if(is_function(leaf) && type.size() > 1 && type.find_first_not_of("fis") == std::string::npos)
+    {
+      // Several arguments: a list. The servers give as its TYPE the type tags
+      // of the value it holds, so it starts with one of each type
+      values start;
+      for(char c : type)
+        start.push_back({c == 's' ? 's' : 'n', 0., {}, c == 'i'});
+      p = n.create_parameter(ossia::val_type::LIST);
+      p->set_value(list_to_ossia(start));
+    }
     else
       throw step_failed(address + ": TYPE " + type + " is not one the frames use");
+    if(is_function(leaf))
+    {
+      auto log = std::make_shared<call_log>();
+      functions[address] = log;
+      p->add_callback([log](const ossia::value& v) {
+        std::lock_guard lock{log->mutex};
+        log->calls.push_back(from_ossia(v));
+      });
+    }
     const std::string clip = str(leaf, "CLIPMODE", "none");
     p->set_bounding(
         clip == "both"   ? ossia::bounding_mode::CLIP
@@ -1218,6 +1320,14 @@ struct server_adapter
     auto it = fired.find(address);
     return it == fired.end() ? 0 : it->second->load();
   }
+  virtual std::vector<values> calls(const std::string& address)
+  {
+    auto it = functions.find(address);
+    if(it == functions.end())
+      throw step_failed("no function at " + address);
+    std::lock_guard lock{it->second->mutex};
+    return it->second->calls;
+  }
   void rename(const std::string& from, const std::string& to)
   {
     auto* node = ossia::net::find_node(root(), from);
@@ -1269,7 +1379,7 @@ struct classic_adapter final : server_adapter
 // connect would have no last value to send again when a session reopens.
 struct mirror_adapter
 {
-  std::set<std::string> provides{"client.udp", "client.bind"};
+  std::set<std::string> provides{"client.udp", "client.bind", "client.call"};
   std::unique_ptr<ossia::net::generic_device> dev;
   ossia::oscquery::oscquery_mirror_protocol* mirror{};
   bool open{};
@@ -1316,6 +1426,9 @@ struct mirror_adapter
     auto& p = parameter_at(dev->get_root_node(), address);
     p.push_value(to_ossia(p, v));
   }
+  // The mirror has one gesture, push_value, which filters and merges nothing
+  // here: the host writes a setting and calls a function with it
+  void call(const std::string& address, const values& v) { set(address, v); }
   std::optional<values> get(const std::string& address)
   {
     if(!dev || !open)
@@ -1576,6 +1689,25 @@ inline void replay_server(const json& frame, server_adapter& adapter, const std:
             throw step_failed("expected " + std::to_string(count) + " pulse(s) at " + address + ", the host counted "
                               + std::to_string(adapter.pulses(address)));
         }
+        else if(what == "expect_calls")
+        {
+          std::vector<values> want;
+          for(auto& c : step["calls"].GetArray())
+            want.push_back(from_json(c));
+          wait_for([&] { return adapter.calls(address).size() >= want.size(); }, num(step, "within_ms", 1000));
+          sleep_ms(200); // one more than expected is a failure too
+          const auto got = adapter.calls(address);
+          if(!std::equal(got.begin(), got.end(), want.begin(), want.end(), same))
+          {
+            auto list = [](const std::vector<values>& all) {
+              std::string out;
+              for(auto& v : all)
+                out += (out.empty() ? "" : ", ") + show(v);
+              return out.empty() ? std::string("nothing") : out;
+            };
+            throw step_failed("expected the calls " + list(want) + " at " + address + ", the host received " + list(got));
+          }
+        }
         else if(what == "rename")
           adapter.rename(str(step, "from"), str(step, "to"));
         else if(what == "remove")
@@ -1666,9 +1798,8 @@ public:
     if(auto it = frame.FindMember("tree"); it != frame.MemberEnd())
       for(auto& m : it->value.GetObject())
         add(m.name.GetString(), m.value);
-    m_tcp = ::socket(AF_INET, SOCK_STREAM, 0);
-    int one = 1;
-    ::setsockopt(m_tcp, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+    m_tcp = (int)::socket(AF_INET, SOCK_STREAM, 0);
+    test_sockets::set_option(m_tcp, SOL_SOCKET, SO_REUSEADDR, 1);
     sockaddr_in a{};
     a.sin_family = AF_INET;
     a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
@@ -1698,7 +1829,7 @@ public:
       if(m_ws)
         m_ws->close();
     }
-    ::close(m_tcp);
+    close_socket(m_tcp);
   }
 
   void add(const std::string& address, const json& leaf)
@@ -1997,10 +2128,9 @@ private:
   {
     while(!m_stop)
     {
-      pollfd p{m_tcp, POLLIN, 0};
-      if(::poll(&p, 1, 50) <= 0)
+      if(!readable(m_tcp))
         continue;
-      int fd = ::accept(m_tcp, nullptr, nullptr);
+      int fd = (int)::accept(m_tcp, nullptr, nullptr);
       if(fd < 0)
         continue;
       {
@@ -2096,7 +2226,7 @@ private:
       if(!m_keep_alive || closed)
         break;
     }
-    ::close(fd);
+    close_socket(fd);
     if(counted)
     {
       std::lock_guard lock{m_mutex};
@@ -2171,8 +2301,19 @@ inline void replay_client(const json& frame, Adapter& adapter, const std::functi
           else
             throw step_failed("this adapter binds no control");
         }
-        else if(what == "set")
-          adapter.set(address, from_json(step["value"]));
+        else if(what == "set" || what == "call")
+        {
+          const json& tree = frame["tree"];
+          const auto leaf = tree.FindMember(address.c_str());
+          const std::string type = leaf != tree.MemberEnd() ? str(leaf->value, "TYPE") : "";
+          if(what == "set")
+            adapter.set(address, typed(from_json(step["value"]), type));
+          // Only a frame that needs client.call has this step
+          else if constexpr(requires { adapter.call(address, values{}); })
+            adapter.call(address, typed(from_json(step["arguments"]), type));
+          else
+            throw step_failed("this adapter calls no function");
+        }
         else if(what == "expect")
           host_expect([&](const std::string& a) { return adapter.get(a); }, step, 2000, "the client");
         else
@@ -2254,6 +2395,126 @@ inline std::string one_line(std::string s)
   return s;
 }
 
+inline std::string report_line(const outcome& o)
+{
+  return o.status + "\t" + std::to_string(o.step) + "\t" + one_line(o.detail) + "\n";
+}
+
+inline outcome read_line(const std::string& line, std::size_t nl)
+{
+  outcome o;
+  const auto t1 = line.find('\t'), t2 = line.find('\t', t1 + 1);
+  o.status = line.substr(0, t1);
+  o.step = std::atoi(line.substr(t1 + 1, t2 - t1 - 1).c_str());
+  o.detail = line.substr(t2 + 1, nl - t2 - 1);
+  return o;
+}
+
+inline void add_detail(outcome& o, const std::string& what)
+{
+  o.detail += (o.detail.empty() ? "" : "; ") + what;
+}
+
+#if defined(_WIN32)
+// Windows has no fork: a frame runs in this program started again, for that
+// frame and that target alone, which the environment names. It writes its
+// result in a file.
+inline std::string child_env(const char* name)
+{
+  const char* v = std::getenv(name);
+  return v ? v : "";
+}
+inline bool is_child()
+{
+  return !child_env("OSSIA_SPEC_CHILD").empty();
+}
+inline bool is_child_of(const std::string& target, const std::string& key)
+{
+  return child_env("OSSIA_SPEC_CHILD") == target + " " + key;
+}
+
+// In the child: runs the frame, writes its result, and ends the process
+[[noreturn]] inline void run_child(const std::function<void(const std::function<void(outcome)>&)>& run)
+{
+  ::SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX); // no dialog on a crash
+  const std::filesystem::path file = child_env("OSSIA_SPEC_CHILD_RESULT");
+  auto report = [&](outcome o) {
+    std::ofstream out{file, std::ios::app | std::ios::binary};
+    out << report_line(o);
+  };
+  try
+  {
+    run(report);
+  }
+  catch(const std::exception& e)
+  {
+    report({"fail", -1, std::string("exception: ") + e.what()});
+  }
+  catch(...)
+  {
+    report({"fail", -1, "exception"});
+  }
+  std::fflush(stdout);
+  std::fflush(stderr);
+  std::_Exit(0);
+}
+
+inline outcome isolated(const std::string& target, const std::string& key, int timeout_s)
+{
+  std::error_code ec;
+  const auto file = std::filesystem::temp_directory_path()
+                    / ("ossia_spec_" + std::to_string(::GetCurrentProcessId()) + ".result");
+  std::filesystem::remove(file, ec);
+  char exe[4096]{};
+  ::GetModuleFileNameA(nullptr, exe, sizeof(exe) - 1);
+  std::string command = "\"" + std::string(exe) + "\" [spec]";
+  // The child inherits the environment
+  ::SetEnvironmentVariableA("OSSIA_SPEC_CHILD", (target + " " + key).c_str());
+  ::SetEnvironmentVariableA("OSSIA_SPEC_CHILD_RESULT", file.string().c_str());
+  STARTUPINFOA si{};
+  si.cb = sizeof(si);
+  PROCESS_INFORMATION pi{};
+  std::fflush(stdout);
+  const BOOL started = ::CreateProcessA(nullptr, command.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi);
+  ::SetEnvironmentVariableA("OSSIA_SPEC_CHILD", nullptr);
+  ::SetEnvironmentVariableA("OSSIA_SPEC_CHILD_RESULT", nullptr);
+  if(!started)
+    return {"fail", -1, "CreateProcess failed: " + std::to_string(::GetLastError())};
+  const bool hung = ::WaitForSingleObject(pi.hProcess, DWORD(timeout_s) * 1000) != WAIT_OBJECT_0;
+  DWORD code = 0;
+  if(hung)
+  {
+    ::TerminateProcess(pi.hProcess, 1);
+    ::WaitForSingleObject(pi.hProcess, 5000);
+  }
+  else
+    ::GetExitCodeProcess(pi.hProcess, &code);
+  ::CloseHandle(pi.hThread);
+  ::CloseHandle(pi.hProcess);
+  std::string line;
+  {
+    std::ifstream in{file, std::ios::binary};
+    std::stringstream ss;
+    ss << in.rdbuf();
+    line = ss.str();
+  }
+  std::filesystem::remove(file, ec);
+  char hex[32];
+  std::snprintf(hex, sizeof(hex), "0x%08lx", (unsigned long)code);
+  if(auto nl = line.find('\n'); nl != std::string::npos)
+  {
+    outcome o = read_line(line, nl);
+    if(hung)
+      add_detail(o, "the process did not end within " + std::to_string(timeout_s) + " s");
+    else if(code != 0)
+      add_detail(o, "the process ended with the code " + std::string(hex) + " after its result");
+    return o;
+  }
+  if(hung)
+    return {"fail", -1, "no result within " + std::to_string(timeout_s) + " s"};
+  return {"fail", -1, "the process ended with the code " + std::string(hex) + " and no result"};
+}
+#else
 // Runs `run` in a child process. The child reports its result before it takes
 // its sockets down; a child that ends on a signal or does not end is a failure.
 inline outcome isolated(const std::function<void(const std::function<void(outcome)>&)>& run, int timeout_s)
@@ -2272,7 +2533,7 @@ inline outcome isolated(const std::function<void(const std::function<void(outcom
     for(int sig : {SIGSEGV, SIGABRT, SIGBUS, SIGFPE, SIGILL, SIGTERM, SIGINT})
       ::signal(sig, SIG_DFL);
     auto report = [&](outcome o) {
-      const std::string line = o.status + "\t" + std::to_string(o.step) + "\t" + one_line(o.detail) + "\n";
+      const std::string line = report_line(o);
       (void)!::write(fds[1], line.data(), line.size());
     };
     try
@@ -2315,19 +2576,13 @@ inline outcome isolated(const std::function<void(const std::function<void(outcom
     ::kill(pid, SIGKILL);
   }
   ::waitpid(pid, &status, 0);
-  outcome o;
   if(auto nl = line.find('\n'); nl != std::string::npos)
   {
-    const auto t1 = line.find('\t'), t2 = line.find('\t', t1 + 1);
-    o.status = line.substr(0, t1);
-    o.step = std::atoi(line.substr(t1 + 1, t2 - t1 - 1).c_str());
-    o.detail = line.substr(t2 + 1, nl - t2 - 1);
+    outcome o = read_line(line, nl);
     if(hung)
-      o.detail += std::string(o.detail.empty() ? "" : "; ") + "the process did not end within "
-                  + std::to_string(timeout_s) + " s after its result";
+      add_detail(o, "the process did not end within " + std::to_string(timeout_s) + " s after its result");
     else if(WIFSIGNALED(status))
-      o.detail += std::string(o.detail.empty() ? "" : "; ") + "the process ended on signal "
-                  + std::to_string(WTERMSIG(status)) + " after its result";
+      add_detail(o, "the process ended on signal " + std::to_string(WTERMSIG(status)) + " after its result");
     return o;
   }
   if(hung)
@@ -2336,6 +2591,7 @@ inline outcome isolated(const std::function<void(const std::function<void(outcom
     return {"fail", -1, "the process ended on signal " + std::to_string(WTERMSIG(status)) + " before any result"};
   return {"fail", -1, "the process ended with no result"};
 }
+#endif
 
 inline bool load(const std::filesystem::path& path, rapidjson::Document& doc)
 {
@@ -2405,29 +2661,37 @@ TEST_CASE("spec: every frame gives the result expected of it", "[spec]")
 #endif
     for(auto& target : targets)
     {
-      const auto o = spec::isolated(
-          [&](const std::function<void(spec::outcome)>& report) {
-            if(target == "asio")
-            {
-              spec::asio_adapter a;
-              spec::replay_server(frame, a, report);
-            }
+      const std::function<void(const std::function<void(spec::outcome)>&)> run
+          = [&](const std::function<void(spec::outcome)>& report) {
+          if(target == "asio")
+          {
+            spec::asio_adapter a;
+            spec::replay_server(frame, a, report);
+          }
 #if defined(OSSIA_SPEC_FRAMES_JUCE)
-            else if(target == "ossia-juce")
-              spec::run_juce_frame(frame, report);
+          else if(target == "ossia-juce")
+            spec::run_juce_frame(frame, report);
 #endif
-            else if(target == "classic")
-            {
-              spec::classic_adapter a;
-              spec::replay_server(frame, a, report);
-            }
-            else
-            {
-              spec::mirror_adapter a;
-              spec::replay_client(frame, a, report);
-            }
-          },
-          60);
+          else if(target == "classic")
+          {
+            spec::classic_adapter a;
+            spec::replay_server(frame, a, report);
+          }
+          else
+          {
+            spec::mirror_adapter a;
+            spec::replay_client(frame, a, report);
+          }
+        };
+#if defined(_WIN32)
+      if(spec::is_child_of(target, key))
+        spec::run_child(run);
+      if(spec::is_child())
+        continue;
+      const auto o = spec::isolated(target, key, 60);
+#else
+      const auto o = spec::isolated(run, 60);
+#endif
       count++;
       std::string shown = o.status;
       if(kind == "observation" && (o.status == "pass" || o.status == "fail"))

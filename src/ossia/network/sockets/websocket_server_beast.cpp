@@ -3,6 +3,7 @@
 
 #include <ossia/detail/json.hpp>
 #include <ossia/network/exceptions.hpp>
+#include <ossia/network/sockets/listen_port.hpp>
 
 #include <boost/asio/dispatch.hpp>
 #include <boost/asio/ip/v6_only.hpp>
@@ -538,7 +539,7 @@ void websocket_server_beast::listen(uint16_t port)
     const boost::asio::ip::tcp::endpoint v4{boost::asio::ip::tcp::v4(), port};
     m_acceptor.open(v4.protocol(), ec);
     check("open");
-    m_acceptor.set_option(boost::asio::socket_base::reuse_address(true), ec);
+    set_own_port(m_acceptor, ec);
     check("set up");
     m_acceptor.bind(v4, ec);
     check("bind");
@@ -549,13 +550,31 @@ void websocket_server_beast::listen(uint16_t port)
     return;
   }
 
+#if defined(__APPLE__)
+  // macOS refuses a dual-stack socket on a port held over IPv4 only when
+  // another user holds it: the port is first tried over IPv4, and released
+  if(port != 0)
+  {
+    boost::asio::ip::tcp::acceptor probe{m_context->context};
+    probe.open(boost::asio::ip::tcp::v4(), ec);
+    if(!ec)
+    {
+      set_own_port(probe, ec);
+      probe.bind({boost::asio::ip::tcp::v4(), port}, ec);
+      if(port_is_held(ec))
+        check("bind");
+    }
+    ec = {};
+  }
+#endif
+
   // Listen on IPv6 with dual-stack (accepts both IPv4 and IPv6)
   boost::asio::ip::tcp::endpoint endpoint{boost::asio::ip::tcp::v6(), port};
 
   m_acceptor.open(endpoint.protocol(), ec);
   check("open");
 
-  m_acceptor.set_option(boost::asio::socket_base::reuse_address(true), ec);
+  set_own_port(m_acceptor, ec);
   check("set up");
 
   // Allow both IPv4 and IPv6 connections on this socket
@@ -565,12 +584,18 @@ void websocket_server_beast::listen(uint16_t port)
   m_acceptor.bind(endpoint, ec);
   if(ec)
   {
+    // On Windows a dual-stack socket and an IPv4 one do not conflict: a port in
+    // use must not be tried over IPv4
+    if(port_is_held(ec))
+      check("bind");
+
     // Fallback to IPv4-only if dual-stack bind fails
     m_acceptor.close(ec);
     endpoint = boost::asio::ip::tcp::endpoint{boost::asio::ip::tcp::v4(), port};
     m_acceptor.open(endpoint.protocol(), ec);
     check("open");
-    m_acceptor.set_option(boost::asio::socket_base::reuse_address(true), ec);
+    set_own_port(m_acceptor, ec);
+    check("set up");
     m_acceptor.bind(endpoint, ec);
     check("bind");
   }
@@ -589,7 +614,10 @@ void websocket_server_beast::listen(const std::string& address, uint16_t port)
   // rather than leave a server that listens nowhere.
   const boost::asio::ip::tcp::endpoint endpoint{boost::asio::ip::make_address(address), port};
   m_acceptor.open(endpoint.protocol());
-  m_acceptor.set_option(boost::asio::socket_base::reuse_address(true));
+  boost::system::error_code ec;
+  set_own_port(m_acceptor, ec);
+  if(ec)
+    throw boost::system::system_error{ec};
   m_acceptor.bind(endpoint);
   remember_local_port();
   m_acceptor.listen(boost::asio::socket_base::max_listen_connections);

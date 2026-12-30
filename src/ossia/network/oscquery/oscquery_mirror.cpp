@@ -7,6 +7,7 @@
 #include "oscquery_mirror.hpp"
 
 #include <ossia/detail/thread.hpp>
+#include <ossia/network/context_functions.hpp>
 #include <ossia/network/base/device.hpp>
 #include <ossia/network/common/node_visitor.hpp>
 #include <ossia/network/exceptions.hpp>
@@ -171,6 +172,8 @@ using http_request = ossia::net::http_get_request<http_answer, http_error>;
 
 struct http_client_context
 {
+  http_client_context() { ossia::net::start_winsock(); }
+
   std::thread thread;
   boost::asio::io_context context;
   std::shared_ptr<boost::asio::executor_work_guard<boost::asio::io_context::executor_type>> worker;
@@ -746,6 +749,7 @@ bool oscquery_mirror_protocol::apply_value(const value_read& r, const rapidjson:
     if(auto it = obj_value->FindMember("VALUE"); it != obj_value->MemberEnd())
       obj_value = &it->value;
 
+  ossia::net::tree_reading reading{*m_device};
   auto node = ossia::net::find_node(m_device->get_root_node(), r.address);
   if(!node)
   {
@@ -2169,6 +2173,7 @@ void oscquery_mirror_protocol::check_crossing(std::string_view address)
   auto it = m_crossing->sent.find(std::string(address));
   if(it == m_crossing->sent.end() || now - it->second.time > crossing_state::crossing_window)
     return;
+  ossia::net::tree_reading reading{*m_device};
   auto node = ossia::net::find_node(m_device->get_root_node(), address);
   auto param = node ? node->get_parameter() : nullptr;
   if(!param || param->value() == it->second.value)
@@ -2201,6 +2206,7 @@ void oscquery_mirror_protocol::arm_reread(
     auto sent = st->sent.find(path);
     if(sent != st->sent.end() && sent->second.time > asked)
       return;
+    ossia::net::tree_reading reading{*m_device};
     auto node = ossia::net::find_node(m_device->get_root_node(), path);
     if(auto param = node ? node->get_parameter() : nullptr)
     {
@@ -2461,6 +2467,7 @@ bool oscquery_mirror_protocol::on_WSMessage(
                 continue;
               listen_value_arrived(path);
               note_received(path);
+              ossia::net::tree_reading reading{*m_device};
               auto node = ossia::net::find_node(m_device->get_root_node(), path);
               if(node)
               {

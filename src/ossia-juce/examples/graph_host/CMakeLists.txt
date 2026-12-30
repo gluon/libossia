@@ -5,7 +5,7 @@
 # example in an AudioProcessorGraph, published by one graph_server under /bol
 # and /verre. A console program, on the default audio output.
 
-juce_add_console_app(OssiaJuceGraphHost VERSION 0.2.2 PRODUCT_NAME "ossia-juce graph host")
+juce_add_console_app(OssiaJuceGraphHost VERSION 0.2.3 PRODUCT_NAME "ossia-juce graph host")
 juce_generate_juce_header(OssiaJuceGraphHost)
 target_sources(OssiaJuceGraphHost PRIVATE
   GraphHost.cpp

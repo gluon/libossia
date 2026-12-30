@@ -1,0 +1,126 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?>
+<?xml-stylesheet href="./_c74_ref.xsl" type="text/xsl"?>
+
+<c74object name="ossia.monitor" module="Ossia" category="Ossia">
+
+	<digest>
+		Follow the changes of a part of the namespace
+	</digest>
+
+	<description>
+		<o>ossia.monitor</o> sends a message when a node or a parameter that matches an address appears, goes away or changes its name.
+	</description>
+
+	<discussion>
+		Known limit: the message does not say which change it was. Every change comes out as <m>monitor</m> parameter created and the address, for a node removed or renamed too. The <m>namespace_changed</m> message of <o>ossia.device</o> and <o>ossia.client</o> tells them apart (see their <at>notify</at> attribute).<br/>The attributes of this object are kept and not used: the changes are not filtered by them.
+	</discussion>
+
+	<!--METADATA-->
+	<metadatalist>
+		<metadata name="author">Ossia</metadata>
+		<metadata name="tag">Ossia</metadata>
+		<metadata name="tag">Network</metadata>
+		<metadata name="tag">Query</metadata>
+		<metadata name="tag">Exploration</metadata>
+	</metadatalist>
+
+	<!--INLETS-->
+	<inletlist>
+		<inlet id="0" name="Messages" type="any">
+			<digest>monitor, and an address</digest>
+			<description>monitor, and an address</description>
+		</inlet>
+	</inletlist>
+
+	<!--OUTLETS-->
+	<outletlist>
+		<outlet id="0" name="Changes" type="any">
+			<digest>The changes of the namespace</digest>
+			<description><m>monitor</m> parameter created and the address of the node, at each change that matches (see the discussion).</description>
+		</outlet>
+	</outletlist>
+
+	<!--ARGUMENTS-->
+	<objarglist>
+	</objarglist>
+
+	<!--METHODS-->
+	<methodlist>
+		<method name="monitor">
+			<arglist>
+				<arg name="address" type="symbol" optional="0"/>
+			</arglist>
+			<digest>
+				Follow the changes at an address
+			</digest>
+			<description>
+				The address is relative (<m>synth/gain</m>, from the <o>ossia.model</o> or the device of the patcher), absolute (<m>/synth/gain</m>, from the root of the device) or global (<m>mydevice:/synth/gain</m>), and may hold wildcards (<m>/synth/*</m>). At least one node must match when the message comes: its device is the one followed. The new address takes the place of the one before; <m>monitor</m> with an address that matches nothing stops.
+			</description>
+		</method>
+	</methodlist>
+
+	<!--ATTRIBUTES-->
+	<attributelist>
+		<attribute name="depth" get="1" set="1" type="int" size="1">
+			<digest>
+				Kept, not used
+			</digest>
+			<description>
+				The object keeps this attribute and does not use it.
+			</description>
+		</attribute>
+
+		<attribute name="type" get="1" set="1" type="symbol" size="1">
+			<digest>
+				Kept, not used
+			</digest>
+			<description>
+				The object keeps this attribute and does not use it.
+			</description>
+		</attribute>
+
+		<attribute name="tags" get="1" set="1" type="symbol" size="1">
+			<digest>
+				Kept, not used
+			</digest>
+			<description>
+				The object keeps this attribute and does not use it.
+			</description>
+		</attribute>
+
+		<attribute name="mode" get="1" set="1" type="symbol" size="1">
+			<digest>
+				Kept, not used
+			</digest>
+			<description>
+				The object keeps this attribute and does not use it.
+			</description>
+		</attribute>
+
+		<attribute name="visible" get="1" set="1" type="int" size="1">
+			<digest>
+				Kept, not used
+			</digest>
+			<description>
+				The object keeps this attribute and does not use it.
+			</description>
+		</attribute>
+
+		<attribute name="terminal" get="1" set="1" type="int" size="1">
+			<digest>
+				Kept, not used
+			</digest>
+			<description>
+				The object keeps this attribute and does not use it.
+			</description>
+		</attribute>
+	</attributelist>
+
+	<!--SEEALSO-->
+	<seealsolist>
+		<seealso name="ossia.device"/>
+		<seealso name="ossia.explorer"/>
+		<seealso name="ossia.search"/>
+	</seealsolist>
+
+</c74object>

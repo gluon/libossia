@@ -1,10 +1,12 @@
 
+#include <ossia/detail/base64.hpp>
 #include <ossia/network/sockets/encoding.hpp>
 
 #include "include_catch.hpp"
 
 #include <cstring>
 #include <string>
+#include <utility>
 #include <vector>
 
 // Helper: encode via buffer API and return as string
@@ -152,6 +154,76 @@ TEST_CASE("ascii85_roundtrip_binary", "ascii85_roundtrip_binary")
   using E = ossia::net::encoding;
   std::string bin = {'\x00', '\x01', '\x80', '\xFF', '\xFE', '\x7F', '\x42', '\x00'};
   REQUIRE(roundtrip(E::ascii85, bin) == bin);
+}
+
+// Runs of zero bytes are encoded with the 'z' shorthand: one character stands
+// for four zero bytes. Decoding therefore *expands* by 4x, and the decode
+// buffer must be sized for that -- sizing it at 4/5 of the input (as if
+// ascii85 always shrank) overflowed the output buffer on the way back.
+TEST_CASE("ascii85_zero_runs_roundtrip", "ascii85_zero_runs_roundtrip")
+{
+  using E = ossia::net::encoding;
+  for(std::size_t n : {4u, 8u, 12u, 16u, 20u, 64u, 100u, 1024u})
+  {
+    std::string zeros(n, '\0');
+    auto encoded = enc(E::ascii85, zeros);
+    // Every full zero group must have collapsed to a single 'z'
+    REQUIRE(encoded == std::string(n / 4, 'z'));
+    REQUIRE(dec(E::ascii85, encoded) == zeros);
+    REQUIRE(roundtrip(E::ascii85, zeros) == zeros);
+  }
+}
+
+TEST_CASE("ascii85_decode_all_z", "ascii85_decode_all_z")
+{
+  using E = ossia::net::encoding;
+  // Hand-written worst case: an input made only of the 'z' shorthand, which
+  // is the maximum possible expansion (4 output bytes per input character).
+  for(std::size_t n : {1u, 2u, 3u, 17u, 256u})
+  {
+    auto decoded = dec(E::ascii85, std::string(n, 'z'));
+    REQUIRE(decoded == std::string(4 * n, '\0'));
+    // The advertised bound must actually cover it
+    REQUIRE(ossia::net::max_decoded_size(E::ascii85, n) >= decoded.size());
+  }
+}
+
+TEST_CASE("ascii85_zero_runs_mixed", "ascii85_zero_runs_mixed")
+{
+  using E = ossia::net::encoding;
+  // Zero runs interleaved with data, and lengths that are not a multiple of 4
+  std::string mixed;
+  mixed += std::string(16, '\0');
+  mixed += "abc";
+  mixed += std::string(8, '\0');
+  mixed += "\xFF\x01";
+  mixed += std::string(12, '\0');
+  REQUIRE(roundtrip(E::ascii85, mixed) == mixed);
+
+  // Same payload shifted by 1..3 bytes so that the zero runs land on every
+  // possible alignment relative to the 4-byte grouping.
+  for(int shift = 1; shift <= 3; shift++)
+  {
+    std::string shifted = std::string(shift, 'A') + mixed;
+    REQUIRE(roundtrip(E::ascii85, shifted) == shifted);
+  }
+}
+
+TEST_CASE("ascii85_roundtrip_all_lengths", "ascii85_roundtrip_all_lengths")
+{
+  using E = ossia::net::encoding;
+  // Every length from 0 to 64, for three payload shapes: all-zero (max
+  // expansion on decode), all-0xFF (max expansion on encode), and a pattern.
+  for(std::size_t n = 0; n <= 64; n++)
+  {
+    REQUIRE(roundtrip(E::ascii85, std::string(n, '\0')) == std::string(n, '\0'));
+    REQUIRE(roundtrip(E::ascii85, std::string(n, '\xFF')) == std::string(n, '\xFF'));
+
+    std::string pattern;
+    for(std::size_t i = 0; i < n; i++)
+      pattern.push_back(char(i * 37 + (i % 5 == 0 ? 0 : 1)));
+    REQUIRE(roundtrip(E::ascii85, pattern) == pattern);
+  }
 }
 
 // ---- Intel HEX ----
@@ -328,4 +400,24 @@ TEST_CASE("encoding_single_byte", "encoding_single_byte")
     REQUIRE(roundtrip(e, std::string(1, '\x00')) == std::string(1, '\x00'));
     REQUIRE(roundtrip(e, std::string(1, '\xFF')) == std::string(1, '\xFF'));
   }
+}
+
+TEST_CASE("ossia::base64 strings: RFC 4648 vectors and the end of the data", "[encoding]")
+{
+  const std::pair<std::string, std::string> vectors[]
+      = {{"", ""},         {"f", "Zg=="},         {"fo", "Zm8="},
+         {"foo", "Zm9v"},  {"foob", "Zm9vYg=="},  {"fooba", "Zm9vYmE="},
+         {"foobar", "Zm9vYmFy"}};
+  for(const auto& [plain, coded] : vectors)
+  {
+    CHECK(ossia::base64_encode(plain) == coded);
+    CHECK(ossia::base64_decode(coded) == plain);
+  }
+  CHECK(ossia::base64_decode("Zm9v=Zm9v") == "foo");
+  CHECK(ossia::base64_decode("Zm9v\nZm9v") == "foo");
+
+  std::string bytes;
+  for(int i = 0; i < 1000; i++)
+    bytes += char(i * 37);
+  CHECK(ossia::base64_decode(ossia::base64_encode(bytes)) == bytes);
 }

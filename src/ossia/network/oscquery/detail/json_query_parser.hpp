@@ -214,6 +214,7 @@ struct json_query_answerer
       Protocol& proto, const typename Protocol::connection_handler& hdl,
       const rapidjson::Document& doc)
   {
+    ossia::net::tree_reading reading{proto.get_device()};
     auto nodes = nodes_of(proto, doc);
 
     // Under the lock of the clients, as in open_osc_sender: stop() frees them
@@ -237,6 +238,7 @@ struct json_query_answerer
       Protocol& proto, const typename Protocol::connection_handler& hdl,
       const rapidjson::Document& doc)
   {
+    ossia::net::tree_reading reading{proto.get_device()};
     auto nodes = nodes_of(proto, doc);
 
     // Under the lock of the clients, as handle_listen

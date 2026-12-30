@@ -4,6 +4,7 @@
 #include <ossia/protocols/socketio/socketio_server.hpp>
 
 #include <ossia/detail/json.hpp>
+#include <ossia/network/sockets/listen_port.hpp>
 
 #include <boost/asio/dispatch.hpp>
 #include <boost/asio/ip/v6_only.hpp>
@@ -500,18 +501,21 @@ void socketio_server::listen(uint16_t port)
   if(ec)
     return;
 
-  m_acceptor.set_option(boost::asio::socket_base::reuse_address(true), ec);
+  ossia::net::set_own_port(m_acceptor, ec);
   m_acceptor.set_option(boost::asio::ip::v6_only(false), ec);
 
   m_acceptor.bind(endpoint, ec);
   if(ec)
   {
+    const bool held = ossia::net::port_is_held(ec);
     m_acceptor.close(ec);
+    if(held)
+      return;
     endpoint = boost::asio::ip::tcp::endpoint{boost::asio::ip::tcp::v4(), port};
     m_acceptor.open(endpoint.protocol(), ec);
     if(ec)
       return;
-    m_acceptor.set_option(boost::asio::socket_base::reuse_address(true), ec);
+    ossia::net::set_own_port(m_acceptor, ec);
     m_acceptor.bind(endpoint, ec);
     if(ec)
       return;

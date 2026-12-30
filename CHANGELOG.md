@@ -4,6 +4,106 @@ All notable changes to **ossia-prism**, the Max package built from this reposito
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow [Semantic Versioning](https://semver.org/) as `UPSTREAM+prism.N`: the ossia version the package is built from, then the number of the ossia-prism release on top of it.
 
+## [2.1.0+prism.28] - 2026-12-30
+
+A node can be removed while a client uses it. On Windows, a TCP port has one
+server, and libossia starts Winsock itself. Two defects of `ossia.cue` and
+`ossia.router` corrected, and the documentation of the Max package, in Max.
+
+### Behavior changes
+
+- Windows: a server given a TCP port another program or server listens on gets
+  an error, where both listened and a client reached either. That is the
+  WebSocket and HTTP port of the OSCQuery servers and the TCP server of OSC; the
+  Socket.IO server, which reports no error, then listens nowhere. macOS and
+  Linux did so already. The option is that of ossia (`02449659ace`), here for
+  the three servers.
+- Windows, built with MSVC: libossia calls `WSAStartup` where it first makes
+  what opens a socket (`ossia::net::start_winsock()`), once, and never
+  `WSACleanup`. In a DLL, neither its load nor its unload touches Winsock. A
+  program that calls `WSAStartup` itself has nothing to change: Windows counts.
+
+### Added
+
+- Reference pages of `ossia.assert`, `ossia.cue`, `ossia.equals`,
+  `ossia.monitor`, `ossia.router` and `ossia.search`.
+- Help patchers of `ossia.cue` and `ossia.equals`.
+- Reference pages, what the objects had and their pages did not: `get` of
+  `ossia.parameter`, `ossia.remote`, `ossia.model` and `ossia.view`; `set` of
+  `ossia.model` and `ossia.view`; `namespace`, `preset` and `reset` of
+  `ossia.view`; `@deferset` of `ossia.remote`; `@feedback` of `ossia.client`;
+  `get`, `help`, `osc`, `send_all_values`, `enable_buffering`, `send_buffer`,
+  `register`, `@savebi`, `@saveget` and `@saveset` of `ossia.device`; `@type`,
+  `@terminal`, `@scope` and `@insensitive` of `ossia.fuzzysearch`; `@type`,
+  `@terminal`, `@depth`, `@sort` and `@format` of `ossia.explorer`.
+- `spec/` 1.4.0: rule R19, a call is sent, every call. A client has two
+  gestures, and its host chooses: it writes a setting (the last value of a tick,
+  a repeat may be filtered) or calls a function (each call leaves, in order, two
+  identical ones included, none merged within a tick, whatever the types of the
+  arguments). The tree does not tell a function from a write-only setting. A
+  server gives its host each message a function receives. Six `client/r19-*`
+  frames and six `server/r19-*` frames, a client step `call`, a host step
+  `expect_calls` and the needs `client.call` and `host.calls` in the format of
+  the frames. Nothing changes in the servers nor in the client
+  of this repository, which pass them.
+- `tests/Max/check_docs.py`: each external has its reference page and its help,
+  and the launcher opens each patcher of `examples/`. Without Max.
+
+### Fixed
+
+- A server no longer crashes when its host removes a node, or its parameter,
+  while a client writes to it or reads it (OSC, Minuit, OSCQuery over UDP, HTTP
+  and WebSocket), nor a mirror when values arrive for a node it removes. The
+  thread that handles a message declares that it reads the tree
+  (`ossia::net::tree_reading`); what is removed meanwhile leaves the tree, and
+  its observers are told, at once, but its memory is freed after the message.
+  Neither thread waits for the other. The callback of a removed parameter may
+  still end, for a message that came before the removal, when the removal
+  returns. The nodes of MIDI and Phidgets devices are freed at once, as before.
+- Windows, built with MSVC: in a program that does not call `WSAStartup`, the
+  asio OSCQuery server, the WebSocket client, the mirror and the resolution of
+  names work, where every socket failed with the error 10093. The server of the
+  C API did not fail: oscpack starts Winsock for it. ossia had kept asio from
+  starting Winsock while a DLL loads, which could block its host, and started it
+  in `ossia::context` (2018, `cb8f3666ded`); that call went with a build fix
+  (2021, `a368ac8f737`).
+- `ossia.cue`: Max no longer freezes when a node is created in the device after
+  the recall of a cue that holds nothing (`Init` before `update Init`, a name
+  that does not exist) or after `selection/remove /`.
+  `namespace_selection::on_node_created` never left its loop. A node created
+  below a selected one joins the selection, at any depth.
+- `ossia.router`: an address with wildcards takes its messages (`/track.*`,
+  `/track.{1..3}`, `/t?rack`), where it took none. An address without wildcard
+  is compared as it is written: `/track.1` no longer takes `/trackx1`, and
+  `/a+b` takes `/a+b`. What comes out has not changed: the rest of the address,
+  without its first `/`.
+- `ossia.router` without an argument: an address sent to its right inlet is that
+  of its left outlet. It was written out of the memory of the object.
+- Extras menu, `ossia-prism examples`: it opens the seven example patchers of
+  the package, where it opened the three of `ossia.v8connector`. Nothing in Max
+  led to `ossia.panel.maxpat`.
+- `ascii85` decoding (`Protocol.http`, the encodings of the sockets): an encoded
+  run of zeroes was decoded into too small a buffer, and written past its end.
+  The bound and its tests are those of ossia (`25748d01271`).
+- The reference page of `ossia.fuzzysearch` said it was that of
+  `ossia.parameter`.
+
+### Known issues
+
+Read in the code of the externals while writing their pages, present in ossia
+too, not fixed here. The pages say them.
+
+- `ossia.monitor`: every change comes out as `parameter created`, a node removed
+  or renamed too, and its attributes filter nothing.
+- `ossia.device`: `enable_buffering` and `send_buffer` act on the first protocol
+  whatever the index, and their errors do not reach the Max console.
+- `ossia.fuzzysearch`: `@insensitive 1` makes the search tell capital letters
+  from small ones; `@scope Absolute` and `@scope Relative` do not restrict it.
+- `ossia.search`, `ossia.monitor` and `ossia.fuzzysearch`: the attributes typed
+  in the object box are not read.
+- `ossia.cue`: `select` and `selection/grab` do nothing, `select_model` does not
+  change the selection, and the criterion `@visibility` is ignored.
+
 ## [2.1.0+prism.27] - 2026-12-27
 
 The page of another site no longer reaches an OSCQuery server; a test made

@@ -38,7 +38,7 @@ Everything runs on the loopback, `127.0.0.1`, on ports chosen at run time.
 |---|---|
 | `frame` | version of the format: `1` |
 | `id` | the file name without `.json`; starts with the rule, `r04-` |
-| `rule` | `R1` to `R18` |
+| `rule` | `R1` to `R19` |
 | `title` | what the frame checks, one sentence |
 | `role` | `server` or `client`: what the implementation is |
 | `kind` | absent for a rule; `case` for one precise situation in which implementations were found to differ; `observation` for a frame that records and judges nothing; `manual` for a frame no runner can replay alone |
@@ -63,9 +63,9 @@ A flat object: OSC address, then the attributes of the parameter there. Containe
 }
 ```
 
-- `TYPE`: `f` float, `i` integer, `T` or `F` boolean (the value says which), `s` string, `I` impulse (a parameter with no value, triggered by a message).
+- `TYPE`: `f` float, `i` integer, `T` or `F` boolean (the value says which), `s` string, `I` impulse (a parameter with no value, triggered by a message). A function (R19) has `ACCESS` 2, no `VALUE`, and one type tag per argument: `ff`, `fis`.
 - `ACCESS`: 1 read only, 2 write only, 3 both.
-- `VALUE`, `RANGE`, `CLIPMODE`, `DESCRIPTION`: as in the proposal. Frames give a `RANGE` to every number, since some implementations cannot declare a number without one, and write values inside it.
+- `VALUE`, `RANGE`, `CLIPMODE`, `DESCRIPTION`: as in the proposal. Frames give a `RANGE` to every number, the arguments of a function apart, since some implementations cannot declare a number without one, and write values inside it.
 
 In a `server` frame the adapter builds these parameters in the implementation; how the implementation then describes them in its own tree is its business, and frames do not depend on it. In a `client` frame the device serves the tree as OSCQuery JSON with `FULL_PATH` and `CONTENTS` added, and every attribute of a parameter exactly as written, so that a frame can serve an unusual node.
 
@@ -128,6 +128,7 @@ Where a frame compares a `VALUE`, it accepts the array of the proposal, `{"VALUE
 | `expect_stays` | `address`, `value`, `for_ms` | It sees this value and no other |
 | `pulse` | `address` | It triggers an impulse |
 | `expect_pulses` | `address`, `count`, `within_ms` | The application saw the impulse triggered that many times since the start, no more. To use before any `pulse` of the host: whether its own pulses count is the adapter's business |
+| `expect_calls` | `address`, `calls`, `within_ms` | The application received exactly these calls of a function since the start, in this order: `calls` is a list of lists of arguments, `[]` for a call without argument (needs `host.calls`) |
 | `touch` | `address`, `value` | A user moves the control to this value and holds it (needs `host.touch`) |
 | `rename` | `from`, `to` | A node gets another name under the same parent (needs `host.rename`) |
 | `remove` | `address` | (needs `host.remove`) |
@@ -176,7 +177,8 @@ Requests and text frames are consumed by the expectation that matches them, one 
 | `connect` | | The application connects the client to the device and waits until it has the tree. The client listens to nothing yet |
 | `listen` | `address` | It asks for the values of this address |
 | `bind` | `address` | The application binds the address to a control of its host, the way a user does: a control that writes the leaf, and that follows it if the client follows values (needs `client.bind`) |
-| `set` | `address`, `value` | It writes a value |
+| `set` | `address`, `value` | It writes a setting: the client may filter a repeat, and send only the last value of a tick (R2, R19) |
+| `call` | `address`, `arguments` | It calls a function (R19) with these arguments, of the types its `TYPE` gives: 1 for an `f` is a float; `[]` for none (needs `client.call`) |
 | `expect` | `address`, `value`, `within_ms` | It sees this value |
 | `disconnect` | | It closes the connection |
 
@@ -223,8 +225,10 @@ A frame lists in `needs` what it cannot do without. A runner whose adapter canno
 | `host.touch` | the application can say a user holds a control |
 | `host.rename`, `host.remove`, `host.add` | the application can change the tree while the server runs |
 | `host.deferred_writes` | the application can apply the writes of clients itself, later |
+| `host.calls` | the application sees every message a function receives, one by one |
 | `host.interval` | the server sends at most one value of a parameter per interval of time, and the application sets that interval |
 | `client.udp` | the client writes over UDP when the server offers it; an adapter may have to set its client so |
+| `client.call` | the application can call a function through the client, and not only write a setting: the step, `call` or `set`, says which it does, the tree does not |
 | `client.bind` | the application binds an address to a control of its host, as `bind` says; a client that writes and follows no value binds this way, and cannot `listen` |
 
 ## Results

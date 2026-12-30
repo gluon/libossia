@@ -126,6 +126,87 @@
 				Sending the <m>set</m> message followed by a node address and value will set the node to the value specified as argument
 			</description>
 		</method>
+
+		<method name="get">
+			<arglist>
+				<arg name="attribute" type="symbol" optional="0"/>
+			</arglist>
+			<digest>
+				Output the protocols, the clients or an attribute
+			</digest>
+			<description>
+				<m>get</m> protocols outputs <m>protocols</m> and the number of protocols the device is exposed with, then for each one <m>protocol</m>, its index, its name and its ports, with the address it sends to before them for OSC and Minuit. <m>get</m> oscquery_clients outputs <m>oscquery_clients_size</m> and the number of connected OSCQuery clients, then for each one <m>oscquery_clients</m>, its IP address and its OSC port. <m>get</m> followed by global_address (the full address), description, tags, invisible, priority, recall_safe or zombie outputs that attribute of the device.
+			</description>
+		</method>
+
+		<method name="help">
+			<arglist/>
+			<digest>
+				Print the options of the protocols
+			</digest>
+			<description>
+				Prints in the Max console the protocols and their options, as <m>expose</m> without an argument.
+			</description>
+		</method>
+
+		<method name="osc">
+			<arglist>
+				<arg name="address" type="symbol" optional="0"/>
+				<arg name="values" type="list" optional="1"/>
+			</arglist>
+			<digest>
+				Send an OSC message without a parameter
+			</digest>
+			<description>
+				Sends the address and the values as they are to every protocol the device is exposed with, whether a parameter has that address or not.
+			</description>
+		</method>
+
+		<method name="send_all_values">
+			<arglist/>
+			<digest>
+				Send every value again over OSC
+			</digest>
+			<description>
+				Sends the present value of every parameter of the device to the targets of its <m>expose</m> osc. The other protocols receive nothing.
+			</description>
+		</method>
+
+		<method name="enable_buffering">
+			<arglist>
+				<arg name="index" type="int" optional="0"/>
+				<arg name="on" type="int" optional="0"/>
+			</arglist>
+			<digest>
+				Keep the OSC messages instead of sending them
+			</digest>
+			<description>
+				With <m>enable_buffering</m> 0 1, the values for the first protocol of the device, which must be OSC, are kept until <m>send_buffer</m>. <m>enable_buffering</m> 0 0 sends them at once again; what was kept waits for <m>send_buffer</m>. Known limit: whatever the index, the first protocol is the one set. An error is not written in the Max console.
+			</description>
+		</method>
+
+		<method name="send_buffer">
+			<arglist>
+				<arg name="index" type="int" optional="0"/>
+			</arglist>
+			<digest>
+				Send the OSC messages kept
+			</digest>
+			<description>
+				<m>send_buffer</m> 0 sends in one OSC bundle what <m>enable_buffering</m> kept, and forgets it. Same limit on the index.
+			</description>
+		</method>
+
+		<method name="register">
+			<arglist/>
+			<digest>
+				Register the objects of the patcher again
+			</digest>
+			<description>
+				Registers again the ossia objects of this patcher and of those below it. Max does it when a patcher opens: this is for objects made by a script, or that did not find their node.
+			</description>
+		</method>
+
 	</methodlist>	
 
 	<!--ATTRIBUTES-->
@@ -201,6 +282,33 @@
 			</digest>
 			<description>
 				The <a>trim_address</a> attribute sets whether the address is output as a relative or absolute path
+			</description>
+		</attribute>
+
+		<attribute name="savebi" get="1" set="1" type="int" size="1">
+			<digest>
+				Save the bi parameters in a preset
+			</digest>
+			<description>
+				1 (default): the <m>preset save</m> message of this object writes the parameters whose <at>mode</at> is bi. 0: it leaves them out.
+			</description>
+		</attribute>
+
+		<attribute name="saveget" get="1" set="1" type="int" size="1">
+			<digest>
+				Save the get parameters in a preset
+			</digest>
+			<description>
+				1: the <m>preset save</m> message of this object writes the parameters whose <at>mode</at> is get. 0 (default): it leaves them out.
+			</description>
+		</attribute>
+
+		<attribute name="saveset" get="1" set="1" type="int" size="1">
+			<digest>
+				Save the set parameters in a preset
+			</digest>
+			<description>
+				1: the <m>preset save</m> message of this object writes the parameters whose <at>mode</at> is set. 0 (default): it leaves them out.
 			</description>
 		</attribute>
 

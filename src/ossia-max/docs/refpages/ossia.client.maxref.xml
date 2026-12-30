@@ -224,6 +224,15 @@
 			</description>
 		</attribute>
 
+		<attribute name="feedback" get="1" set="1" type="int" size="1">
+			<digest>
+				Send the changes made here to the server
+			</digest>
+			<description>
+				1 (default): a value changed in this Max leaves for the server. 0: nothing that changes here is sent, and the values of the server still arrive. For a client connected over OSCQuery.
+			</description>
+		</attribute>
+
 	</attributelist>	
 
 	<!--SEEALSO-->

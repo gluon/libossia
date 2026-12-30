@@ -20,6 +20,10 @@ ossia_add_test(FilterTest   "${CMAKE_CURRENT_SOURCE_DIR}/Network/FilterTest.cpp"
 ossia_add_test(FuzzyTest    "${CMAKE_CURRENT_SOURCE_DIR}/Network/FuzzyTest.cpp")
 ossia_add_test(WSLoggerTest "${CMAKE_CURRENT_SOURCE_DIR}/Network/WSLogger.cpp")
 
+# Max-independent part of ossia.router (ossia-max): the addresses it takes
+ossia_add_test(RouterAddressTest "${CMAKE_CURRENT_SOURCE_DIR}/Network/RouterAddressTest.cpp")
+target_include_directories(ossia_RouterAddressTest PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../src/ossia-max/src")
+
 # The last value of each slot from one thread to another, and a cap per key on
 # the values sent: ossia/detail/last_value_mailbox.hpp and rate_cap.hpp
 ossia_add_test(LastValueMailboxTest "${CMAKE_CURRENT_SOURCE_DIR}/Detail/LastValueMailboxTest.cpp")
@@ -191,6 +195,8 @@ if(OSSIA_PROTOCOL_OSCQUERY)
     ossia_add_test(ServusWindowsTest "${CMAKE_CURRENT_SOURCE_DIR}/Network/ServusWindowsTest.cpp")
     set_tests_properties(ossia_target_ServusWindowsTest PROPERTIES SKIP_RETURN_CODE 4)
   endif()
+  # A node or its parameter removed by the host while a client uses it
+  ossia_add_test(RemoveWhileReadTest "${CMAKE_CURRENT_SOURCE_DIR}/Network/RemoveWhileReadTest.cpp")
   # A LISTEN or IGNORE whose DATA is not a string, from any peer
   ossia_add_test(ReproListenDataTest "${CMAKE_CURRENT_SOURCE_DIR}/Network/ReproListenDataTest.cpp")
   # set_apply_access on the two servers, on and off
@@ -202,6 +208,29 @@ if(OSSIA_PROTOCOL_OSCQUERY)
   # A server given port 0 says the ports it took; with OSSIA_DNSSD, announces
   # on the local network for a few seconds
   ossia_add_test(OSCQueryPortZeroTest "${CMAKE_CURRENT_SOURCE_DIR}/Network/OSCQueryPortZeroTest.cpp")
+  # A TCP port has one server: a second one is told it is in use
+  ossia_add_test(PortInUseTest "${CMAKE_CURRENT_SOURCE_DIR}/Network/PortInUseTest.cpp")
+  # libossia starts Winsock itself, when it is first used and not when it is
+  # loaded: programs of their own, without the WSAStartup of the other tests.
+  # A static libossia: with a DLL, the asio of the program itself starts it.
+  if(MSVC AND OSSIA_STATIC)
+    add_executable(ossia_WinsockTest "${CMAKE_CURRENT_SOURCE_DIR}/Network/WinsockTest.cpp")
+    target_compile_options(ossia_WinsockTest PRIVATE ${OSSIA_COMPILE_OPTIONS})
+    target_link_libraries(ossia_WinsockTest PRIVATE ${OSSIA_LINK_OPTIONS} ossia)
+    foreach(_use classic asio resolve websocket mirror context)
+      add_test(NAME ossia_target_WinsockTest_${_use} COMMAND ossia_WinsockTest ${_use})
+    endforeach()
+
+    add_library(ossia_WinsockDll MODULE "${CMAKE_CURRENT_SOURCE_DIR}/Network/WinsockDll.cpp")
+    target_compile_options(ossia_WinsockDll PRIVATE ${OSSIA_COMPILE_OPTIONS})
+    target_link_libraries(ossia_WinsockDll PRIVATE ${OSSIA_LINK_OPTIONS} ossia)
+    add_executable(ossia_WinsockDllTest "${CMAKE_CURRENT_SOURCE_DIR}/Network/WinsockDllTest.cpp")
+    add_dependencies(ossia_WinsockDllTest ossia_WinsockDll)
+    foreach(_server asio classic)
+      add_test(NAME ossia_target_WinsockDllTest_${_server}
+               COMMAND ossia_WinsockDllTest $<TARGET_FILE:ossia_WinsockDll> ${_server})
+    endforeach()
+  endif()
   # The ossia-juce module, without a host
   if(OSSIA_JUCE)
     add_subdirectory(Juce)
@@ -255,11 +284,9 @@ if(OSSIA_PROTOCOL_OSCQUERY)
   # The frames of spec/frames, replayed against the two servers and the mirror.
   # The test reads spec/frames and tests/Network/SpecFramesKnown.json from the
   # root of the repository, where ctest runs it
-  if(NOT WIN32)
-    ossia_add_test(SpecFramesTest "${CMAKE_CURRENT_SOURCE_DIR}/Network/SpecFramesTest.cpp")
-    set_tests_properties(ossia_target_SpecFramesTest PROPERTIES
-        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/..")
-  endif()
+  ossia_add_test(SpecFramesTest "${CMAKE_CURRENT_SOURCE_DIR}/Network/SpecFramesTest.cpp")
+  set_tests_properties(ossia_target_SpecFramesTest PROPERTIES
+      WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/..")
   # The mirror on the command line, to check it against another server
   add_executable(ossia_MirrorProbe "${CMAKE_CURRENT_SOURCE_DIR}/Network/MirrorProbe.cpp")
   target_compile_options(ossia_MirrorProbe PUBLIC ${OSSIA_COMPILE_OPTIONS})

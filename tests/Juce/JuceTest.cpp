@@ -38,6 +38,51 @@ bool near(float a, float b)
 {
   return std::abs(a - b) < 1e-3f;
 }
+
+// The page of another site reads nothing and writes nothing of `gain`, that a
+// server publishes at `path`; a program and a page of this machine do both
+void check_web_pages(uint16_t port, const std::string& path, juce::AudioParameterFloat& gain)
+{
+  const std::string foreign = "Origin: http://attacker.example\r\n";
+  const std::string local = "Origin: http://localhost:8000\r\n";
+  const std::string null = "Origin: null\r\n";
+
+  // Over HTTP: refused, the tree as one value, and nothing of it in the answer
+  for(const auto& target : {std::string{"/"}, path, path + "?VALUE", std::string{"/?HOST_INFO"}})
+  {
+    INFO(target);
+    const auto r = http_get(port, target, 3000, foreign);
+    CHECK(r.status == 403);
+    CHECK(r.body.find("FULL_PATH") == std::string::npos);
+    CHECK(r.body.find("VALUE") == std::string::npos);
+    CHECK(http_get(port, target).status == 200);
+    CHECK(http_get(port, target, 3000, local).status == 200);
+    CHECK(http_get(port, target, 3000, null).status == 200);
+  }
+
+  // Over the WebSocket: refused; where it opens, its value is written
+  for(const auto& headers : {foreign, null})
+  {
+    INFO(headers);
+    const float before = gain.get();
+    ws_client page;
+    CHECK(!page.connect(port, headers));
+    CHECK(page.status == 403);
+    if(page.open)
+      page.write(path, before - 10.f);
+    run_for(300);
+    CHECK(near(gain.get(), before));
+  }
+
+  // The server goes on: a page of this machine writes, then a program
+  ws_client page, program;
+  REQUIRE(page.connect(port, local));
+  page.write(path, -12.f);
+  CHECK(run_until({&page}, [&] { return near(gain.get(), -12.f); }));
+  REQUIRE(program.connect(port));
+  program.write(path, -24.f);
+  CHECK(run_until({&page, &program}, [&] { return near(gain.get(), -24.f); }));
+}
 }
 
 TEST_CASE("The tree: a node per parameter, its type, range, access and description", "[tree]")
@@ -243,6 +288,29 @@ TEST_CASE("A value written by a client is applied as a gesture", "[write]")
   c.write("/mode", "zzz");
   run_until({&c}, [] { return false; }, 300);
   CHECK(p.mode->getIndex() == 2);
+}
+
+TEST_CASE("Web pages: that of another site neither reads nor writes a plugin", "[origin]")
+{
+  juce::ScopedJuceInitialiser_GUI juce;
+  test_processor p;
+  p.oscquery.start();
+  REQUIRE(p.oscquery.running());
+  check_web_pages(p.oscquery.ws_port(), "/gain", *p.gain);
+}
+
+TEST_CASE("Web pages: that of another site neither reads nor writes a host", "[origin]")
+{
+  juce::ScopedJuceInitialiser_GUI juce;
+  test_processor p;
+  ossia::juce::options o;
+  o.name = "origin test";
+  ossia::juce::graph_server server{o};
+  REQUIRE(server.add(p, "bol") == "/bol");
+  server.start();
+  REQUIRE(server.running());
+  check_web_pages(server.ws_port(), "/bol/gain", *p.gain);
+  server.remove(p);
 }
 
 TEST_CASE("Values written before the message thread runs: the last one, in one gesture", "[burst]")

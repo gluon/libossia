@@ -62,6 +62,7 @@ With the `ossia` package for Max:
 | The same, on Windows | The mDNS announcement needs the Bonjour service. Without it, give the server fixed ports (`options`, [plugin.md](plugin.md)) and add it by `host:port` in the client. |
 | The same, on Linux | The announcement goes through Avahi: `avahi-daemon` must run, and `libavahi-client-dev` must have been installed before the first configure. |
 | The same, from another machine | A firewall refuses the ports. On macOS, allow the standalone or the DAW when the system asks. |
+| A web page gets 403, or its WebSocket does not open | The page comes from another site, or from a file: serve it from this machine, `http://localhost:8000` ([plugin.md](plugin.md#web-pages)). |
 | `curl` prints nothing | Nothing listens on that port: the ports are chosen at each start, take those the program printed last. |
 | A write changes nothing | The node is read only (`ACCESS` 1): an output parameter such as a meter. A value out of its range is clipped to it. |
 | In REAPER, a value a client writes is not recorded, or goes back to the envelope of the parameter | The window of the plugin is closed: [Known issues](../README.md#known-issues) gives the setting. |

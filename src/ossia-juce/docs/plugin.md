@@ -134,6 +134,20 @@ ossia::juce::parameter_server oscquery{*this, {.name = "My Gain", .ws_port = 567
 
 `name()`, `osc_port()` and `ws_port()` say what a running server uses.
 
+## Web pages
+
+A browser lets the page of any site open a WebSocket to `127.0.0.1`. The server of a plugin, and that of a host (`graph_server`), look at where a page comes from:
+
+| What asks | Over HTTP | Over the WebSocket |
+|---|---|---|
+| a program that is not a browser: OSCQuery Inspector, Max, TouchDesigner, PRISM Automation, `curl` | answered | opens |
+| a page served from this machine or its local network, `http://localhost:8000` | answered | opens |
+| a page of an application, `app://`, or `file://` in the `jweb` of Max on macOS | answered | opens |
+| a page whose origin is `null`: opened from a file in a browser, but also a frame any site can make | answered | 403 |
+| a page of another site, or served under a name of the Internet, that of this machine included | 403 | 403 |
+
+Over HTTP, a request whose `Host` is a name of the Internet is refused too, whatever asks, except the name of this machine for a program. Use the address, the short name or the name in `.local`. The rule is that of libossia, `web_origin.hpp`; the module has no option to change it.
+
 ## The examples
 
 - `examples/gain`: a gain, with `/strike [x, y, v]`, a trigger that plays a click, and a window that shows the publish mode, who publishes, the server, the instance ID and the strikes dropped.
