@@ -4,7 +4,7 @@ All notable changes to **ossia-prism**, the Max package built from this reposito
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow [Semantic Versioning](https://semver.org/) as `UPSTREAM+prism.N`: the ossia version the package is built from, then the number of the ossia-prism release on top of it.
 
-## [2.1.0+prism.28] - 2026-12-29
+## [2.1.0+prism.28] - 2026-12-30
 
 A node can be removed while a client uses it. On Windows, a TCP port has one
 server, and libossia starts Winsock itself. Two defects of `ossia.cue` and

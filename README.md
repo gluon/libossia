@@ -482,7 +482,7 @@ Everything `2.1.0+prism.1` to `2.1.0+prism.28` add to ossia 2.1.0, one line per 
 
 ### Differences from ossia 2.1.0
 
-State on 2026-12-29, `2.1.0+prism.28`; the changes of the Unity package and of the C API are in the [CHANGELOG](CHANGELOG.md). "Fixed" means fixed in ossia-prism, not in ossia.
+State on 2026-12-30, `2.1.0+prism.28`; the changes of the Unity package and of the C API are in the [CHANGELOG](CHANGELOG.md). "Fixed" means fixed in ossia-prism, not in ossia.
 
 Since `2.1.0+prism.14` the base is not ossia 2.1.0 as released but its pull request [ossia#876](https://github.com/ossia/libossia/pull/876): the WebSocket server and client are Boost.Beast, `websocket_server.hpp` and `websocket_client.hpp` are gone, and the sockets speak IPv6, except the OSCQuery server, which listens on IPv4 as in ossia 2.1.0 (a client that came over IPv6 got no values, the OSC side being IPv4; the dual stack stays behind `set_dual_stack`, which nothing of the packages sets). Every difference below is a difference from ossia, not from that branch, and each one is on it with its test; the CHANGELOG, `[2.1.0+prism.14]`, says which of them had to be written again for it.
 
