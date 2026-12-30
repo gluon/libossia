@@ -130,7 +130,7 @@ ossia::juce::parameter_server oscquery{*this, {.name = "My Gain", .ws_port = 567
 
 - `name`: the `NAME` of the server and its mDNS instance. By default, the name of the processor, then `" 2"`, `" 3"`... for the other instances of the same binary running at the same time. A client finds a server by its name: to keep it from one session to the next, keep it in the state and give it back with `set_options()`, as `examples/gain` does.
 - `osc_port` (UDP) and `ws_port` (WebSocket and HTTP): 0 by default, chosen by the system, and announced over mDNS and in `HOST_INFO`. A fixed port is for a client that does not use mDNS, or a machine without it (Windows without the Bonjour service).
-- `start()` throws when a fixed port cannot be listened on.
+- `start()` throws when a fixed port cannot be listened on, a `std::exception` whose `what()` a host can show. The message names the port: `port 5678 (WebSocket and HTTP) is in use by another server or program`. A server that starts by itself (`start_when_used`) writes it to the JUCE log, and does not run; it does not try again.
 
 `name()`, `osc_port()` and `ws_port()` say what a running server uses.
 

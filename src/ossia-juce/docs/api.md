@@ -1,4 +1,4 @@
-# API reference, 0.2.3
+# API reference, 0.2.4
 
 Everything is in `namespace ossia::juce`, declared in `ossia_juce/ossia_juce.h` (with `ossia_juce/ossia_juce_queue.h`). With `juce_generate_juce_header`, `#include <JuceHeader.h>` brings it; otherwise `#include <ossia_juce/ossia_juce.h>`. The threads of each call are in [threads.md](threads.md).
 
@@ -112,7 +112,7 @@ A node whose writes are triggers for the audio thread: `N` = 0 for an impulse, 1
   bool running() const noexcept;
 ```
 
-`start()` starts the plugin's own server now, if it does not run and if the publish setting lets it (never with `publish::no`, nor with `publish::automatic` while a host has mounted the plugin). Throws when a port cannot be listened on. `stop()` stops it: no socket, no announcement; `start()` starts it again.
+`start()` starts the plugin's own server now, if it does not run and if the publish setting lets it (never with `publish::no`, nor with `publish::automatic` while a host has mounted the plugin). Throws when a port cannot be listened on: the message names the port: `port 5678 (WebSocket and HTTP) is in use by another server or program`. `stop()` stops it: no socket, no announcement; `start()` starts it again.
 
 ```cpp
   void set_options(options opts);
@@ -189,7 +189,7 @@ bool mount(juce::AudioProcessor& processor, ossia::net::node_base& under);
 void unmount(juce::AudioProcessor& processor);
 ```
 
-For a host of the same program as the plugin that has a libossia device: builds the parameters and nodes of `processor` under `under`, pushes their values into them, and sends to the plugin what the host's server receives. Call `mount` before the first `prepareToPlay` of the processor: with `publish::automatic`, the plugin's own server then never starts (a server already running stops). false: the processor has no `parameter_server`, or is mounted already. Both change the host's tree on the calling thread, the message thread ([host.md](host.md)).
+For a host of the same program as the plugin that has a libossia device: builds the parameters and nodes of `processor` under `under`, pushes their values into them, and sends to the plugin what the host's server receives. Call `mount` before the first `prepareToPlay` of the processor: with `publish::automatic`, the plugin's own server then never starts (a server already running stops). false: the processor has no `parameter_server`, or is mounted already. Both change the host's tree on the calling thread, the message thread. Clients may write to `processor` and read it while it is unmounted or destroyed, not read it while it is mounted ([host.md](host.md)). `unmount` returns once no message of a client is being applied to `processor`.
 
 ## graph_server
 

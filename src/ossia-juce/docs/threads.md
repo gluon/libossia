@@ -40,4 +40,4 @@ The network and send threads are shared by every server of the binary: ten insta
 
 ## Locks
 
-The module takes no lock the audio thread could wait for. A hook runs on the message thread; it may call `graph_server::set()`. A WebSocket send is posted to the network thread, never waited for.
+The module takes no lock the audio thread could wait for. A hook runs on the message thread; it may call `graph_server::set()`. A WebSocket send is posted to the network thread, never waited for. `unmount`, `remove` and the destruction of a mounted processor wait for the end of a message being applied to one of its nodes.

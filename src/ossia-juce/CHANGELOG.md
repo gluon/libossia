@@ -4,6 +4,47 @@ All notable changes to **ossia-juce**, the JUCE module of this repository (`src/
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.2.4] - 2026-12-30
+
+A host that takes a processor out of its own tree while a client writes to it no longer crashes. The module comes with libossia 2.1.0+prism.28. A plugin or a host built on an earlier 0.2 needs no change, only a new build.
+
+### Behavior changes
+
+- Windows: a fixed port that another program or server holds is an error. Both listened before, and a client reached either.
+- A port in use: `start()` throws one line that names it, `port 5678 (WebSocket and HTTP) is in use by another server or program`, a `std::runtime_error` where it was a `boost::system::system_error`. The text before carried that of the system, which on Windows does not say that the port is in use, and a source line of Boost.
+
+### Fixed
+
+- `unmount()`, or the destruction of a mounted processor, crashed a host whose server runs on another thread when a client wrote to the processor meanwhile, over UDP or WebSocket. libossia now keeps the nodes until the message is applied, and the module takes its callbacks off them first: once `unmount` returns, no message reaches the processor. The servers of the module, that of a plugin and `graph_server`, change their tree on their network thread and were not concerned. `[mount-churn]` and `[mount-wait]` of `tests/Juce/JuceMountTest.cpp`.
+
+### Changed
+
+- Windows: the module no longer calls `WSAStartup` nor `WSACleanup`. libossia starts Winsock when the first server of the binary starts, not when the plugin is loaded, and leaves it started. `tests/Juce/JuceWinsockTest.cpp`, a standalone program that never calls `WSAStartup`.
+
+### Built on
+
+- libossia 2.1.0+prism.28.
+
+### Known issues
+
+- `mount()` on the tree of a host whose server runs on another thread: a client that reads a node while its attributes are being set can crash the host, as before. Keep the two apart, or use `graph_server`, which does ([docs/host.md](docs/host.md#mount-and-unmount)).
+- As in 0.2.3: no option lets in a page served from another site, or under a name of the Internet.
+- As in 0.2.0: with a hook, a bundle received over OSC reaches it message by message, and the reason of a refusal goes to the JUCE log only.
+
+### Tried
+
+| What | On | Result |
+|---|---|---|
+| The module and its tests without a host, the hosting of the examples' VST3s included | macOS arm64, Windows 11 x64, Linux x86_64 | pass |
+| `[mount-churn]`, clients that write, against 0.2.3 | macOS arm64 | crashes, as it must |
+| `[mount-churn]`, a client that reads, against 0.2.3 | macOS arm64 | passes: this version corrects nothing seen there |
+| `[mount-churn]` and `[mount-wait]` under AddressSanitizer | macOS arm64 | pass; 0.2.3 uses freed memory when a client writes |
+| A standalone program that never calls `WSAStartup` | Windows 11 x64 | its server opens and answers |
+| The server frames of `spec/frames` (`spec/` 1.4.0), against the module | macOS arm64, Linux x86_64 | pass; those the module cannot play are listed in `spec/conformance.md` |
+| The plugin of `docs/integration.md`, built from the source archive | macOS 15 arm64 | built, VST3, AU and standalone |
+
+Not tried: a DAW, OSCQuery Inspector, PRISM Automation and Max with this version; a DAW on Linux; ThreadSanitizer, not run again.
+
 ## [0.2.3] - 2026-12-27
 
 The page of another site no longer reads nor writes a plugin. The module comes with libossia 2.1.0+prism.27, whose OSCQuery server refuses it. The code of the module is that of 0.2.0: a plugin built on 0.2.0, 0.2.1 or 0.2.2 needs no change, only a new build, and it is not protected until then.

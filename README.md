@@ -9,7 +9,7 @@ Julien Bayle, PRISM (CNRS), https://www.prism.cnrs.fr/
 |---|---|---|---|---|
 | ossia-prism (Max) | `2.1.0+prism.28` | [this README](#ossia-prism-for-max) | [CHANGELOG](CHANGELOG.md) | [Release `v2.1.0+prism.28`](https://gitlab.prism.cnrs.fr/labo/outils/libossia/-/releases/v2.1.0%2Bprism.28) |
 | ossia (PRISM), `io.ossia.ossia-unity` (Unity) | `2.1.0+prism.28` | [README](src/ossia-unity3d/README.md) | [CHANGELOG](CHANGELOG.md) | [Release `v2.1.0+prism.28`](https://gitlab.prism.cnrs.fr/labo/outils/libossia/-/releases/v2.1.0%2Bprism.28) |
-| ossia-juce (JUCE module, source) | `0.2.3` | [README](src/ossia-juce/README.md) | [CHANGELOG](src/ossia-juce/CHANGELOG.md) | [Release `ossia-juce/v0.2.3`](https://gitlab.prism.cnrs.fr/labo/outils/libossia/-/releases/ossia-juce%2Fv0.2.3) |
+| ossia-juce (JUCE module, source) | `0.2.4` | [README](src/ossia-juce/README.md) | [CHANGELOG](src/ossia-juce/CHANGELOG.md) | [Release `ossia-juce/v0.2.4`](https://gitlab.prism.cnrs.fr/labo/outils/libossia/-/releases/ossia-juce%2Fv0.2.4) |
 
 The Max and Unity packages are published for macOS universal (Apple Silicon and Intel); Windows x64 to come, same version, added to the Release later. Every version is on the [Releases](https://gitlab.prism.cnrs.fr/labo/outils/libossia/-/releases) page. Questions and defects: the [issues](https://gitlab.prism.cnrs.fr/labo/outils/libossia/-/issues) of this repository.
 
