@@ -16,7 +16,7 @@
     "note": {"type": "string"},
     "needs": {
       "type": "array",
-      "items": {"enum": ["host.set_many", "host.tick", "host.touch", "host.rename", "host.remove", "host.add", "host.deferred_writes", "host.interval", "host.calls", "host.listen_calls", "client.listen_calls", "client.call", "client.udp", "client.bind"]}
+      "items": {"enum": ["host.set_many", "host.tick", "host.touch", "host.rename", "host.remove", "host.add", "host.deferred_writes", "host.interval", "host.calls", "host.listen_calls", "host.judged_calls", "client.listen_calls", "client.call", "client.udp", "client.bind"]}
     },
     "tree": {
       "type": "object",
@@ -129,7 +129,7 @@
           "required": ["host"],
           "additionalProperties": false,
           "properties": {
-            "host": {"enum": ["set", "set_many", "expect", "expect_stays", "pulse", "expect_pulses", "expect_calls", "call", "touch", "rename", "remove", "add", "defer_writes", "apply_writes", "interval", "stop"]},
+            "host": {"enum": ["set", "set_many", "expect", "expect_stays", "pulse", "expect_pulses", "expect_calls", "call", "touch", "rename", "remove", "add", "defer_writes", "apply_writes", "judge_calls", "accept_call", "refuse_call", "expect_refused_calls", "interval", "stop"]},
             "address": {"type": "string"},
             "value": {"type": "array"},
             "values": {"type": "object"},

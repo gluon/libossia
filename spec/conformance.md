@@ -77,6 +77,7 @@ This table is the record of one replay; the lists the runners check on every run
 | R19 | `r19-calls-over-udp` |  | pass | pass | not replayed | not replayed |
 | R19 | `r19-calls-without-arguments` |  | pass | pass | not replayed | not replayed |
 | R19 | `r19-function-in-the-tree` |  | pass | pass | not replayed | not replayed |
+| R20 | `r20-accepted-calls-in-the-order-of-acceptance` |  | not replayed | not replayed | not replayed | not replayed |
 | R20 | `r20-call-goes-to-the-other-listeners` |  | not replayed | not replayed | not replayed | not replayed |
 | R20 | `r20-call-of-mixed-types` |  | not replayed | not replayed | not replayed | not replayed |
 | R20 | `r20-call-of-the-host` |  | not replayed | not replayed | not replayed | not replayed |
@@ -85,10 +86,14 @@ This table is the record of one replay; the lists the runners check on every run
 | R20 | `r20-declared-in-extensions-and-on-the-node` |  | not replayed | not replayed | not replayed | not replayed |
 | R20 | `r20-every-call-in-order` |  | not replayed | not replayed | not replayed | not replayed |
 | R20 | `r20-identical-calls-apart` |  | not replayed | not replayed | not replayed | not replayed |
+| R20 | `r20-identical-calls-judged-apart` |  | not replayed | not replayed | not replayed | not replayed |
 | R20 | `r20-ignore-stops` |  | not replayed | not replayed | not replayed | not replayed |
+| R20 | `r20-judged-call-goes-to-who-listens-then` | case | not replayed | not replayed | not replayed | not replayed |
+| R20 | `r20-judged-call-waits-for-the-host` |  | not replayed | not replayed | not replayed | not replayed |
 | R20 | `r20-no-echo-over-udp` |  | not replayed | not replayed | not replayed | not replayed |
 | R20 | `r20-not-listened-to` |  | not replayed | not replayed | not replayed | not replayed |
 | R20 | `r20-nothing-to-read-back` |  | not replayed | not replayed | not replayed | not replayed |
+| R20 | `r20-refused-call-goes-to-nobody` |  | not replayed | not replayed | not replayed | not replayed |
 | R20 | `r20-relayed-before-the-host-applies` | case | not replayed | not replayed | not replayed | not replayed |
 
 ## Clients

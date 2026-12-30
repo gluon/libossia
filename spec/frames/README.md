@@ -137,6 +137,10 @@ Where a frame compares a `VALUE`, it accepts the array of the proposal, `{"VALUE
 | `add` | `address`, `leaf` | (needs `host.add`) |
 | `defer_writes` | | From now on the application applies the writes of clients itself (needs `host.deferred_writes`) |
 | `apply_writes` | | It applies the writes it received, as written |
+| `judge_calls` | | From now on the application judges the calls of clients: each one waits until the application accepts or refuses it (R20, needs `host.judged_calls`) |
+| `accept_call` | `address`, `arguments`, `within_ms` | It accepts the oldest call that waits with exactly these arguments, once received (needs `host.judged_calls`) |
+| `refuse_call` | `address`, `arguments`, `within_ms` | It refuses that call (needs `host.judged_calls`) |
+| `expect_refused_calls` | `count`, `within_ms` | The server counted exactly this many calls refused since the start, all functions together (needs `host.judged_calls`) |
 | `interval` | `interval_ms` | From now on the server sends at most one value of a parameter per `interval_ms`, the first at once, the last one always (needs `host.interval`) |
 | `stop` | | The server stops |
 
@@ -230,6 +234,7 @@ A frame lists in `needs` what it cannot do without. A runner whose adapter canno
 | `host.deferred_writes` | the application can apply the writes of clients itself, later |
 | `host.calls` | the application sees every message a function receives, one by one |
 | `host.listen_calls` | the server follows R20: the adapter gives each function the `LISTEN_CALLS` of the tree, and the application can call it |
+| `host.judged_calls` | the application can judge the calls of clients itself, later and in any order, and read how many were refused |
 | `host.interval` | the server sends at most one value of a parameter per interval of time, and the application sets that interval |
 | `client.udp` | the client writes over UDP when the server offers it; an adapter may have to set its client so |
 | `client.call` | the application can call a function through the client, and not only write a setting: the step, `call` or `set`, says which it does, the tree does not |
