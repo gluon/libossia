@@ -23,7 +23,9 @@
 #include <ossia/network/value/value_conversion.hpp>
 #include <ossia/protocols/oscquery/oscquery_server_asio.hpp>
 
+#include <boost/asio/error.hpp>
 #include <boost/asio/post.hpp>
+#include <boost/system/system_error.hpp>
 
 #include "ossia_juce.h"
 
@@ -528,21 +530,6 @@ public:
   static constexpr auto tick_period = std::chrono::milliseconds{2};
 
 private:
-  // On Windows, sockets need WSAStartup, which libossia leaves to the
-  // application: a DAW has often called it, a standalone of JUCE has not.
-  // Counted by Windows, balanced by WSACleanup.
-  struct winsock
-  {
-#if defined(_WIN32)
-    winsock()
-    {
-      WSADATA data;
-      ::WSAStartup(MAKEWORD(2, 2), &data);
-    }
-    ~winsock() { ::WSACleanup(); }
-#endif
-  } m_winsock;
-
   shared_threads()
       : m_context{ossia::net::create_network_context()}
   {
@@ -570,6 +557,34 @@ private:
   std::vector<sender*> m_senders;
   bool m_quit{};
 };
+
+// What start() throws when a port cannot be listened on: one line a host can
+// show. That of libossia carries the text of the system, which on Windows does
+// not say that the port is in use, and the source line of Boost.
+[[noreturn]] void rethrow_start_error(const options& o)
+{
+  try
+  {
+    throw;
+  }
+  catch(const boost::system::system_error& e)
+  {
+    const auto& ec = e.code();
+    bool held = ec == boost::asio::error::address_in_use;
+#if defined(_WIN32)
+    // The port of a server that asked for its exclusive use, or one that
+    // Windows keeps
+    held = held || ec == boost::asio::error::access_denied;
+#endif
+    if(!held)
+      throw;
+    const bool ws = std::string_view{e.what()}.find("WebSocket") != std::string_view::npos;
+    throw std::runtime_error{
+        "port " + std::to_string(ws ? o.ws_port : o.osc_port)
+        + (ws ? " (WebSocket and HTTP)" : " (OSC)")
+        + " is in use by another server or program"};
+  }
+}
 
 // The names in use in this binary: "Gain", then "Gain 2", "Gain 3"...
 class names_in_use
@@ -691,6 +706,19 @@ struct parameter_server::impl final
     std::vector<ossia::net::parameter_base*> nodes;    // by entry
     std::vector<ossia::net::parameter_base*> triggers; // by published trigger
     std::vector<std::string> created;                  // the children of root it made
+    // The callbacks of the module on those nodes, which use this server and
+    // its triggers
+    std::vector<std::pair<ossia::net::parameter_base*, ossia::net::parameter_base::callback_index>>
+        callbacks;
+
+    // Returns once none of them runs, and none will: libossia may still apply
+    // to a node a message that came before the node left its tree
+    void remove_callbacks()
+    {
+      for(auto& [param, it] : callbacks)
+        param->remove_callback(it);
+      callbacks.clear();
+    }
   };
 
   struct incoming
@@ -1015,7 +1043,7 @@ struct parameter_server::impl final
   }
 
   ossia::net::parameter_base*
-  make_parameter(ossia::net::node_base& root, const entry& e, int tree_id, int index, bool hooked)
+  make_parameter(ossia::net::node_base& root, const entry& e, tree& t, int index, bool hooked)
   {
     auto& node = ossia::net::create_node(root, e.address);
     ossia::net::parameter_base* param{};
@@ -1103,12 +1131,15 @@ struct parameter_server::impl final
     // A value a client wrote, applied by the server on the network thread. In
     // a tree with a hook, it goes to the hook of the host instead
     if(!is_meta(e.k) && !hooked)
-      param->add_callback([this, tree_id, index](const ossia::value& v) { on_client_value(tree_id, index, v); });
+      t.callbacks.emplace_back(param, param->add_callback([this, id = t.id, index](const ossia::value& v) {
+        on_client_value(id, index, v);
+      }));
     return param;
   }
 
   static ossia::net::parameter_base* make_trigger(
-      ossia::net::node_base& root, detail::trigger_base& t, const std::string& address, bool hooked)
+      ossia::net::node_base& root, detail::trigger_base& t, const std::string& address, tree& in,
+      bool hooked)
   {
     auto& node = ossia::net::create_node(root, address);
     ossia::val_type type{};
@@ -1137,11 +1168,11 @@ struct parameter_server::impl final
     // it goes to the hook of the host instead
     if(!hooked)
     {
-      param->add_callback([&t](const ossia::value& v) {
+      in.callbacks.emplace_back(param, param->add_callback([&t](const ossia::value& v) {
         float f[4]{};
         const int n = floats_of(v, f);
         t.push(f, n);
-      });
+      }));
     }
     return param;
   }
@@ -1161,17 +1192,18 @@ struct parameter_server::impl final
       {
         auto& e = m_entries[std::size_t(i)];
         tops.insert(top_of(e.address));
-        t.nodes.push_back(make_parameter(root, e, t.id, i, hooked));
+        t.nodes.push_back(make_parameter(root, e, t, i, hooked));
       }
       for(std::size_t i = 0; i < m_published_triggers.size(); i++)
       {
         tops.insert(top_of(m_trigger_addresses[i]));
         t.triggers.push_back(
-            make_trigger(root, *m_published_triggers[i], m_trigger_addresses[i], hooked));
+            make_trigger(root, *m_published_triggers[i], m_trigger_addresses[i], t, hooked));
       }
     }
     catch(...)
     {
+      t.remove_callbacks();
       for(auto& name : tops)
         root.remove_child(name);
       throw;
@@ -1334,7 +1366,7 @@ struct parameter_server::impl final
       names_in_use::give_back(m_name);
       m_name.clear();
       release_if_unpublished();
-      throw;
+      rethrow_start_error(m_options);
     }
 
     m_running = true;
@@ -1427,6 +1459,7 @@ struct parameter_server::impl final
     if(t)
     {
       host->change_tree([&] {
+        t->remove_callbacks();
         for(auto& name : t->created)
           t->root->remove_child(name);
       });
@@ -2312,7 +2345,7 @@ struct graph_server::impl final
       names_in_use::give_back(m_name);
       m_name.clear();
       m_threads.reset();
-      throw;
+      rethrow_start_error(m_options);
     }
     m_running = true;
   }
