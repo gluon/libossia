@@ -23,12 +23,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   wait at most, 5 s each; the others are refused. `calls_refused()` counts them.
   The judge gets the arguments as written, out of `RANGE` included.
 - `message_origin_identifier::written`: the two OSCQuery servers give
-  `echo_incoming_message` the value as the client wrote it over OSC, before
+  `echo_incoming_message` the value as the client wrote it, before
   `RANGE` and `CLIPMODE`, for a host that judges writes.
 - A client that reads too slowly loses calls, not its connection:
   `calls_lost()` counts them, and `CALLS_LOST` in `?PEERS` for each client.
   `set_calls_queue_limit` sets the bytes of calls that may wait, 16 MiB by
   default.
+
+### Fixed
+
+- A value a client writes as JSON on the WebSocket, `{"/address": value}`, is
+  clipped to `RANGE` as `CLIPMODE` says, as it is over OSC. The parameter took
+  it out of range. Both servers.
 
 ## [2.1.0+prism.29] - 2026-12-31
 

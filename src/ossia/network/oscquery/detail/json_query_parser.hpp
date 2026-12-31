@@ -38,9 +38,9 @@ struct json_client_value_applier
 
   void on_value(ossia::net::parameter_base& param, ossia::net::device_base& dev)
   {
-    if(auto v = received(param); v.valid())
+    ossia::value written;
+    if(auto v = received(param, written); v.valid())
     {
-      const auto written = v;
       dev.apply_incoming_message(
           {id.protocol, id.identifier, &written}, param, std::move(v));
     }
@@ -48,20 +48,22 @@ struct json_client_value_applier
 
   void on_value_quiet(ossia::net::parameter_base& param, ossia::net::device_base& dev)
   {
-    if(auto v = received(param); v.valid())
+    ossia::value written;
+    if(auto v = received(param, written); v.valid())
     {
-      const auto written = v;
       dev.apply_incoming_message_quiet(
           {id.protocol, id.identifier, &written}, param, std::move(v));
     }
   }
 
-  ossia::value received(ossia::net::parameter_base& param) const
+  // As over OSC: clipped to the RANGE, and as the client wrote it. Not valid
+  // when there is nothing to apply
+  ossia::value received(ossia::net::parameter_base& param, ossia::value& written) const
   {
     if(!writable(param))
       return {};
-    auto v = json_parser::value_for(param, value);
-    auto written = v;
+    written = json_parser::value_for(param, value);
+    auto v = bound_value(param.get_domain(), written, param.get_bounding());
     if(!detail::to_apply(calls, param, v, written, id.identifier))
       return {};
     return v;

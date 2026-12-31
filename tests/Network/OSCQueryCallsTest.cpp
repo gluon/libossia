@@ -301,8 +301,13 @@ TEST_CASE("a value reaches the host as the client wrote it", "[written]")
   a.send_binary(osc_float("/f", 20.f));
   a.send_binary(osc_float("/f", 0.5f));
   std::this_thread::sleep_for(300ms);
+  // As JSON, clipped as over OSC
+  a.send_text(R"({"/f": 30.0})");
+  std::this_thread::sleep_for(300ms);
+  CHECK(ossia::convert<float>(f->value()) == 1.f);
   std::lock_guard lock{seen.mutex};
-  REQUIRE(seen.kept_and_written.size() == 2);
+  REQUIRE(seen.kept_and_written.size() == 3);
+  CHECK(seen.kept_and_written[2] == std::pair{1.f, 30.f});
   CHECK(seen.kept_and_written[0] == std::pair{1.f, 20.f});
   CHECK(seen.kept_and_written[1] == std::pair{0.5f, 0.5f});
 }
