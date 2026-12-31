@@ -10,7 +10,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - `spec/` 1.6.0: rule R20, a client that listens to a function receives the
   calls the others make, once they are accepted. Optional, and declared by
-  `LISTEN_CALLS`. With 24 `r20-*` frames. No server follows it yet.
+  `LISTEN_CALLS`. With 24 `r20-*` frames.
+- The two OSCQuery servers follow R20 and declare `LISTEN_CALLS`. The host says
+  which parameters are functions: `ossia::net::set_listen_calls(node, true)` on
+  one that can only be written, or `false` for calls that nobody listens to.
+  Each call goes to the clients that listen, its author excepted, whether the
+  device echoes or not. `push_value` on a function is a call of the host. A
+  write-only parameter without this attribute is a setting, as before; a
+  write-only impulse without it is served with `LISTEN_CALLS` false.
+- A host can judge the calls: `set_call_judge`, then `accept_call` or
+  `refuse_call`, from any thread. Nothing is sent nor applied before. 4096 calls
+  wait at most, 5 s each; the others are refused. `calls_refused()` counts them.
+  The judge gets the arguments as written, out of `RANGE` included.
+- `message_origin_identifier::written`: the two OSCQuery servers give
+  `echo_incoming_message` the value as the client wrote it over OSC, before
+  `RANGE` and `CLIPMODE`, for a host that judges writes.
+- A client that reads too slowly loses calls, not its connection:
+  `calls_lost()` counts them, and `CALLS_LOST` in `?PEERS` for each client.
+  `set_calls_queue_limit` sets the bytes of calls that may wait, 16 MiB by
+  default.
 
 ## [2.1.0+prism.29] - 2026-12-31
 

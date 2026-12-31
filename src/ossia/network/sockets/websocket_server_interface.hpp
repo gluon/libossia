@@ -77,6 +77,17 @@ public:
   virtual void
   send_binary_message(ws_connection_handle hdl, std::string_view message) = 0;
 
+  /// A frame of `calls` calls of functions (rule R20 of spec/rules.md). When too
+  /// many wait for a client that reads too slowly, the frame is left out and
+  /// its calls are counted; the connection stays open.
+  virtual void
+  send_calls(ws_connection_handle hdl, std::string_view message, int calls);
+  /// The calls left out for that connection, and for all of them
+  virtual uint64_t calls_lost(const ws_connection_handle& hdl);
+  virtual uint64_t calls_lost();
+  /// The bytes of calls that may wait to be written to one connection
+  virtual void set_calls_queue_limit(std::size_t bytes);
+
   /// Calls f once every message given so far for that connection has been
   /// written to it; at once when none waits. f takes no lock and may be
   /// called from the thread of the server.

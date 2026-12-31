@@ -44,6 +44,9 @@ struct beast_server_life
   websocket_server_beast* server{};
   // The bytes that may wait to be written to one connection
   std::atomic<std::size_t> write_queue_limit{std::size_t(1) << 30};
+  // Those of the calls of functions, among them
+  std::atomic<std::size_t> calls_queue_limit{std::size_t(16) << 20};
+  std::atomic<uint64_t> calls_lost{};
 };
 }
 
@@ -88,7 +91,7 @@ private:
   void on_read_ws(boost::beast::error_code ec, std::size_t bytes);
 
   // Marshal a send onto the connection strand and serialize writes.
-  void enqueue_write(bool text, std::string data);
+  void enqueue_write(bool text, std::string data, int calls = 0);
   void do_write();
   void on_write(boost::beast::error_code ec, std::size_t bytes);
 
@@ -98,9 +101,18 @@ private:
   std::shared_ptr<detail::beast_server_life> m_life;
   bool m_is_websocket{false};
 
-  // Outbound queue, only touched on the strand. {is_text, payload}.
-  std::deque<std::pair<bool, std::string>> m_write_queue;
+  struct outbound
+  {
+    bool text{};
+    std::string data;
+    // The calls of functions it carries, 0 for anything else
+    int calls{};
+  };
+  // Outbound queue, only touched on the strand
+  std::deque<outbound> m_write_queue;
   std::size_t m_queued_bytes{};
+  std::size_t m_queued_calls_bytes{};
+  std::atomic<uint64_t> m_calls_lost{};
   // Called once the queue is empty
   std::vector<std::function<void()>> m_when_written;
   // The answer to a plain HTTP request, while it is written
@@ -204,6 +216,14 @@ public:
   void
   send_message(ws_connection_handle hdl, const rapidjson::StringBuffer& message) override;
   void send_binary_message(ws_connection_handle hdl, std::string_view message) override;
+  void
+  send_calls(ws_connection_handle hdl, std::string_view message, int calls) override;
+  uint64_t calls_lost(const ws_connection_handle& hdl) override;
+  uint64_t calls_lost() override { return m_life->calls_lost.load(); }
+  void set_calls_queue_limit(std::size_t bytes) override
+  {
+    m_life->calls_queue_limit = bytes;
+  }
   void after_pending_writes(ws_connection_handle hdl, std::function<void()> f) override;
 
 private:

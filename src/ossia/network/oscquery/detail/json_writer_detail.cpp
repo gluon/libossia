@@ -13,6 +13,7 @@
 #include <ossia/network/domain/domain.hpp>
 #include <ossia/network/exceptions.hpp>
 #include <ossia/network/oscquery/detail/domain_to_json.hpp>
+#include <ossia/network/oscquery/detail/function_calls.hpp>
 #include <ossia/network/oscquery/detail/oscquery_units.hpp>
 #include <ossia/network/oscquery/oscquery_server.hpp>
 #include <ossia/network/value/format_value.hpp>
@@ -273,8 +274,9 @@ struct node_attribute_writer
   void operator()(const type_tag<ossia::net::value_attribute>&)
   {
     // With apply_access, the value of a parameter that can only be written
-    // is not read
-    if(writer.apply_access && p.get_access() == ossia::access_mode::SET)
+    // is not read; a function holds none
+    if((writer.apply_access && p.get_access() == ossia::access_mode::SET)
+       || is_function(p))
       return;
     if(auto res = p.value(); res.valid())
     {
@@ -324,6 +326,15 @@ void json_writer_impl::writeNodeAttributes(const net::node_base& n) const
       if(addr && addr->get_unit())
         return;
     auto res = Attr::getter(n);
+    // Of a function, and of nothing else. An impulse that can only be written
+    // is one, whether its host says so or not.
+    if constexpr(std::is_same_v<Attr, ossia::net::listen_calls_attribute>)
+    {
+      if(!addr || addr->get_access() != ossia::access_mode::SET)
+        return;
+      if(!res && apply_access && addr->get_value_type() == ossia::val_type::IMPULSE)
+        res = false;
+    }
     if(ossia::net::valid(res))
     {
       this->writeKey(metadata<Attr>::key());

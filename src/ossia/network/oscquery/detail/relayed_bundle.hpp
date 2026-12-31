@@ -47,17 +47,19 @@ public:
 
   void
   add(const void* packet, uintptr_t author, std::string_view address, std::string data,
-      bool critical)
+      bool critical, bool call = false)
   {
     m_packet = packet;
     m_author = author;
-    m_messages.push_back({std::string{address}, std::move(data), critical});
+    m_messages.push_back({std::string{address}, std::move(data), critical, call});
   }
 
   //! Each client, its author excepted, gets the values it listens to, in the
   //! order written. A value alone goes without a bundle; the bundles are of at
   //! most 1400 bytes, and a value too large for one goes alone.
-  //! is_author(client, author), write_to(client, data, critical)
+  //! A call is never in the bundle
+  //! of a value: the queue of a client too slow leaves out calls only.
+  //! is_author(client, author), write_to(client, data, critical, calls)
   template <typename Clients, typename IsAuthor, typename WriteTo>
   void send(Clients& clients, IsAuthor is_author, WriteTo write_to)
   {
@@ -80,7 +82,9 @@ public:
         }
       try
       {
-        write(listened, [&](std::string_view data) { write_to(client, data, critical); });
+        write(listened, [&](std::string_view data, int calls) {
+          write_to(client, data, critical, calls);
+        });
       }
       catch(const std::exception& e)
       {
@@ -96,6 +100,7 @@ private:
     std::string address;
     std::string data;
     bool critical{};
+    bool call{};
   };
 
   template <typename Write>
@@ -105,13 +110,14 @@ private:
     while(begin < messages.size())
     {
       std::size_t end = begin, size = osc_bundle_header_size;
-      while(end < messages.size()
+      const bool call = messages[begin]->call;
+      while(end < messages.size() && messages[end]->call == call
             && (end == begin || size + 4 + messages[end]->data.size() <= osc_udp_bundle_limit))
         size += 4 + messages[end++]->data.size();
 
       if(end - begin == 1)
       {
-        write(messages[begin]->data);
+        write(messages[begin]->data, int(call));
       }
       else
       {
@@ -126,7 +132,7 @@ private:
           bundle.append(reinterpret_cast<const char*>(length), 4);
           bundle.append(messages[i]->data);
         }
-        write(bundle);
+        write(bundle, call ? int(end - begin) : 0);
       }
       begin = end;
     }

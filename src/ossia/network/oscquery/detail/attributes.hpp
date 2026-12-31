@@ -108,6 +108,10 @@ constexpr auto attribute_critical()
 {
   return "CRITICAL";
 }
+constexpr auto attribute_listen_calls()
+{
+  return "LISTEN_CALLS";
+}
 constexpr auto attribute_hidden()
 {
   return "HIDDEN";
@@ -320,6 +324,11 @@ struct metadata<net::critical_attribute>
   static constexpr auto key() { return detail::attribute_critical(); }
 };
 template <>
+struct metadata<net::listen_calls_attribute>
+{
+  static constexpr auto key() { return detail::attribute_listen_calls(); }
+};
+template <>
 struct metadata<net::hidden_attribute>
 {
   static constexpr auto key() { return detail::attribute_hidden(); }
@@ -375,7 +384,7 @@ using extended_attributes = boost::mp11::mp_list<
     net::value_step_size_attribute, net::instance_bounds_attribute,
     net::critical_attribute, net::hidden_attribute, net::disabled_attribute,
     net::extended_type_attribute, net::description_attribute, net::app_name_attribute,
-    net::app_creator_attribute, net::app_version_attribute>;
+    net::app_creator_attribute, net::app_version_attribute, net::listen_calls_attribute>;
 
 using attributes_when_reading = boost::mp11::mp_list<
     net::domain_attribute, net::access_mode_attribute, net::bounding_mode_attribute,

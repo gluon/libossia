@@ -7,6 +7,7 @@
 #include <ossia/network/base/parameter.hpp>
 #include <ossia/network/common/network_logger.hpp>
 #include <ossia/network/osc/detail/osc.hpp>
+#include <ossia/network/oscquery/detail/function_calls.hpp>
 
 #include <oscpack/osc/OscPrintReceivedElements.h>
 #include <oscpack/osc/OscReceivedElements.h>
@@ -102,10 +103,11 @@ struct osc_message_applier
 };
 
 //! For what a client writes to an OSCQuery server: with apply_access, a
-//! message to a read-only parameter is ignored
+//! message to a read-only parameter is ignored; a call goes to `calls` first
 struct osc_client_message_applier : osc_message_applier
 {
   bool apply_access{};
+  const ossia::oscquery::detail::call_receiver* calls{};
 
   bool writable(const ossia::net::parameter_base& the_addr) const noexcept
   {
@@ -116,20 +118,40 @@ struct osc_client_message_applier : osc_message_applier
       ossia::net::parameter_base& the_addr, ossia::net::device_base& dev,
       network_logger& logger)
   {
-    if(writable(the_addr))
-      osc_message_applier::on_listened_value(the_addr, dev, logger);
+    on_value(the_addr, dev);
+
+    if(logger.inbound_listened_logger && writable(the_addr))
+      logger.inbound_listened_logger->info("[input] {}", m);
   }
 
   void on_value(ossia::net::parameter_base& the_addr, ossia::net::device_base& dev)
   {
-    if(writable(the_addr))
-      osc_message_applier::on_value(the_addr, dev);
+    ossia::value written;
+    if(auto v = received(the_addr, written); v.valid())
+      dev.apply_incoming_message(
+          {id.protocol, id.identifier, &written}, the_addr, std::move(v));
   }
 
   void on_value_quiet(ossia::net::parameter_base& the_addr, ossia::net::device_base& dev)
   {
-    if(writable(the_addr))
-      osc_message_applier::on_value_quiet(the_addr, dev);
+    ossia::value written;
+    if(auto v = received(the_addr, written); v.valid())
+      dev.apply_incoming_message_quiet(
+          {id.protocol, id.identifier, &written}, the_addr, std::move(v));
+  }
+
+private:
+  // Not valid when there is nothing to apply
+  ossia::value received(ossia::net::parameter_base& the_addr, ossia::value& written) const
+  {
+    if(!writable(the_addr))
+      return {};
+    written = net::to_value(
+        the_addr.value(), m.ArgumentsBegin(), m.ArgumentsEnd(), m.ArgumentCount());
+    auto v = bound_value(the_addr.get_domain(), written, the_addr.get_bounding());
+    if(!ossia::oscquery::detail::to_apply(calls, the_addr, v, written, id.identifier))
+      return {};
+    return v;
   }
 };
 

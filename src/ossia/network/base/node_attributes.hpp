@@ -100,6 +100,12 @@ using zombie = bool;
 //! Means that the node should not be advertised by default
 using hidden = bool;
 
+//! Means that the node is a function of an OSCQuery server: a parameter that
+//! can only be written, whose writes are calls. true: the clients that listen
+//! to it get the calls of the others; false: they do not. Without it, a
+//! parameter that can only be written is a setting. Rule R20 of spec/rules.md.
+using listen_calls = bool;
+
 //! Means that the node should not send / receives network messages
 using muted = bool;
 
@@ -162,6 +168,13 @@ OSSIA_EXPORT std::string_view text_hidden();
 OSSIA_EXPORT hidden get_hidden(const extended_attributes& n);
 OSSIA_EXPORT void set_hidden(extended_attributes& n, hidden v);
 OSSIA_EXPORT void set_hidden(ossia::net::node_base& n, hidden v);
+
+OSSIA_EXPORT std::string_view text_listen_calls();
+OSSIA_EXPORT std::optional<listen_calls> get_listen_calls(const extended_attributes& n);
+OSSIA_EXPORT void
+set_listen_calls(extended_attributes& n, std::optional<listen_calls> v);
+OSSIA_EXPORT void
+set_listen_calls(ossia::net::node_base& n, std::optional<listen_calls> v);
 
 OSSIA_EXPORT std::string_view text_recall_safe();
 OSSIA_EXPORT recall_safe get_recall_safe(const extended_attributes& n);
@@ -365,6 +378,7 @@ OSSIA_ATTRIBUTE(ossia::net::app_name, app_name)
 OSSIA_ATTRIBUTE(ossia::net::app_creator, app_creator)
 OSSIA_ATTRIBUTE(ossia::net::app_version, app_version)
 OSSIA_ATTRIBUTE(ossia::net::hidden, hidden)
+OSSIA_ATTRIBUTE(ossia::net::listen_calls, listen_calls)
 
 template <typename T, typename U>
 bool compare_optional(const T& t, const U& u)

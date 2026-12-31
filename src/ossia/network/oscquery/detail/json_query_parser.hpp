@@ -22,6 +22,7 @@ struct json_client_value_applier
   std::string_view address;
   const rapidjson::Value& value;
   bool apply_access{};
+  const detail::call_receiver* calls{};
 
   bool writable(const ossia::net::parameter_base& param) const noexcept
   {
@@ -37,14 +38,33 @@ struct json_client_value_applier
 
   void on_value(ossia::net::parameter_base& param, ossia::net::device_base& dev)
   {
-    if(writable(param))
-      dev.apply_incoming_message(id, param, json_parser::value_for(param, value));
+    if(auto v = received(param); v.valid())
+    {
+      const auto written = v;
+      dev.apply_incoming_message(
+          {id.protocol, id.identifier, &written}, param, std::move(v));
+    }
   }
 
   void on_value_quiet(ossia::net::parameter_base& param, ossia::net::device_base& dev)
   {
-    if(writable(param))
-      dev.apply_incoming_message_quiet(id, param, json_parser::value_for(param, value));
+    if(auto v = received(param); v.valid())
+    {
+      const auto written = v;
+      dev.apply_incoming_message_quiet(
+          {id.protocol, id.identifier, &written}, param, std::move(v));
+    }
+  }
+
+  ossia::value received(ossia::net::parameter_base& param) const
+  {
+    if(!writable(param))
+      return {};
+    auto v = json_parser::value_for(param, value);
+    auto written = v;
+    if(!detail::to_apply(calls, param, v, written, id.identifier))
+      return {};
+    return v;
   }
 
   void on_unhandled(ossia::net::device_base& dev)
@@ -121,7 +141,8 @@ struct json_query_answerer
       auto sent = origin ? proto.sent_within_window(address, origin) : std::nullopt;
       ossia::net::on_input_message<true>(
           address,
-          json_client_value_applier{id, address, it->value, proto.get_apply_access()},
+          json_client_value_applier{
+              id, address, it->value, proto.get_apply_access(), &proto.m_onCall},
           proto.m_listening, proto.get_device(), proto.m_logger);
       if(!sent && origin)
         sent = proto.sent_within_window(address, origin);

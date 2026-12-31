@@ -1190,6 +1190,10 @@ struct server_adapter
   // host.deferred_writes: the writes of clients wait until apply_writes
   virtual void defer_writes() { throw step_failed("this host applies the writes of clients at once"); }
   virtual void apply_writes() { }
+  // host.judged_calls (R20): the calls of clients wait until the host answers
+  virtual void judge_calls() { throw step_failed("this host does not judge the calls"); }
+  virtual void answer_call(const std::string&, const values&, bool, bool, int) { }
+  virtual uint64_t refused_calls() { return 0; }
   // host.interval: the server sends at most one value of a parameter per
   // interval of time, and the application sets that interval
   virtual void interval(int) { throw step_failed("this server does not cap the rate of its host's values"); }
@@ -1256,6 +1260,8 @@ struct server_adapter
     }
     else
       throw step_failed(address + ": TYPE " + type + " is not one the frames use");
+    if(auto it = leaf.FindMember("LISTEN_CALLS"); it != leaf.MemberEnd())
+      ossia::net::set_listen_calls(n, it->value.GetBool());
     if(is_function(leaf))
     {
       auto log = std::make_shared<call_log>();
@@ -1344,8 +1350,64 @@ struct server_adapter
   }
 };
 
+// The calls a server of this repository gives its host to judge
+struct call_judge
+{
+  struct call
+  {
+    uint64_t id{};
+    std::string address;
+    values arguments;
+  };
+  std::mutex mutex;
+  std::vector<call> waiting;
+
+  template <typename Server>
+  void judge(Server& server)
+  {
+    server.set_call_judge([this](uint64_t id, std::string_view address, const ossia::value& v) {
+      std::lock_guard lock{mutex};
+      waiting.push_back({id, std::string{address}, from_ossia(v)});
+    });
+  }
+  template <typename Server>
+  void answer(
+      Server& server, const std::string& address, const values& arguments, bool accept, bool too_late,
+      int within_ms)
+  {
+    std::optional<uint64_t> id;
+    wait_for(
+        [&] {
+      std::lock_guard lock{mutex};
+      auto it = std::find_if(waiting.begin(), waiting.end(), [&](auto& c) {
+        return c.address == address && same(c.arguments, arguments);
+      });
+      if(it == waiting.end())
+        return false;
+      id = it->id;
+      waiting.erase(it);
+      return true;
+        },
+        within_ms);
+    if(!id)
+      throw step_failed("no call " + show(arguments) + " of " + address + " waits for the host");
+    if((accept ? server.accept_call(*id) : server.refuse_call(*id)) == too_late)
+      throw step_failed(
+          too_late ? "the server took an answer that came too late" : "the server did not take the answer of the host");
+  }
+};
+
 struct asio_adapter final : server_adapter
 {
+  call_judge judge;
+  asio_adapter() { provides.insert({"host.listen_calls", "host.judged_calls"}); }
+  void judge_calls() override { judge.judge(*server->server); }
+  void answer_call(const std::string& a, const values& v, bool accept, bool too_late, int ms) override
+  {
+    judge.answer(*server->server, a, v, accept, too_late, ms);
+  }
+  uint64_t refused_calls() override { return server->server->calls_refused(); }
+
   std::unique_ptr<repro::asio_server> server;
   ossia::net::generic_device& device() override { return *server->dev; }
   uint16_t start(const json& tree) override
@@ -1361,6 +1423,15 @@ struct asio_adapter final : server_adapter
 
 struct classic_adapter final : server_adapter
 {
+  call_judge judge;
+  classic_adapter() { provides.insert({"host.listen_calls", "host.judged_calls"}); }
+  auto& protocol() { return static_cast<ossia::oscquery::oscquery_server_protocol&>(server->dev->get_protocol()); }
+  void judge_calls() override { judge.judge(protocol()); }
+  void answer_call(const std::string& a, const values& v, bool accept, bool too_late, int ms) override
+  {
+    judge.answer(protocol(), a, v, accept, too_late, ms);
+  }
+  uint64_t refused_calls() override { return protocol().calls_refused(); }
   std::unique_ptr<repro::api_server> server;
   ossia::net::generic_device& device() override { return *server->dev; }
   uint16_t start(const json& tree) override
@@ -1458,10 +1529,10 @@ inline std::optional<std::string> missing_need(const json& frame, const std::set
   return std::nullopt;
 }
 
-// A frame of a rule nothing here follows yet (R20) is read and not replayed
+// A frame of a rule no client here follows yet (R20) is read and not replayed
 inline outcome without(const std::string& need)
 {
-  const bool to_come = need == "host.listen_calls" || need == "client.listen_calls";
+  const bool to_come = need == "client.listen_calls";
   return {to_come ? "not replayed" : "not applicable", -1, "needs " + need};
 }
 
@@ -1633,10 +1704,13 @@ inline void replay_server(const json& frame, server_adapter& adapter, const std:
         else if(what == "send_osc")
         {
           const std::string data = unhex(str(step, "osc"));
-          if(str(step, "via", "ws") == "udp")
-            p.udp->send_to(osc_port, data);
-          else
-            p.ws->send_binary(data);
+          for(int i = 0; i < num(step, "repeat", 1); i++)
+          {
+            if(str(step, "via", "ws") == "udp")
+              p.udp->send_to(osc_port, data);
+            else
+              p.ws->send_binary(data);
+          }
           p.in.sent(data);
         }
         else if(what == "expect_osc")
@@ -1714,6 +1788,22 @@ inline void replay_server(const json& frame, server_adapter& adapter, const std:
             };
             throw step_failed("expected the calls " + list(want) + " at " + address + ", the host received " + list(got));
           }
+        }
+        else if(what == "call")
+          adapter.set(address, from_json(step["arguments"]));
+        else if(what == "judge_calls")
+          adapter.judge_calls();
+        else if(what == "accept_call" || what == "refuse_call")
+          adapter.answer_call(
+              address, from_json(step["arguments"]), what == "accept_call", flag(step, "too_late", false),
+              num(step, "within_ms", 1000));
+        else if(what == "expect_refused_calls")
+        {
+          const uint64_t count = step["count"].GetInt();
+          wait_for([&] { return adapter.refused_calls() >= count; }, num(step, "within_ms", 1000));
+          if(adapter.refused_calls() != count)
+            throw step_failed("expected " + std::to_string(count) + " call(s) refused, the server counted "
+                              + std::to_string(adapter.refused_calls()));
         }
         else if(what == "rename")
           adapter.rename(str(step, "from"), str(step, "to"));

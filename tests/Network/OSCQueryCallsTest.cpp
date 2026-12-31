@@ -1,0 +1,308 @@
+// SPDX-FileCopyrightText: 2026 CNRS
+// SPDX-FileContributor: Julien Bayle, PRISM <https://www.prism.cnrs.fr/>
+
+// The calls of functions (spec/, R20): what the frames of spec/ do not see. A
+// device that does not echo, calls in a bundle, a judge that answers at once,
+// a function removed while its call waits, an author that left, a client too
+// slow. The two servers. Loopback.
+#include "ReproCommon.hpp"
+
+#include "include_catch.hpp"
+
+#include <ossia/network/base/bundle.hpp>
+
+#include <atomic>
+#include <mutex>
+#include <string>
+#include <vector>
+
+using namespace repro;
+
+namespace
+{
+struct classic : api_server
+{
+  using api_server::api_server;
+  void start() { }
+  auto& protocol() { return static_cast<ossia::oscquery::oscquery_server_protocol&>(dev->get_protocol()); }
+};
+struct asio : asio_server
+{
+  using asio_server::asio_server;
+  auto& protocol() { return *server; }
+};
+
+std::string osc_bundle(const std::vector<std::string>& messages)
+{
+  std::string b("#bundle\0\0\0\0\0\0\0\0\1", 16);
+  for(const auto& m : messages)
+  {
+    const uint32_t size = htonl(uint32_t(m.size()));
+    b.append((const char*)&size, 4);
+    b += m;
+  }
+  return b;
+}
+
+// The messages received, in order, whatever the frames: "/hit 1"
+std::vector<std::string> received(ws_client& c)
+{
+  std::vector<std::string> out;
+  for(auto& f : c.take())
+    if(!f.text)
+    {
+      std::vector<osc_message> messages;
+      decode_osc(f.data.data(), f.data.size(), messages);
+      for(auto& m : messages)
+        out.push_back(m.address + " " + std::to_string(int(m.value)));
+    }
+  return out;
+}
+using list = std::vector<std::string>;
+
+ossia::net::parameter_base*
+add_function(ossia::net::node_base& root, const std::string& path, bool listened)
+{
+  auto* p = add_float(root, path, 0.f);
+  p->set_access(ossia::access_mode::SET);
+  ossia::net::set_listen_calls(p->get_node(), listened);
+  return p;
+}
+}
+
+TEMPLATE_TEST_CASE("the calls of a function", "[calls]", classic, asio)
+{
+  TestType s{"calls"};
+  auto* hit = add_function(s.root(), "/hit", true);
+  add_function(s.root(), "/quiet", false);
+  add_float(s.root(), "/f", 0.f);
+  // Only written, and not a function: a setting
+  auto* secret = add_float(s.root(), "/secret", 0.f);
+  secret->set_access(ossia::access_mode::SET);
+  std::atomic_int applied{};
+  hit->add_callback([&](const ossia::value&) { applied++; });
+  s.start();
+  auto& server = s.protocol();
+  ws_client a{s.ws}, b{s.ws};
+  REQUIRE(a.connected());
+  REQUIRE(b.connected());
+  for(auto address : {"/hit", "/quiet", "/f", "/secret"})
+  {
+    a.command("LISTEN", address);
+    b.command("LISTEN", address);
+  }
+  std::this_thread::sleep_for(300ms);
+  a.take();
+  b.take();
+  auto settle = [] { std::this_thread::sleep_for(300ms); };
+
+  SECTION("a device that does not echo sends the calls on all the same")
+  {
+    a.send_binary(osc_float("/hit", 1.f));
+    a.send_binary(osc_float("/hit", 1.f));
+    a.send_binary(osc_float("/quiet", 2.f));
+    a.send_binary(osc_float("/secret", 3.f));
+    a.send_binary(osc_float("/f", 4.f));
+    settle();
+    CHECK(received(b) == list{"/hit 1", "/hit 1"});
+    CHECK(received(a).empty());
+    CHECK(applied == 2);
+  }
+
+  SECTION("one that echoes sends them once, those of a bundle in their place")
+  {
+    s.dev->set_echo(true);
+    a.send_binary(osc_bundle(
+        {osc_float("/hit", 1.f), osc_float("/f", 2.f), osc_float("/hit", 1.f), osc_float("/secret", 3.f)}));
+    settle();
+    CHECK(received(b) == list{"/hit 1", "/f 2", "/hit 1"});
+    CHECK(received(a).empty());
+  }
+
+  SECTION("without set_apply_access, a function still holds no value")
+  {
+    server.set_apply_access(false);
+    s.dev->set_echo(true);
+    a.send_binary(osc_float("/hit", 1.f));
+    settle();
+    CHECK(received(b) == list{"/hit 1"});
+    const auto tree = http_get(s.ws, "/hit").body;
+    CHECK(tree.find("LISTEN_CALLS") != std::string::npos);
+    CHECK(tree.find("\"VALUE\"") == std::string::npos);
+  }
+
+  SECTION("the host calls: by push_value, and in a bundle")
+  {
+    hit->push_value(5.f);
+    hit->push_value(5.f);
+    std::vector<ossia::bundle_element> tick{{hit, 6.f}, {hit, 6.f}, {secret, 7.f}};
+    if constexpr(std::is_same_v<TestType, asio>)
+      server.push_bundle(std::span<ossia::bundle_element>{tick});
+    else
+      s.dev->get_protocol().push_bundle(std::span<ossia::bundle_element>{tick});
+    settle();
+    CHECK(received(a) == list{"/hit 5", "/hit 5", "/hit 6", "/hit 6"});
+    CHECK(received(b) == list{"/hit 5", "/hit 5", "/hit 6", "/hit 6"});
+  }
+
+  SECTION("a judge that answers from its own call")
+  {
+    server.set_call_judge([&](uint64_t id, std::string_view, const ossia::value& v) {
+      if(ossia::convert<float>(v) < 3.f)
+        server.accept_call(id);
+      else
+        server.refuse_call(id);
+    });
+    a.send_binary(osc_bundle({osc_float("/f", 1.f), osc_float("/hit", 1.f), osc_float("/hit", 9.f)}));
+    a.send_binary(osc_float("/hit", 2.f));
+    settle();
+    CHECK(received(b) == list{"/hit 1", "/hit 2"});
+    CHECK(applied == 2);
+    CHECK(server.calls_refused() == 1);
+  }
+
+  SECTION("the judge gets the arguments as written; without one they are clipped")
+  {
+    hit->set_domain(ossia::make_domain(0.f, 10.f));
+    hit->set_bounding(ossia::bounding_mode::CLIP);
+    a.send_binary(osc_float("/hit", 20.f));
+    settle();
+    CHECK(received(b) == list{"/hit 10"});
+    std::atomic<float> given{};
+    server.set_call_judge([&](uint64_t id, std::string_view, const ossia::value& v) {
+      given = ossia::convert<float>(v);
+      server.refuse_call(id);
+    });
+    a.send_binary(osc_float("/hit", 20.f));
+    settle();
+    CHECK(given == 20.f);
+    CHECK(received(b).empty());
+  }
+
+  SECTION("a call that waits: applied once accepted, answered once, refused after 5 s")
+  {
+    std::mutex mutex;
+    std::vector<uint64_t> ids;
+    server.set_call_judge([&](uint64_t id, std::string_view, const ossia::value&) {
+      std::lock_guard lock{mutex};
+      ids.push_back(id);
+    });
+    for(float v : {1.f, 2.f, 3.f, 4.f})
+      a.send_binary(osc_float("/hit", v));
+    a.send_binary(osc_float("/quiet", 5.f));
+    settle();
+    REQUIRE(ids.size() == 5);
+    CHECK(applied == 0);
+    CHECK(received(b).empty());
+    CHECK(server.accept_call(ids[1]));
+    CHECK(!server.accept_call(ids[1]));
+    CHECK(!server.refuse_call(ids[1]));
+    CHECK(server.accept_call(ids[4]));
+    CHECK(applied == 1);
+    CHECK(server.refuse_call(ids[2]));
+    CHECK(server.calls_refused() == 1);
+    std::this_thread::sleep_for(5000ms);
+    CHECK(server.calls_refused() == 3);
+    CHECK(!server.accept_call(ids[0]));
+    settle();
+    CHECK(received(b) == list{"/hit 2"});
+    CHECK(applied == 1);
+
+    // Its function is gone when it is accepted
+    a.send_binary(osc_float("/hit", 6.f));
+    settle();
+    REQUIRE(ids.size() == 6);
+    s.root().remove_child("hit");
+    CHECK(!server.accept_call(ids[5]));
+    CHECK(server.calls_refused() == 4);
+  }
+
+  SECTION("the author left before its call is accepted: it goes to all that listen")
+  {
+    std::atomic<uint64_t> id{};
+    server.set_call_judge([&](uint64_t i, std::string_view, const ossia::value&) { id = i; });
+    {
+      ws_client gone{s.ws};
+      REQUIRE(gone.connected());
+      gone.send_binary(osc_float("/hit", 1.f));
+      settle();
+    }
+    settle();
+    REQUIRE(id != 0);
+    ws_client next{s.ws};
+    REQUIRE(next.connected());
+    next.command("LISTEN", "/hit");
+    settle();
+    CHECK(server.accept_call(id));
+    settle();
+    CHECK(received(next) == list{"/hit 1"});
+    CHECK(received(b) == list{"/hit 1"});
+  }
+
+  SECTION("a client too slow: its calls are left out and counted, it stays connected")
+  {
+    server.set_calls_queue_limit(0);
+    hit->push_value(1.f);
+    hit->push_value(2.f);
+    s.root().find_child("f")->get_parameter()->push_value(3.f);
+    settle();
+    CHECK(received(b) == list{"/f 3"});
+    CHECK(server.calls_lost() == 4);
+    CHECK(http_get(s.ws, "/?PEERS").body.find("\"CALLS_LOST\":2") != std::string::npos);
+    server.set_calls_queue_limit(1024);
+    hit->push_value(4.f);
+    settle();
+    CHECK(received(b) == list{"/hit 4"});
+    CHECK(server.calls_lost() == 4);
+  }
+}
+
+namespace
+{
+// A host that judges writes: it takes the echo of each, as ossia-juce does
+struct echo_taker final : ossia::net::protocol_base
+{
+  std::mutex mutex;
+  std::vector<std::pair<float, float>> kept_and_written;
+  echo_taker()
+      : protocol_base{flags{SupportsMultiplex}}
+  {
+  }
+  bool echo_incoming_message(
+      const ossia::net::message_origin_identifier& id, const ossia::net::parameter_base&,
+      const ossia::value& v) override
+  {
+    std::lock_guard lock{mutex};
+    kept_and_written.push_back(
+        {ossia::convert<float>(v), id.written ? ossia::convert<float>(*id.written) : -1.f});
+    return true;
+  }
+  bool pull(ossia::net::parameter_base&) override { return false; }
+  bool push(const ossia::net::parameter_base&, const ossia::value&) override { return false; }
+  bool push_raw(const ossia::net::full_parameter_data&) override { return false; }
+  bool observe(ossia::net::parameter_base&, bool) override { return false; }
+  bool update(ossia::net::node_base&) override { return false; }
+};
+}
+
+TEST_CASE("a value reaches the host as the client wrote it", "[written]")
+{
+  asio s{"written"};
+  auto* f = add_float(s.root(), "/f", 0.f);
+  f->set_domain(ossia::make_domain(0.f, 1.f));
+  f->set_bounding(ossia::bounding_mode::CLIP);
+  auto taker = std::make_unique<echo_taker>();
+  auto& seen = *taker;
+  s.multiplex->expose_to(std::move(taker));
+  s.dev->set_echo(true);
+  s.start();
+  ws_client a{s.ws};
+  REQUIRE(a.connected());
+  a.send_binary(osc_float("/f", 20.f));
+  a.send_binary(osc_float("/f", 0.5f));
+  std::this_thread::sleep_for(300ms);
+  std::lock_guard lock{seen.mutex};
+  REQUIRE(seen.kept_and_written.size() == 2);
+  CHECK(seen.kept_and_written[0] == std::pair{1.f, 20.f});
+  CHECK(seen.kept_and_written[1] == std::pair{0.5f, 0.5f});
+}

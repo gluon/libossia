@@ -169,10 +169,12 @@ struct ws_client_socket
 };
 
 void oscquery_server_protocol_base::write_to(
-    oscquery_client& client, std::string_view data, bool critical)
+    oscquery_client& client, std::string_view data, bool critical, int calls)
 {
   if(!critical && client.streams())
     client.osc_socket->write(data.data(), data.size());
+  else if(calls > 0)
+    m_websocketServer->send_calls(client.connection, data, calls);
   else
     m_websocketServer->send_binary_message(client.connection, data);
 }
@@ -205,6 +207,16 @@ bool oscquery_server_protocol_base::push_impl(const T& addr, const ossia::value&
   auto val = bound_value(addr, v);
   if(val.valid())
   {
+    // A call of the host: it has no author among the clients
+    if(const auto listened = ossia::oscquery::detail::calls_listened(addr))
+    {
+      if(*listened)
+        send_call(
+            std::string{ossia::net::osc_address(addr)},
+            ossia::oscquery::osc_writer::to_message(addr, val),
+            m_forceWS || addr.get_critical(), 0);
+      return *listened;
+    }
     // With set_apply_access, read by no client
     if(m_applyAccess && addr.get_access() == ossia::access_mode::SET)
       return false;
@@ -272,6 +284,9 @@ bool oscquery_server_protocol_base::push(
     const net::parameter_base& addr, const ossia::value& v)
 {
   const bool sent = push_impl(addr, v);
+  // Each call once, whatever another client called meanwhile
+  if(ossia::oscquery::detail::is_function(addr))
+    return sent;
   // The host sets its value, then sends it here. A write of a client applied
   // between the two is the value the parameter holds, and it found nothing
   // sent to cross: the clients would keep the host's value, the device the
@@ -299,6 +314,8 @@ bool oscquery_server_protocol_base::push_bundle(
   for(auto* p : addresses)
     if(!write_only(p, m_applyAccess))
       record_sent(ossia::net::osc_address(*p), p->value());
+    else if(ossia::oscquery::detail::is_function(*p))
+      push_impl(*p, p->value());
   return write_to_listeners(
       addresses, [](auto* p) -> std::string_view { return ossia::net::osc_address(*p); },
       [](const auto& list, auto write) {
@@ -316,6 +333,8 @@ bool oscquery_server_protocol_base::push_raw_bundle(
   for(auto& p : addresses)
     if(!write_only(p, m_applyAccess))
       record_sent(ossia::net::osc_address(p), p.value());
+    else if(ossia::oscquery::detail::is_function(p))
+      push_impl(p, p.value());
   return write_to_listeners(
       addresses, [](auto& p) -> std::string_view { return ossia::net::osc_address(p); },
       [](const auto& list, auto write) {
@@ -333,6 +352,8 @@ bool oscquery_server_protocol_base::push_bundle(std::span<ossia::bundle_element>
   for(auto& [param, value] : elements)
     if(!write_only(param, m_applyAccess))
       record_sent(ossia::net::osc_address(*param), value);
+    else if(ossia::oscquery::detail::is_function(*param))
+      push_impl(*param, value);
   return write_to_listeners(
       elements,
       [](auto& e) -> std::string_view { return ossia::net::osc_address(*e.parameter); },
@@ -350,6 +371,8 @@ bool oscquery_server_protocol_base::push_bundle_bounded(
   for(auto& [param, value] : elements)
     if(!write_only(param, m_applyAccess))
       record_sent(ossia::net::osc_address(*param), value);
+    else if(ossia::oscquery::detail::is_function(*param))
+      push_impl(*param, value);
   return write_to_listeners(
       elements,
       [](auto& e) -> std::string_view { return ossia::net::osc_address(*e.parameter); },
@@ -369,6 +392,17 @@ bool oscquery_server_protocol_base::echo_incoming_message(
   using send_visitor = osc_value_send_visitor<
       net::parameter_base, osc_extended_policy, socket_writer<udp_send_socket>>;
 
+  // A call this server received was sent on before it was applied, or is
+  // listened to by nobody. One that comes by another protocol goes to all.
+  if(const auto listened = ossia::oscquery::detail::calls_listened(addr))
+  {
+    if(*listened && &id.protocol != this)
+      send_call(
+          std::string{ossia::net::osc_address(addr)},
+          ossia::oscquery::osc_writer::to_message(addr, val),
+          m_forceWS || addr.get_critical(), 0);
+    return true;
+  }
   // With set_apply_access, a value written to a parameter that can only be
   // written: applied, and read by no client
   if(m_applyAccess && addr.get_access() == ossia::access_mode::SET)
@@ -456,6 +490,90 @@ bool oscquery_server_protocol_base::echo_incoming_message(
   return true;
 }
 
+void oscquery_server_protocol_base::send_call(
+    const std::string& address, std::string message, bool critical, uintptr_t author,
+    const void* packet)
+{
+  lock_t lock(m_clientsMutex);
+  if(m_logger.outbound_logger)
+    m_logger.outbound_logger->info("Out: {} (call)", address);
+  if(!packet || !m_relayed.holds(packet))
+    send_relayed();
+  // Received in a bundle: it leaves when the bundle is done, in its place
+  // among the values written with it
+  m_relayed.add(packet, author, address, std::move(message), critical, true);
+  if(!packet)
+    send_relayed();
+}
+
+bool oscquery_server_protocol_base::on_call(
+    ossia::net::parameter_base& p, const ossia::value& v, const ossia::value& written,
+    uintptr_t author)
+{
+  const std::string address{ossia::net::osc_address(p)};
+  if(m_judgedCalls.submit(address, written, author))
+    return false;
+  if(ossia::oscquery::detail::calls_listened(p).value_or(false))
+    send_call(
+        address, ossia::oscquery::osc_writer::to_message(p, v),
+        m_forceWS || p.get_critical(), author,
+        ossia::oscquery::detail::packet_under_way());
+  return true;
+}
+
+void oscquery_server_protocol_base::set_call_judge(call_judge judge)
+{
+  m_judgedCalls.set_judge(std::move(judge));
+}
+
+bool oscquery_server_protocol_base::accept_call(uint64_t id)
+{
+  auto call = m_judgedCalls.take(id);
+  if(!call)
+    return false;
+  // Another thread may remove the node meanwhile
+  ossia::net::tree_reading reading{*m_device};
+  auto* node = ossia::net::find_node(m_device->get_root_node(), call->address);
+  auto* p = node ? node->get_parameter() : nullptr;
+  const auto listened = p ? ossia::oscquery::detail::calls_listened(*p) : std::nullopt;
+  if(!listened)
+  {
+    m_judgedCalls.count_refused();
+    return false;
+  }
+  if(*listened)
+    send_call(
+        call->address, ossia::oscquery::osc_writer::to_message(*p, call->arguments),
+        m_forceWS || p->get_critical(), call->author);
+  m_device->apply_incoming_message(
+      {*this, call->author}, *p, std::move(call->arguments));
+  return true;
+}
+
+bool oscquery_server_protocol_base::refuse_call(uint64_t id)
+{
+  if(!m_judgedCalls.take(id))
+    return false;
+  m_judgedCalls.count_refused();
+  return true;
+}
+
+uint64_t oscquery_server_protocol_base::calls_refused()
+{
+  return m_judgedCalls.refused();
+}
+
+uint64_t oscquery_server_protocol_base::calls_lost()
+{
+  return m_websocketServer ? m_websocketServer->calls_lost() : 0;
+}
+
+void oscquery_server_protocol_base::set_calls_queue_limit(std::size_t bytes)
+{
+  if(m_websocketServer)
+    m_websocketServer->set_calls_queue_limit(bytes);
+}
+
 void oscquery_server_protocol_base::send_relayed()
 {
   if(m_relayed.empty())
@@ -465,8 +583,8 @@ void oscquery_server_protocol_base::send_relayed()
       [](const oscquery_client& client, uintptr_t author) {
     return (uintptr_t)client.connection.lock().get() == author;
       },
-      [this](oscquery_client& client, std::string_view data, bool critical) {
-    write_to(client, data, critical);
+      [this](oscquery_client& client, std::string_view data, bool critical, int calls) {
+    write_to(client, data, critical, calls);
       });
 }
 
@@ -878,6 +996,8 @@ std::string oscquery_server_protocol_base::query_peers()
       wr.EndArray();
       wr.Key("PACKETS");
       wr.Int64(c.packets.load());
+      wr.Key("CALLS_LOST");
+      wr.Uint64(m_websocketServer->calls_lost(c.connection));
       wr.EndObject();
     }
   }
@@ -994,7 +1114,8 @@ try
   // replaces what was sent
   auto sent = origin ? sent_within_window(m.AddressPattern(), origin) : std::nullopt;
   ossia::net::on_input_message<true>(
-      m.AddressPattern(), ossia::net::osc_client_message_applier{{id, m}, m_applyAccess},
+      m.AddressPattern(),
+      ossia::net::osc_client_message_applier{{id, m}, m_applyAccess, &m_onCall},
       m_listening, *m_device, m_logger);
   // A change of the host that fell between that read and the write: it was
   // sent to the client meanwhile, and crossed its write all the same
@@ -1046,6 +1167,7 @@ catch(...)
 
 void oscquery_server_protocol_base::on_connectionClosed(const connection_handler& hdl)
 {
+  m_judgedCalls.forget_author((uintptr_t)hdl.lock().get());
   {
     lock_t lock(m_clientsMutex);
     auto it = ossia::find_if(m_clients, [&](auto& clt) { return *clt == hdl; });

@@ -55,7 +55,7 @@ void beast_ws_connection::send_binary(std::string_view msg)
   enqueue_write(false, std::string(msg));
 }
 
-void beast_ws_connection::enqueue_write(bool text, std::string data)
+void beast_ws_connection::enqueue_write(bool text, std::string data, int calls)
 {
   // Sends originate on the producer thread (device/score), but a beast
   // websocket::stream is not thread-safe: it must never be written from a
@@ -69,7 +69,17 @@ void beast_ws_connection::enqueue_write(bool text, std::string data)
   // in the wrong order.
   boost::asio::post(
       m_ws.get_executor(),
-      [self = shared_from_this(), text, data = std::move(data)]() mutable {
+      [self = shared_from_this(), text, calls, data = std::move(data)]() mutable {
+    if(calls > 0
+       && self->m_queued_calls_bytes + data.size()
+              > self->m_life->calls_queue_limit.load())
+    {
+      if(self->m_calls_lost.fetch_add(calls) == 0)
+        ossia::logger().error(
+            "WS send: a client reads too slowly, calls are left out for it");
+      self->m_life->calls_lost += calls;
+      return;
+    }
     // A client that does not read: no more is kept for it. Closing its
     // socket ends the read under way, which removes the connection.
     if(self->m_queued_bytes + data.size() > self->m_life->write_queue_limit.load())
@@ -85,7 +95,9 @@ void beast_ws_connection::enqueue_write(bool text, std::string data)
     }
     const bool idle = self->m_write_queue.empty();
     self->m_queued_bytes += data.size();
-    self->m_write_queue.emplace_back(text, std::move(data));
+    if(calls > 0)
+      self->m_queued_calls_bytes += data.size();
+    self->m_write_queue.push_back({text, std::move(data), calls});
     if(idle)
       self->do_write();
   });
@@ -93,9 +105,9 @@ void beast_ws_connection::enqueue_write(bool text, std::string data)
 
 void beast_ws_connection::do_write()
 {
-  m_ws.text(m_write_queue.front().first);
+  m_ws.text(m_write_queue.front().text);
   m_ws.async_write(
-      boost::asio::buffer(m_write_queue.front().second),
+      boost::asio::buffer(m_write_queue.front().data),
       [self = shared_from_this()](boost::beast::error_code ec, std::size_t bytes) {
     self->on_write(ec, bytes);
   });
@@ -111,7 +123,9 @@ void beast_ws_connection::on_write(boost::beast::error_code ec, std::size_t)
     return;
   }
 
-  m_queued_bytes -= m_write_queue.front().second.size();
+  m_queued_bytes -= m_write_queue.front().data.size();
+  if(m_write_queue.front().calls > 0)
+    m_queued_calls_bytes -= m_write_queue.front().data.size();
   m_write_queue.pop_front();
   if(!m_write_queue.empty())
   {
@@ -864,6 +878,19 @@ void websocket_server_beast::send_binary_message(
 {
   if(auto conn = find_connection(hdl))
     conn->send_binary(message);
+}
+
+void websocket_server_beast::send_calls(
+    ws_connection_handle hdl, std::string_view message, int calls)
+{
+  if(auto conn = find_connection(hdl))
+    conn->enqueue_write(false, std::string(message), calls);
+}
+
+uint64_t websocket_server_beast::calls_lost(const ws_connection_handle& hdl)
+{
+  auto conn = find_connection(hdl);
+  return conn ? conn->m_calls_lost.load() : 0;
 }
 
 void websocket_server_beast::after_pending_writes(
