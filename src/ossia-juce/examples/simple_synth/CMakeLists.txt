@@ -13,7 +13,7 @@ endif()
 
 function(simple_synth target product code oscquery)
   juce_add_plugin(${target}
-    VERSION 0.2.4
+    VERSION 0.2.5
     PRODUCT_NAME "${product}"
     COMPANY_NAME "ossia"
     BUNDLE_ID "io.ossia.juce.${target}"

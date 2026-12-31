@@ -4,7 +4,11 @@ All notable changes to **ossia-prism**, the Max package built from this reposito
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow [Semantic Versioning](https://semver.org/) as `UPSTREAM+prism.N`: the ossia version the package is built from, then the number of the ossia-prism release on top of it.
 
-## [2.1.0+prism.29] - Unreleased
+## [2.1.0+prism.29] - 2026-12-31
+
+What a client writes in one bundle reaches the others in one bundle. A program
+survives the loss of its connection to the mDNS service, on Linux and on
+Windows.
 
 ### Behavior changes
 
@@ -29,6 +33,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `spec/` 1.5.0: rule R11 says how the bundle of a client is relayed, with four
   `server/r11-relayed-*` frames; rule R21, a client reads an impulse with
   the type tag `I` or with none, with a `client/r21-*` frame. R20 is reserved.
+
+### Fixed
+
+- Linux: a program that browses the network over Avahi was aborted when the
+  daemon went away (a restart, an update). Browsing gives an error, and the same
+  object can browse again once the daemon is back. Windows: `browse()` never
+  returned once the connection to the Bonjour service was lost; it gives an
+  error, and can be called again. Tried by cutting the connection of the
+  program, three times on each system, not by stopping the services themselves.
+  Servus is now taken from `gluon/Servus-ossia`: the branch proposed by ossia's
+  maintainer in jcelerier/Servus-ossia#3, not merged yet, and our correction for
+  Bonjour, to be proposed there.
+
+### Known issues
+
+- `ThreadSanitizer` reports one data race inside `libdbus` when two threads make
+  their first Avahi connection at once. `libdbus` is not built for it, and the
+  report is probably false; it is not proved.
 
 ## [2.1.0+prism.28] - 2026-12-30
 

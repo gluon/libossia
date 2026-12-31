@@ -4,7 +4,7 @@ All notable changes to **ossia-juce**, the JUCE module of this repository (`src/
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
-## [0.2.5] - Unreleased
+## [0.2.5] - 2026-12-31
 
 The documentation said that a hook gets the value as the client wrote it. It gets the value the node would take. The module comes with libossia 2.1.0+prism.29. A plugin or a host built on an earlier 0.2 needs no change.
 
@@ -22,6 +22,10 @@ From libossia, in the servers of the module:
 ### Built on
 
 - libossia 2.1.0+prism.29.
+
+### Known issues
+
+As in 0.2.4.
 
 ## [0.2.4] - 2026-12-30
 

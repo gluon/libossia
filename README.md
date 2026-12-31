@@ -7,9 +7,9 @@ Julien Bayle, PRISM (CNRS), https://www.prism.cnrs.fr/
 
 | Package | Latest version | Documentation | Changes | Binaries |
 |---|---|---|---|---|
-| ossia-prism (Max) | `2.1.0+prism.28` | [this README](#ossia-prism-for-max) | [CHANGELOG](CHANGELOG.md) | [Release `v2.1.0+prism.28`](https://gitlab.prism.cnrs.fr/labo/outils/libossia/-/releases/v2.1.0%2Bprism.28) |
-| ossia (PRISM), `io.ossia.ossia-unity` (Unity) | `2.1.0+prism.28` | [README](src/ossia-unity3d/README.md) | [CHANGELOG](CHANGELOG.md) | [Release `v2.1.0+prism.28`](https://gitlab.prism.cnrs.fr/labo/outils/libossia/-/releases/v2.1.0%2Bprism.28) |
-| ossia-juce (JUCE module, source) | `0.2.4` | [README](src/ossia-juce/README.md) | [CHANGELOG](src/ossia-juce/CHANGELOG.md) | [Release `ossia-juce/v0.2.4`](https://gitlab.prism.cnrs.fr/labo/outils/libossia/-/releases/ossia-juce%2Fv0.2.4) |
+| ossia-prism (Max) | `2.1.0+prism.29` | [this README](#ossia-prism-for-max) | [CHANGELOG](CHANGELOG.md) | [Release `v2.1.0+prism.29`](https://gitlab.prism.cnrs.fr/labo/outils/libossia/-/releases/v2.1.0%2Bprism.29) |
+| ossia (PRISM), `io.ossia.ossia-unity` (Unity) | `2.1.0+prism.29` | [README](src/ossia-unity3d/README.md) | [CHANGELOG](CHANGELOG.md) | [Release `v2.1.0+prism.29`](https://gitlab.prism.cnrs.fr/labo/outils/libossia/-/releases/v2.1.0%2Bprism.29) |
+| ossia-juce (JUCE module, source) | `0.2.5` | [README](src/ossia-juce/README.md) | [CHANGELOG](src/ossia-juce/CHANGELOG.md) | [Release `ossia-juce/v0.2.5`](https://gitlab.prism.cnrs.fr/labo/outils/libossia/-/releases/ossia-juce%2Fv0.2.5) |
 
 The Max and Unity packages are published for macOS universal (Apple Silicon and Intel); Windows x64 to come, same version, added to the Release later. Every version is on the [Releases](https://gitlab.prism.cnrs.fr/labo/outils/libossia/-/releases) page. Questions and defects: the [issues](https://gitlab.prism.cnrs.fr/labo/outils/libossia/-/issues) of this repository.
 
@@ -243,7 +243,7 @@ The help patcher (right click on the object, Open Help) has three tabs: Basic, S
 
 ### What PRISM adds to ossia 2.1.0
 
-Everything `2.1.0+prism.1` to `2.1.0+prism.28` add to ossia 2.1.0, one line per function: the fixes are here too, since a function that now works is what they add. **Since** is the version that brought it, from the [CHANGELOG](CHANGELOG.md) (`.N` for `2.1.0+prism.N`). `.N (unreleased)` marks what the sources hold and no Release has yet; its section of the CHANGELOG is `[Unreleased]`. **Documentation**: a section of this README or of the [Unity README](src/ossia-unity3d/README.md), or the help or the reference page of the object in Max (`src/ossia-max/help`, `src/ossia-max/docs/refpages`). **Proven by**: a test of this repository: a name in `tests/C/unit-tests/unit-tests-c-network.cpp` (`C API: ...`), `tests/Network/V8ConnectorTest.cpp`, `tests/Network/OSCQueryTest.cpp` or `tests/Network/OSCQueryColorTest.cpp`, a line of `tests/Max/check_max.py`, or `Class.Method` under `src/ossia-unity3d/Tests`. "No automated test" says so where a function has none.
+Everything `2.1.0+prism.1` to `2.1.0+prism.29` add to ossia 2.1.0, one line per function: the fixes are here too, since a function that now works is what they add. **Since** is the version that brought it, from the [CHANGELOG](CHANGELOG.md) (`.N` for `2.1.0+prism.N`). `.N (unreleased)` marks what the sources hold and no Release has yet; its section of the CHANGELOG is `[Unreleased]`. **Documentation**: a section of this README or of the [Unity README](src/ossia-unity3d/README.md), or the help or the reference page of the object in Max (`src/ossia-max/help`, `src/ossia-max/docs/refpages`). **Proven by**: a test of this repository: a name in `tests/C/unit-tests/unit-tests-c-network.cpp` (`C API: ...`), `tests/Network/V8ConnectorTest.cpp`, `tests/Network/OSCQueryTest.cpp` or `tests/Network/OSCQueryColorTest.cpp`, a line of `tests/Max/check_max.py`, or `Class.Method` under `src/ossia-unity3d/Tests`. "No automated test" says so where a function has none.
 
 #### Max package
 
@@ -432,6 +432,8 @@ Everything `2.1.0+prism.1` to `2.1.0+prism.28` add to ossia 2.1.0, one line per 
 | On Windows too, a TCP port already taken is an error, for the OSCQuery, OSC and Socket.IO servers | `listen_port.hpp`: `set_own_port` | .28 | CHANGELOG, `[2.1.0+prism.28]`, Behavior changes | `tests/Network/PortInUseTest.cpp` |
 | On Windows, libossia starts Winsock, when it is first used and not when it is loaded | `context.cpp`: `start_winsock()` | .28 | CHANGELOG, `[2.1.0+prism.28]`, Behavior changes | `tests/Network/WinsockTest.cpp`, `tests/Network/WinsockDllTest.cpp` |
 | The host removes a node, or its parameter, while a client writes to it or reads it | `ossia::net::tree_reading` | .28 | CHANGELOG, `[2.1.0+prism.28]`, Fixed | `tests/Network/RemoveWhileReadTest.cpp` |
+| What a client writes in one bundle reaches the others in one bundle, in the order written | both servers; `detail/relayed_bundle.hpp` | .29 | CHANGELOG, `[2.1.0+prism.29]`, Behavior changes; `spec/rules.md`, R11 | `tests/Network/OSCQueryRelayTest.cpp`; the frames `server/r11-relayed-*` |
+| A program that browses the network survives the loss of `avahi-daemon` (Linux) or of the Bonjour service (Windows) | `3rdparty/Servus` | .29 | CHANGELOG, `[2.1.0+prism.29]`, Fixed | tried by hand |
 | A write-only parameter gives its value to no client; every check of `ACCESS` can be turned off, as in ossia | `set_apply_access()`, `get_apply_access()` | .21 | CHANGELOG, `[2.1.0+prism.21]` | `[access-write-only]`, `test_oscquery_access_applied`, `test_oscquery_access_off`; the frames `server/r05-write-only-*` |
 | A web page of another site neither reads nor writes; those of this machine and of its local network do | `web_origin.hpp`: `web_origin_rule`; `set_allowed_origins()` | .27 | CHANGELOG, `[2.1.0+prism.27]`, Behavior changes | `tests/Network/OSCQueryOriginTest.cpp` |
 | The client pings its server every 5 s and leaves it after 15 s without a frame | `websocket_client_beast.cpp` | .21 | CHANGELOG, `[2.1.0+prism.21]`, Behavior changes; `spec/rules.md`, R16 | `[ws-client-idle]`; the frames `client/r16-*` |
@@ -482,9 +484,11 @@ Everything `2.1.0+prism.1` to `2.1.0+prism.28` add to ossia 2.1.0, one line per 
 
 ### Differences from ossia 2.1.0
 
-State on 2026-12-30, `2.1.0+prism.28`; the changes of the Unity package and of the C API are in the [CHANGELOG](CHANGELOG.md). "Fixed" means fixed in ossia-prism, not in ossia.
+State on 2026-12-31, `2.1.0+prism.29`; the changes of the Unity package and of the C API are in the [CHANGELOG](CHANGELOG.md). "Fixed" means fixed in ossia-prism, not in ossia.
 
 Since `2.1.0+prism.14` the base is not ossia 2.1.0 as released but its pull request [ossia#876](https://github.com/ossia/libossia/pull/876): the WebSocket server and client are Boost.Beast, `websocket_server.hpp` and `websocket_client.hpp` are gone, and the sockets speak IPv6, except the OSCQuery server, which listens on IPv4 as in ossia 2.1.0 (a client that came over IPv6 got no values, the OSC side being IPv4; the dual stack stays behind `set_dual_stack`, which nothing of the packages sets). Every difference below is a difference from ossia, not from that branch, and each one is on it with its test; the CHANGELOG, `[2.1.0+prism.14]`, says which of them had to be written again for it.
+
+Changed in `2.1.0+prism.29`: a bundle that a client writes is relayed to the others in one bundle, where ossia sends one message per value, to be proposed to ossia. Servus comes from a branch: a program is no longer aborted when `avahi-daemon` goes away, proposed by ossia's maintainer in [Servus-ossia#3](https://github.com/jcelerier/Servus-ossia/pull/3), nor stuck when the Bonjour service of Windows does, to be proposed there (CHANGELOG, `[2.1.0+prism.29]`).
 
 Changed in `2.1.0+prism.28`: a node, or its parameter, removed by the host while a client writes to it or reads it no longer crashes the server, proposed to ossia in [ossia#1113](https://github.com/ossia/libossia/pull/1113). On Windows, a server given a TCP port already taken gets an error, and libossia starts Winsock itself, both to be proposed to ossia: its own fix of the port, `02449659ace`, is for the WebSocket server alone. `ossia.cue` and `ossia.router` are corrected (CHANGELOG, `[2.1.0+prism.28]`, Behavior changes, Fixed and Known issues).
 
