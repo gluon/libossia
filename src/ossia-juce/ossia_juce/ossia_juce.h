@@ -8,7 +8,7 @@
 
   ID:                 ossia_juce
   vendor:             ossia
-  version:            0.2.5
+  version:            0.3.0
   name:               ossia-juce
   description:        Publishes the parameters of a JUCE AudioProcessor over OSCQuery, with libossia
   website:            https://ossia.io
@@ -32,6 +32,8 @@
 
 #include <array>
 #include <atomic>
+#include <chrono>
+#include <concepts>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -39,6 +41,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -110,8 +113,9 @@ struct options
 //! The value of a node the plugin declares: what its callback receives, what
 //! set() takes. The alternative of the initial value is the type of the node:
 //! float (f), int (i), bool (T/F), string (s), floats (ff, fff, ffff for 2 to 4
-//! floats, a list otherwise).
-using value = std::variant<std::monostate, float, int, bool, std::string, std::vector<float>>;
+//! floats, a list otherwise), strings (a list of s).
+using value = std::variant<
+    std::monostate, float, int, bool, std::string, std::vector<float>, std::vector<std::string>>;
 
 //! What a node the plugin declares publishes besides its type and value
 struct node_info
@@ -123,11 +127,68 @@ struct node_info
   std::string description;
 };
 
+//! A write of a client, as a hook gets it. It lives as long as that call.
+struct write
+{
+  //! The full address: "/bol/gain"
+  std::string_view address;
+  //! What the node takes if the hook accepts: converted to its type, clipped
+  //! to its RANGE; an impulse as std::monostate
+  const value& v;
+  //! What the client wrote, neither converted nor clipped: 20.f for a gain
+  //! that stops at 6, an int or a string for a float. Several arguments are
+  //! floats if all are numbers, strings otherwise. For a trigger, the same as v.
+  const value& written;
+  //! Who wrote it: "address:port" of its WebSocket connection, IP and PORT of
+  //! ?PEERS. Two clients never have the same at once. Empty for a sender over
+  //! UDP that is no client of the server, or a client that left already.
+  std::string_view client;
+  //! When the server received it, before it waited for the message thread
+  std::chrono::steady_clock::time_point arrived;
+};
+
 //! What a host with a hub answers to a write of a client (graph_server): no
-//! value accepts it, a string refuses it and says why. The full address
-//! ("/bol/gain") and the value the node would take: over OSC, clipped to its
-//! RANGE and converted to its type; an impulse as std::monostate.
-using write_hook = std::function<std::optional<std::string>(std::string_view address, const value& v)>;
+//! value accepts it, a string refuses it and says why. A function of the
+//! write, or of its address and its v:
+//!
+//!     [](const write& w) -> std::optional<std::string> { ... }
+//!     [](std::string_view address, const value& v) -> std::optional<std::string> { ... }
+class write_hook
+{
+public:
+  using verdict = std::optional<std::string>;
+
+  write_hook() = default;
+  write_hook(std::nullptr_t) { }
+
+  template <typename F>
+    requires(
+        !std::same_as<std::remove_cvref_t<F>, write_hook>
+        && std::is_invocable_r_v<verdict, std::decay_t<F>&, const write&>)
+  write_hook(F&& f)
+      : m_f{std::forward<F>(f)}
+  {
+  }
+
+  template <typename F>
+    requires(
+        !std::same_as<std::remove_cvref_t<F>, write_hook>
+        && !std::is_invocable_r_v<verdict, std::decay_t<F>&, const write&>
+        && std::is_invocable_r_v<verdict, std::decay_t<F>&, std::string_view, const value&>)
+  write_hook(F&& f)
+  {
+    // An empty std::function is no hook
+    std::function<verdict(std::string_view, const value&)> g{std::forward<F>(f)};
+    if(g)
+      m_f = [g = std::move(g)](const write& w) { return g(w.address, w.v); };
+  }
+
+  explicit operator bool() const noexcept { return bool(m_f); }
+  verdict operator()(const write& w) const { return m_f(w); }
+
+private:
+  std::function<verdict(const write&)> m_f;
+};
 
 namespace detail
 {
@@ -149,9 +210,10 @@ public:
   virtual bool push(const float* v, int n) noexcept = 0;
 
 protected:
-  trigger_base(std::string path, int arity)
+  trigger_base(std::string path, int arity, bool listened)
       : m_path{std::move(path)}
       , m_arity{arity}
+      , m_listened{listened}
   {
   }
   std::atomic<std::uint64_t> m_dropped{0};
@@ -160,6 +222,7 @@ private:
   friend struct access_to;
   std::string m_path;
   int m_arity;
+  bool m_listened;
 };
 }
 
@@ -202,6 +265,10 @@ private:
  * allocates or waits after it. A full queue refuses the trigger and counts it
  * (dropped(), and the node /ossia-juce/dropped).
  *
+ * It is a function of OSCQuery (LISTEN_CALLS): each trigger a client writes
+ * goes to the other clients that listen to it, in order, never merged, and
+ * leaves no value to read.
+ *
  * N: 0 for an impulse (TYPE I), 1 to 4 floats (f, ff, fff, ffff).
  */
 template <int N>
@@ -212,8 +279,8 @@ class trigger final : public detail::trigger_base
 public:
   using payload = std::array<float, std::size_t(N)>;
 
-  trigger(std::string path, int capacity)
-      : trigger_base{std::move(path), N}
+  trigger(std::string path, int capacity, bool listened = true)
+      : trigger_base{std::move(path), N, listened}
       , m_queue{std::size_t(capacity < 2 ? 2 : capacity)}
   {
   }
@@ -285,11 +352,13 @@ public:
       std::string path, value initial, access a = access::read_write,
       std::function<void(const value&)> on_write = {}, node_info info = {});
 
-  //! A node whose writes are triggers for the audio thread
+  //! A node whose writes are triggers for the audio thread. listened: whether
+  //! clients may listen to it (LISTEN_CALLS): each then gets every trigger the
+  //! others write, and those of graph_server::emit().
   template <int N>
-  trigger<N>& add_trigger(std::string path, int capacity = 64)
+  trigger<N>& add_trigger(std::string path, int capacity = 64, bool listened = true)
   {
-    auto t = std::make_unique<trigger<N>>(std::move(path), capacity);
+    auto t = std::make_unique<trigger<N>>(std::move(path), capacity, listened);
     auto& r = *t;
     add_trigger_base(std::move(t));
     return r;
@@ -375,10 +444,12 @@ void unmount(::juce::AudioProcessor& processor);
  *  - each write of a client to the processor goes to the hook instead of the
  *    plugin, on the message thread, one call per write, never merged, in the
  *    order they arrived, all processors of the server together; triggers too;
+ *    with what the client wrote, who it is and when it arrived (write);
  *  - accepted, it goes to the other clients, never back to its writer (R1);
  *    refused, no other client sees it, and the node takes back the value it
  *    had, sent to the clients that listen to it: its writer gets it back. The
- *    reason is logged;
+ *    reason is logged. A trigger waits 5 s at most, then it is refused
+ *    without a call of the hook (dropped_writes());
  *  - the module no longer reads the parameters nor sends what value_node::set
  *    gives: the host writes the tree, by set();
  *  - the plugin's own server does not run while it is mounted.
@@ -417,7 +488,16 @@ public:
   //! hook on the node it judges, its value stands, whatever the verdict.
   bool set(std::string_view address, value v);
 
-  //! Writes dropped because write_queue writes were waiting for the hooks
+  //! A trigger of the host, to every client that listens to it: one of a
+  //! processor mounted with a hook, for what reached the host by another way
+  //! than this server. The processor does not get it. v: as many floats as the
+  //! trigger has, std::monostate for an impulse. Never merged. false for any
+  //! other address, another number of floats, or a trigger no one may listen
+  //! to. Threads: as set().
+  bool emit(std::string_view address, value v = {});
+
+  //! Writes dropped because write_queue writes were waiting for the hooks, and
+  //! triggers because they waited 5 s
   std::uint64_t dropped_writes() const noexcept;
 
   std::string name() const;
