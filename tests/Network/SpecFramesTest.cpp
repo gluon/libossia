@@ -1108,8 +1108,20 @@ inline ossia::value list_to_ossia(const values& v)
 // The arguments of a call as the host receives them: an impulse has none
 inline values from_ossia(const ossia::value& v)
 {
+  auto floats = [](const auto& a) {
+    values out;
+    for(float x : a)
+      out.push_back({'n', double(x), {}});
+    return out;
+  };
   switch(v.get_type())
   {
+    case ossia::val_type::VEC2F:
+      return floats(v.get<ossia::vec2f>());
+    case ossia::val_type::VEC3F:
+      return floats(v.get<ossia::vec3f>());
+    case ossia::val_type::VEC4F:
+      return floats(v.get<ossia::vec4f>());
     case ossia::val_type::FLOAT:
       return {{'n', double(v.get<float>()), {}}};
     case ossia::val_type::INT:
