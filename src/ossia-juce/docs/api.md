@@ -1,4 +1,4 @@
-# API reference, 0.2.4
+# API reference, 0.2.5
 
 Everything is in `namespace ossia::juce`, declared in `ossia_juce/ossia_juce.h` (with `ossia_juce/ossia_juce_queue.h`). With `juce_generate_juce_header`, `#include <JuceHeader.h>` brings it; otherwise `#include <ossia_juce/ossia_juce.h>`. The threads of each call are in [threads.md](threads.md).
 
@@ -78,7 +78,7 @@ What a declared node publishes besides its type and value: `RANGE` of a float or
 using write_hook = std::function<std::optional<std::string>(std::string_view address, const value& v)>;
 ```
 
-What a host with a hub answers to a write of a client (`graph_server`): `std::nullopt` accepts it, a string refuses it and says why. It receives the full address (`/bol/gain`) and the value as written, an impulse as `std::monostate`. A hook that throws refuses. Called on the message thread ([host.md](host.md)).
+What a host with a hub answers to a write of a client (`graph_server`): `std::nullopt` accepts it, a string refuses it and says why. It receives the full address (`/bol/gain`) and the value the node would take, an impulse as `std::monostate`: a value written over OSC is first clipped to the `RANGE` of the node and converted to its type, and nothing tells the hook that it was. To judge what the client wrote, see [host.md](host.md#the-value-a-hook-gets). A hook that throws refuses. Called on the message thread.
 
 ## parameter_server
 

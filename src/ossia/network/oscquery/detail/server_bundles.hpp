@@ -6,6 +6,7 @@
 #include <ossia/network/base/parameter.hpp>
 #include <ossia/network/base/parameter_data.hpp>
 #include <ossia/network/osc/detail/bundle.hpp>
+#include <ossia/network/oscquery/detail/relayed_bundle.hpp>
 #include <ossia/network/oscquery/detail/osc_writer.hpp>
 
 #include <functional>
@@ -50,10 +51,6 @@ inline const ossia::value& bundled_value(const ossia::bundle_element& e)
 {
   return e.values;
 }
-
-constexpr std::size_t osc_bundle_header_size = 16; // "#bundle\0" and the time tag
-// Over UDP a bundle stays under a usual Ethernet MTU
-constexpr std::size_t osc_udp_bundle_limit = 1400;
 
 using bundle_writer = std::function<bool(std::string_view, bool)>;
 

@@ -104,7 +104,16 @@ Frames: `server/r10a-announced-then-withdrawn` (manual), `server/r10b-announced-
 
 The values of one tick leave as one OSC bundle, in both directions, and only those that changed. Merging several values of one leaf within a tick is right for a state and wrong for an event: an impulse must never be merged. The values of a tick that do not fit one datagram must all arrive all the same: they leave in several (prism-oscquery cuts at 1400 bytes); how they are cut is not decided.
 
-Frames: `server/r11-bundle-received-is-applied`, `server/r11-impulses-are-not-merged`, `server/r11-large-tick-over-udp` (case; needs `host.set_many`), `server/r11-only-what-changed` (needs `host.set_many`, `host.tick`), `server/r11-values-of-a-tick-in-one-bundle` (needs `host.set_many`).
+A bundle that a client writes stays a bundle for the others. The server must relay its values to each client that listens in one bundle, as it sends those of its host:
+
+- each client receives the addresses it listens to, in the order written, and nothing when it listens to none; one message left may go alone, without a bundle;
+- the writer receives nothing back (R1), and an impulse is relayed as many times as it was written;
+- the time tag is not relayed: the server applied the values when it received them, and what it sends is due immediately;
+- what does not fit one datagram leaves in several, in order. When the host sends a value while the bundle is applied, what was already applied leaves first: a listener must not end on the older value.
+
+Several values of one leaf in the bundle: the server may relay them all, in the order written, or the last one only, in the place of any of them. It must relay the last, and a listener must read it last. This is for a value, which is a state: an impulse or a call that is relayed is relayed as many times as it was written. A client must not count the values it receives for a leaf.
+
+Frames: `server/r11-bundle-received-is-applied`, `server/r11-relayed-bundle`, `server/r11-relayed-bundle-over-udp`, `server/r11-relayed-values-of-one-leaf`, `server/r11-relayed-impulses-are-not-merged`, `server/r11-impulses-are-not-merged`, `server/r11-large-tick-over-udp` (case; needs `host.set_many`), `server/r11-only-what-changed` (needs `host.set_many`, `host.tick`), `server/r11-values-of-a-tick-in-one-bundle` (needs `host.set_many`).
 
 ## R12. A received value is applied, a local change leaves
 
@@ -212,7 +221,8 @@ A server that declares it in `EXTENSIONS` must give the attribute, `true` or `fa
 - A call refused, by the host or by the server itself, must be sent to nobody. The server must count the calls refused and give the count to its host. The author is not told. A host that wants other arguments than those received refuses the call and makes its own.
 - The server must hold up to 4096 calls that wait for the answer of the host, all functions and all clients together, and no more. A call that arrives while 4096 wait is refused by the server, and counted; those that wait keep their place.
 - Calls leave in one order, the same for every listener: the order in which they were accepted, those of the host in their place. For a host that does not judge, it is the order in which the server received them.
-- A call is not a value. It must not be merged with another, nor left out because it equals the one before; an interval between values (R17) does not hold it; and R2 does not apply: a call that crosses another is not sent back to its author. Calls received in one bundle, or in one tick, may leave in one bundle, each one in it (R11).
+- A call is not a value. It must not be merged with another, nor left out because it equals the one before; an interval between values (R17) does not hold it; and R2 does not apply: a call that crosses another is not sent back to its author. Calls received in one bundle, or in one tick, may leave in one bundle, each one in it (R11). A call leaves when it is accepted, so not always in the bundle of the values written with it.
+- A call without arguments may leave with the type tag `I` or with none: a client reads both (R21).
 - Nothing is kept for later: a call is given to who listens when it is accepted, and to nobody afterwards, not by `LISTEN`, not in the tree, not by `?VALUE`.
 
 **A client too slow.** The calls that wait to leave for a client are held in a queue of bounded size. When it is full, the server must leave out the calls that do not fit, keep the order of the others, count what it left out for that client, and tell its host. A server that serves `PEERS` also gives the count, as `CALLS_LOST` ([extensions/peers.md](extensions/peers.md)). The size of the queue is not decided here. What the network loses over UDP, the server does not see and cannot count: a client that must not miss a call listens over the WebSocket, that is without `START_OSC_STREAMING`.
@@ -225,6 +235,12 @@ A server that declares it in `EXTENSIONS` must give the attribute, `true` or `fa
 - It does not see its own calls come back. It cannot tell from what it receives whether the call of another came before or after its own, nor whether its own was refused. Nothing in the tree says whether the host judges the calls, and nothing changes for a client.
 
 Frames: `server/r20-accepted-calls-in-the-order-of-acceptance`, `server/r20-call-goes-to-the-other-listeners`, `server/r20-call-of-mixed-types`, `server/r20-call-of-the-host`, `server/r20-call-without-arguments`, `server/r20-calls-to-judge-are-bounded`, `server/r20-crossing-calls-are-not-arbitrated` (case), `server/r20-declared-in-extensions-and-on-the-node`, `server/r20-every-call-in-order`, `server/r20-identical-calls-apart`, `server/r20-identical-calls-judged-apart`, `server/r20-ignore-stops`, `server/r20-judged-call-goes-to-who-listens-then` (case), `server/r20-judged-call-waits-for-the-host`, `server/r20-no-echo-over-udp`, `server/r20-not-listened-to`, `server/r20-nothing-to-read-back`, `server/r20-refused-call-goes-to-nobody`, `server/r20-relayed-before-the-host-applies` (case), `client/r20-every-call-reaches-the-host`, `client/r20-listening-is-not-a-call`, `client/r20-no-listen-to-a-function-that-is-not-listened-to`, `client/r20-no-listen-to-a-server-that-does-not-declare-it`, `client/r20-received-call-is-not-sent-back`. The `server/` frames need `host.listen_calls`, some also `host.calls`, `host.deferred_writes` or `host.judged_calls`; the `client/` frames need `client.listen_calls`. No frame covers a client too slow. No implementation follows this rule yet.
+
+## R21. The two type tags of an impulse
+
+A client must read an impulse with the type tag `I` and one with no type tag (`,`): a server may send either.
+
+Frame: `client/r21-both-type-tags-are-read`.
 
 ## Found by the frames, not decided
 

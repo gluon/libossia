@@ -8,7 +8,7 @@
 
   ID:                 ossia_juce
   vendor:             ossia
-  version:            0.2.4
+  version:            0.2.5
   name:               ossia-juce
   description:        Publishes the parameters of a JUCE AudioProcessor over OSCQuery, with libossia
   website:            https://ossia.io
@@ -125,7 +125,8 @@ struct node_info
 
 //! What a host with a hub answers to a write of a client (graph_server): no
 //! value accepts it, a string refuses it and says why. The full address
-//! ("/bol/gain") and the value as written, an impulse as std::monostate.
+//! ("/bol/gain") and the value the node would take: over OSC, clipped to its
+//! RANGE and converted to its type; an impulse as std::monostate.
 using write_hook = std::function<std::optional<std::string>(std::string_view address, const value& v)>;
 
 namespace detail
