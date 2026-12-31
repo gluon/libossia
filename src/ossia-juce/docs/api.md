@@ -56,10 +56,11 @@ struct options
 ## value and node_info
 
 ```cpp
-using value = std::variant<std::monostate, float, int, bool, std::string, std::vector<float>>;
+using value = std::variant<
+    std::monostate, float, int, bool, std::string, std::vector<float>, std::vector<std::string>>;
 ```
 
-The value of a node the plugin or the host declares: what a callback or a hook receives, what `set()` takes. The alternative of the initial value is the type of the node: `float` (`f`), `int` (`i`), `bool` (`T`/`F`), `std::string` (`s`), `std::vector<float>` (`ff`, `fff`, `ffff` for 2 to 4 floats, a list otherwise). `std::monostate` is an impulse, as a hook receives it; never an initial value.
+The value of a node the plugin or the host declares: what a callback or a hook receives, what `set()` takes. The alternative of the initial value is the type of the node: `float` (`f`), `int` (`i`), `bool` (`T`/`F`), `std::string` (`s`), `std::vector<float>` (`ff`, `fff`, `ffff` for 2 to 4 floats, a list otherwise), `std::vector<std::string>` (a list of `s`). `std::monostate` is an impulse, as a hook receives it; never an initial value.
 
 ```cpp
 struct node_info
@@ -72,13 +73,38 @@ struct node_info
 
 What a declared node publishes besides its type and value: `RANGE` of a float or an int (`min`, `max`), `VALS` of a string (`values`), `DESCRIPTION`.
 
+## write
+
+```cpp
+struct write
+{
+  std::string_view address;
+  const value& v;
+  const value& written;
+  std::string_view client;
+  std::chrono::steady_clock::time_point arrived;
+};
+```
+
+A write of a client, as a hook gets it. It lives as long as that call: copy what you keep.
+
+| Member | |
+|---|---|
+| `address` | the full address: `/bol/gain` |
+| `v` | what the node takes if the hook accepts: converted to its type, clipped to its `RANGE`; an impulse as `std::monostate` |
+| `written` | what the client wrote, neither converted nor clipped: 20.f for a gain that stops at 6, an int or a string for a float. Several arguments are floats if all are numbers, strings otherwise; no argument is `std::monostate`. JSON does not tell 1 from 1.0: a number written to a float is a float. For a trigger, the same as `v` |
+| `client` | who wrote it: `address:port` of its WebSocket connection, `IP` and `PORT` of `?PEERS`. Two clients never have the same at once. Empty for a sender over UDP that is no client of the server, or a client that has left |
+| `arrived` | when the server received it, before it waited for the message thread |
+
 ## write_hook
 
 ```cpp
-using write_hook = std::function<std::optional<std::string>(std::string_view address, const value& v)>;
+class write_hook;   // built from one of these two:
+std::optional<std::string>(const write& w)
+std::optional<std::string>(std::string_view address, const value& v)
 ```
 
-What a host with a hub answers to a write of a client (`graph_server`): `std::nullopt` accepts it, a string refuses it and says why. It receives the full address (`/bol/gain`) and the value the node would take, an impulse as `std::monostate`: a value written over OSC is first clipped to the `RANGE` of the node and converted to its type, and nothing tells the hook that it was. To judge what the client wrote, see [host.md](host.md#the-value-a-hook-gets). A hook that throws refuses. Called on the message thread.
+What a host with a hub answers to a write of a client (`graph_server`): `std::nullopt` accepts it, a string refuses it and says why. Any function of one of the two forms converts to it; the second one, that of the versions before 0.3.0, gets `write::address` and `write::v`. An empty `std::function` is no hook. A hook that throws refuses. Called on the message thread.
 
 ## parameter_server
 
@@ -101,10 +127,10 @@ A node with a value, at `path`, next to the parameters. `on_write` receives, on 
 
 ```cpp
   template <int N>
-  trigger<N>& add_trigger(std::string path, int capacity = 64);
+  trigger<N>& add_trigger(std::string path, int capacity = 64, bool listened = true);
 ```
 
-A node whose writes are triggers for the audio thread: `N` = 0 for an impulse, 1 to 4 floats. `capacity`: the size of its queue, at least 2. Call it before the processor is published. The reference lives as long as the `parameter_server`.
+A node whose writes are triggers for the audio thread: `N` = 0 for an impulse, 1 to 4 floats. `capacity`: the size of its queue, at least 2. `listened`: whether clients may listen to it (`LISTEN_CALLS`), see [plugin.md](plugin.md#triggers). Call it before the processor is published. The reference lives as long as the `parameter_server`.
 
 ```cpp
   void start();
@@ -232,10 +258,16 @@ A node of the host itself, at `path` (`/host/audio`): what clients write goes to
 What the host pushes, to every client that listens: a node of the host, or of a processor mounted with a hook. false for any other address. Any thread but the audio thread, a hook included; not capped. Called by a hook on the node it judges, its value stands, whatever the verdict.
 
 ```cpp
+  bool emit(std::string_view address, value v = {});
+```
+
+A trigger of the host, to every client that listens to it, at the address of a trigger of a processor mounted with a hook. `v`: as many floats as the trigger has (`std::vector<float>{x, y, v}`, a `float` for one), nothing for an impulse. Never merged. The processor does not get it. false for any other address, another number of floats, or a trigger declared with `listened` false. Same threads as `set()`.
+
+```cpp
   std::uint64_t dropped_writes() const noexcept;
 ```
 
-The writes dropped because `write_queue` writes were waiting for the hooks.
+The writes dropped because `write_queue` writes were waiting for the hooks, and the triggers dropped because they waited 5 s.
 
 ```cpp
   std::string name() const;

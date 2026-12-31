@@ -52,7 +52,7 @@ void processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&) override
 
 ### Value nodes
 
-- Published as a parameter, its type from the initial value: `float` (`f`), `int` (`i`), `bool` (`T` or `F`), `std::string` (`s`), or a `std::vector<float>` (`ff`, `fff`, `ffff` for 2 to 4 floats, a list otherwise).
+- Published as a parameter, its type from the initial value: `float` (`f`), `int` (`i`), `bool` (`T` or `F`), `std::string` (`s`), a `std::vector<float>` (`ff`, `fff`, `ffff` for 2 to 4 floats, a list otherwise), or a `std::vector<std::string>` (a list of `s`). A list has the `TYPE` of the value it holds: the number of strings may change.
 - `node_info` gives its `RANGE` (`min`, `max`), its `VALS` (`values`, for a string) and its `DESCRIPTION`.
 - A value a client writes reaches the callback on the message thread; of several values written between two passes of the message loop, the last one. A read-only node never calls it.
 - `set()` changes the value clients see, from any thread but the audio thread; `get()` reads the value, the last one `set()` gave or a client wrote.
@@ -63,6 +63,7 @@ void processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&) override
 - Each message a client writes is one trigger, never merged with another, in the order they arrived.
 - It goes through a queue of fixed size, given at declaration (64 by default, at least 2): after the declaration nothing allocates or waits, and `drain()` is safe on the audio thread.
 - A full queue refuses the trigger and counts it: `dropped()`, and the node `/ossia-juce/dropped`. A plugin that processes no audio (transport stopped, bypassed) does not drain its queue: it fills, then counts its losses.
+- Clients may listen to it: each trigger a client writes goes to the other clients that listen, in order, never merged, as the plugin receives it. Nothing is left to read. The node says so (`LISTEN_CALLS` true); `add_trigger<3>("solid/strike", 64, false)` declares one that no client listens to.
 
 ## The nodes of the module
 

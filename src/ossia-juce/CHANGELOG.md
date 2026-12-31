@@ -4,6 +4,35 @@ All notable changes to **ossia-juce**, the JUCE module of this repository (`src/
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.3.0] - 2027-01-01
+
+For a host with a hub (prism-host): clients listen to triggers, the host sends some itself, and a hook gets what the client wrote, who it is and when. The module comes with libossia 2.1.0+prism.30. A plugin or a host built on 0.2 needs no change, only a new build; a hook of two arguments still works.
+
+### Added
+
+- Clients listen to a trigger (`LISTEN_CALLS`, rule R20 of `spec/`): each one a client writes goes to the others that listen, in order, never merged, and leaves no value. `add_trigger<N>(path, capacity, false)` for a trigger no client listens to. With a hook, it leaves once accepted, and to nobody when refused. `[hook-calls]`.
+- `graph_server::emit(address, v)`: a trigger of the host, to every client that listens to it, for what reached the host by another way than its OSCQuery server.
+- A hook may take a `write`: the address, the value the node would take (`v`), the value as the client wrote it, neither clipped nor converted (`written`), the client (`client`) and the time it arrived (`arrived`). A hub can now refuse a value out of range, or of another type, on a parameter of the processor too. `[hook-written]`.
+- A list of strings: `std::vector<std::string>` in `value`, for `add_value`, `set` and the hooks (`/host/create ["paroi-1", "solid"]`). `[hook-strings]`.
+
+### Behavior changes
+
+- `value` has one alternative more, the last one: a `std::visit` over it must handle `std::vector<std::string>`. `write_hook` is a class, no longer a `std::function`: assigning one to a variable of that type no longer compiles.
+- With a hook, a trigger waits 5 s at most for the message thread; past that it is refused without a call of the hook, and counted by `dropped_writes()`. A value waits as long as before.
+- In the tree, a trigger has the attribute `LISTEN_CALLS`.
+
+### Changed
+
+- [docs/host.md](docs/host.md#the-value-a-hook-gets) no longer says to declare a node without `min` nor `max` to see what a client wrote.
+
+### Built on
+
+- libossia 2.1.0+prism.30.
+
+### Known issues
+
+As in 0.2.5. With a hook, a bundle still reaches it message by message, and the reason of a refusal goes to the JUCE log only.
+
 ## [0.2.5] - 2026-12-31
 
 The documentation said that a hook gets the value as the client wrote it. It gets the value the node would take. The module comes with libossia 2.1.0+prism.29. A plugin or a host built on an earlier 0.2 needs no change.

@@ -21,14 +21,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A host can judge the calls: `set_call_judge`, then `accept_call` or
   `refuse_call`, from any thread. Nothing is sent nor applied before. 4096 calls
   wait at most, 5 s each; the others are refused. `calls_refused()` counts them.
-  The judge gets the arguments as written, out of `RANGE` included.
+  The judge gets the arguments as written, out of `RANGE` included, the client
+  and the time the call arrived; it can be asked for some functions only.
+  `client_endpoint()` gives the address and the port of a client.
+- The client of this library (`ossia.client`, the C API, Unity) follows R20: a
+  function that is listened to is asked for with `LISTEN` when the server
+  declares `LISTEN_CALLS` and the function says true, and the host gets every
+  call, identical ones included.
 - `message_origin_identifier::written`: the two OSCQuery servers give
-  `echo_incoming_message` the value as the client wrote it, before
-  `RANGE` and `CLIPMODE`, for a host that judges writes.
+  `echo_incoming_message` the value as the client wrote it, before it is
+  converted to the type of the parameter and before `RANGE` and `CLIPMODE`, for
+  a host that judges writes.
 - A client that reads too slowly loses calls, not its connection:
   `calls_lost()` counts them, and `CALLS_LOST` in `?PEERS` for each client.
   `set_calls_queue_limit` sets the bytes of calls that may wait, 16 MiB by
   default.
+
+### Behavior changes
+
+- The client no longer sends `LISTEN` for a parameter that can only be written,
+  nor reads it again, unless it is a function to listen to: a server that
+  follows `ACCESS` gave nothing for it.
 
 ### Fixed
 

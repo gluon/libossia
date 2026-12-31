@@ -48,20 +48,22 @@ A hub that validates every write before it reaches a plugin (prism-host) gives `
 |---|---|---|
 | A plugin alone in a DAW | applied by the plugin, as a gesture; of a burst, the last value | `[write]`, `[burst]`, `[r1]`, `[r2]` |
 | A host without a hub: `add(processor, name)` | applied by the plugin, as from its own server | `[graph]`, `[graph-burst]` |
-| A host with a hub: `add(processor, name, hook)` | given to the hub, which applies it by its own means | `[hook]`, `[hook-r1]`, `[hook-refuse]`, `[hook-readback]`, `[hook-queue]`, `[hook-churn]` |
+| A host with a hub: `add(processor, name, hook)` | given to the hub, which applies it by its own means | `[hook]`, `[hook-r1]`, `[hook-refuse]`, `[hook-readback]`, `[hook-queue]`, `[hook-churn]`, `[hook-written]`, `[hook-calls]`, `[hook-strings]` |
 
 ```cpp
-auto hook = [&](std::string_view address, const ossia::juce::value& v) -> std::optional<std::string> {
-  return hub.handle(address, v);              // nullopt: accepted; a string: refused, and why
+auto hook = [&](const ossia::juce::write& w) -> std::optional<std::string> {
+  // w.address, w.v, w.written, w.client, w.arrived
+  return hub.handle(w.address, w.written);    // nullopt: accepted; a string: refused, and why
 };
 server.add(*node->getProcessor(), "bol", hook);
 server.add_value("/host/audio", std::string{"start"}, ossia::juce::access::read_write, hook);
 server.set("/bol/gain", -6.f);                // the host writes the tree; every client gets it
+server.emit("/bol/solid/strike", std::vector<float>{x, y, v}); // a trigger that came by another way
 ```
 
 With a hook, what changes:
 
-- Every value a client writes to the processor goes to the hook instead of the plugin, triggers included: one call per message, never merged, in the order the server received them across all nodes of the server, on the message thread. The hook gets the full address (`/bol/gain`) and the value the node would take, an impulse as `std::monostate` ([below](#the-value-a-hook-gets)).
+- Every value a client writes to the processor goes to the hook instead of the plugin, triggers included: one call per message, never merged, in the order the server received them across all nodes of the server, on the message thread. The hook gets the full address (`/bol/gain`), the value the node would take, the one the client wrote ([below](#the-value-a-hook-gets)), who the client is and when its write arrived.
 - Accepted (the hook returns `std::nullopt`): the node keeps the value, and the other clients that listen get it, not its writer.
 - Refused (the hook returns the reason): no other client sees the value, and the node takes back the value it had, which goes to every client that listens, its writer included. The reason goes to the JUCE log, at most once a second per address. A hook that throws refuses.
 - The module no longer reads the parameters and nodes of the plugin: the host writes them with `set(address, value)`, which sends to every client that listens. The nodes of the module (`/ossia-juce/...`) are still read. `set()` runs on any thread but the audio thread, the hook included, with no 10 ms cap: the host decides how often. Called by a hook on the node it judges, the value of `set()` stands, whatever the verdict.
@@ -71,12 +73,25 @@ With a hook, what changes:
 
 ### The value a hook gets
 
-It is not always the value the client wrote. libossia applies the node to a value written over OSC before the module sees it:
+Two values, `write::v` and `write::written`. `v` is what the node takes: clipped to its `RANGE`, converted to its type. `written` is what the client wrote: a client writes +20 dB to a gain that stops at +6, `v` is 6 and `written` is 20; it writes the text `loud`, `v` is the value the node has and `written` is `loud`. A hub that refuses what is out of range looks at `written`:
 
-- clipped to its `RANGE`: a client writes +20 dB to a gain that stops at +6, the hook gets +6;
-- converted to its type: an int written to a float is a float.
+```cpp
+if(auto* db = std::get_if<float>(&w.written); !db || *db > 6.f)
+  return "value out of range [-60, 6]";
+```
 
-Nothing tells the hook that the value was changed. A hook that must refuse a value out of range needs, for now, a node declared by `add_value` without `min` nor `max`: it is not clipped, and it publishes no `RANGE`, so its `description` has to give the bounds. There is no such way for a parameter of the processor.
+Many OSC clients send 1 as an int: a hub that wants a float accepts an int in `written` too, or looks at `v`. Accepted, the node takes `v`: a value out of range that the hub lets through is clipped, for every client.
+
+A hook of two arguments, `(address, v)`, gets `v` only, as before 0.3.0.
+
+### Triggers
+
+Clients listen to a trigger as they do to a value (`LISTEN_CALLS`, rule R20 of `spec/`), unless `add_trigger` said no.
+
+- A trigger a client writes waits for the hook: nothing is sent before. Accepted, it goes to the other clients that listen, never to its writer; refused, to nobody. Its place among the values of a bundle is lost: it leaves when it is accepted.
+- The hook has 5 s from its arrival. Past that, the server has refused it: the hook is not called, and `dropped_writes()` counts it. At most 4096 triggers wait.
+- `emit(address, v)` sends a trigger of the host to every client that listens. It is for what reached the host by another way, its own WebSocket or OSC server: a trigger of a client of this server is sent on by the module, and `emit()` would send it twice.
+- Nothing is left to read: a client that comes later sees no trigger.
 
 ### What does not change
 
