@@ -370,8 +370,8 @@ TEST_CASE("the type a client wrote reaches the host too", "[written]")
     return std::string{p.Data(), p.Size()};
   };
   a.send_binary(message(int32_t{1}));
-  a.send_binary(message("loud"));
-  a.send_binary(message(0.5f, "b"));
+  a.send_binary(message(std::string_view{"loud"}));
+  a.send_binary(message(0.5f, std::string_view{"b"}));
   a.send_binary(message());
   std::this_thread::sleep_for(300ms);
   a.send_text(R"({"/f": 1})");
@@ -380,6 +380,7 @@ TEST_CASE("the type a client wrote reaches the host too", "[written]")
   std::lock_guard lock{seen.mutex};
   REQUIRE(seen.written.size() == 6);
   CHECK(seen.written[0] == ossia::value{1});
+  CHECK(seen.written[0].get_type() == ossia::val_type::INT);
   CHECK(seen.written[1] == ossia::value{std::string{"loud"}});
   CHECK(seen.written[2]
         == ossia::value{std::vector<ossia::value>{0.5f, std::string{"b"}}});

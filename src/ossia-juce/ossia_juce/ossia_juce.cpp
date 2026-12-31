@@ -2295,7 +2295,8 @@ struct graph_server::impl final
       else
       {
         pending w{&p, t.serial, v, &id.protocol, id.identifier, m_generation, t.sent};
-        if(id.written && *id.written != v)
+        // 3 and 3.f are equal: the type tells them apart
+        if(id.written && (id.written->get_type() != v.get_type() || *id.written != v))
           w.written = as_written(*id.written);
         w.client = std::move(client);
         w.arrived = now;

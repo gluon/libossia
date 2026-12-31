@@ -499,7 +499,7 @@ std::string osc_encode_strings(const std::string& address, std::vector<std::stri
   oscpack::OutboundPacketStream p{buf, sizeof(buf)};
   p << oscpack::BeginMessage(address.c_str());
   for(auto& x : v)
-    p << x.c_str();
+    p << std::string_view{x};
   p << oscpack::EndMessage();
   return std::string{p.Data(), p.Size()};
 }
