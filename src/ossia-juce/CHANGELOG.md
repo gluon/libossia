@@ -33,6 +33,16 @@ For a host with a hub (prism-host): clients listen to triggers, the host sends s
 
 As in 0.2.5. With a hook, a bundle still reaches it message by message, and the reason of a refusal goes to the JUCE log only.
 
+### Tried
+
+| What | On | Result |
+|---|---|---|
+| The tests of the module, without a DAW, the new ones included: `[hook-written]`, `[hook-calls]`, `[hook-calls-late]`, `[hook-strings]` | macOS arm64, Windows x64, Linux x86_64 | pass |
+| The server frames of `spec/frames` (`spec/` 1.6.0), against the module | macOS arm64, Linux x86_64 | pass; those the module cannot play are listed in `spec/conformance.md` |
+| The plugin of `docs/integration.md`, built from the source archive | macOS 15 arm64 | built: VST3, AU and standalone |
+
+Not tried: prism-host with this version; a DAW, OSCQuery Inspector, PRISM Automation and Max. ThreadSanitizer was not run again.
+
 ## [0.2.5] - 2026-12-31
 
 The documentation said that a hook gets the value as the client wrote it. It gets the value the node would take. The module comes with libossia 2.1.0+prism.29. A plugin or a host built on an earlier 0.2 needs no change.
