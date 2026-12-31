@@ -6,6 +6,7 @@
 #include <ossia/network/base/protocol.hpp>
 #include <ossia/network/context_functions.hpp>
 #include <ossia/network/generic/generic_device.hpp>
+#include <ossia/network/oscquery/detail/relayed_bundle.hpp>
 #include <ossia/network/oscquery/detail/sent_values.hpp>
 #include <ossia/network/sockets/websocket_common.hpp>
 #include <ossia/network/sockets/websocket_reply.hpp>
@@ -304,6 +305,14 @@ protected:
 
   // See set_apply_access
   std::atomic_bool m_applyAccess{true};
+
+  // The values of a bundle that a client wrote, for the others: they wait
+  // until it is applied, see detail/relayed_bundle.hpp
+  friend class ossia::oscquery::detail::applied_bundle<oscquery_server_protocol_base>;
+  void bundle_applied(const void* packet) noexcept;
+  // Sends what waits. Clients locked, before anything else is sent to them
+  void send_relayed();
+  ossia::oscquery::detail::relayed_bundle m_relayed;
 
   // By address, the last value the server sent each client on its own
   ossia::oscquery::detail::sent_values m_sent;

@@ -4,6 +4,32 @@ All notable changes to **ossia-prism**, the Max package built from this reposito
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow [Semantic Versioning](https://semver.org/) as `UPSTREAM+prism.N`: the ossia version the package is built from, then the number of the ossia-prism release on top of it.
 
+## [2.1.0+prism.29] - Unreleased
+
+### Behavior changes
+
+- The two OSCQuery servers relay in one bundle what a client writes in one
+  bundle. Each other client gets the values it listens to, in the order written,
+  in bundles of at most 1400 bytes, over UDP as on the WebSocket; one value left
+  for a client goes alone. They relayed one message per value. Two values of one
+  parameter both leave, and two impulses too. The writer gets nothing back, the
+  time tag is not relayed, and one `critical` value sends the whole bundle over
+  the WebSocket. There is no timer: the relay leaves once the bundle is applied,
+  or before the next value the host sends. The host sees what it saw, one call
+  per value. A bundle that another protocol of the device receives (OSC, Minuit)
+  is still relayed value by value.
+- What this costs a client that receives with the OSC module of JUCE
+  (`juce_osc`, tried in 9.0.6): it refuses whole a bundle that holds a boolean,
+  and now loses the values another client wrote beside one, which came one by
+  one. It lost them already in the bundles of the host. An impulse alone or
+  relayed keeps the form it had, with no type tag, which that module reads.
+
+### Added
+
+- `spec/` 1.5.0: rule R11 says how the bundle of a client is relayed, with four
+  `server/r11-relayed-*` frames; rule R21, a client reads an impulse with
+  the type tag `I` or with none, with a `client/r21-*` frame. R20 is reserved.
+
 ## [2.1.0+prism.28] - 2026-12-30
 
 A node can be removed while a client uses it. On Windows, a TCP port has one

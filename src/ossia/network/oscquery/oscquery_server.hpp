@@ -5,6 +5,7 @@
 #include <ossia/network/base/listening.hpp>
 #include <ossia/network/base/protocol.hpp>
 #include <ossia/network/generic/generic_device.hpp>
+#include <ossia/network/oscquery/detail/relayed_bundle.hpp>
 #include <ossia/network/oscquery/detail/sent_values.hpp>
 #include <ossia/network/sockets/websocket_reply.hpp>
 #include <ossia/network/zeroconf/zeroconf.hpp>
@@ -169,6 +170,7 @@ private:
   void rename_node(std::string_view node, const std::string& new_name);
 
   // OSC callback
+  struct osc_message_handler;
   void on_OSCMessage(const oscpack::ReceivedMessage& m, oscpack::IpEndpointName ip);
   // A message from a client: origin is its connection, 0 when unknown; a
   // value its device echoes is not sent back to it
@@ -236,6 +238,14 @@ private:
   // function queue to hold ws callback
   // and avoid tree to be modified on another thread
   ossia::spsc_queue<std::function<void()>> m_functionQueue;
+
+  // The values of a bundle that a client wrote, for the others: they wait
+  // until it is applied, see detail/relayed_bundle.hpp
+  friend class ossia::oscquery::detail::applied_bundle<oscquery_server_protocol>;
+  void bundle_applied(const void* packet) noexcept;
+  // Sends what waits. Clients locked, before anything else is sent to them
+  void send_relayed();
+  ossia::oscquery::detail::relayed_bundle m_relayed;
 
   // By address, the last value the server sent each client on its own
   ossia::oscquery::detail::sent_values m_sent;
