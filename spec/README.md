@@ -12,7 +12,7 @@ The [OSCQuery proposal](https://github.com/Vidvox/OSCQueryProposal) says how a t
 
 | | |
 |---|---|
-| [rules.md](rules.md) | the rules, R1 to R19: what is decided, what is a convention, what is only observed |
+| [rules.md](rules.md) | the rules, R1 to R21, R20 reserved: what is decided, what is a convention, what is only observed |
 | [extensions/peers.md](extensions/peers.md) | `PEERS` and `CLIENT_NAME`, an optional extension to the proposal |
 | [frames/](frames/README.md) | the frames: one test case per rule and per situation where implementations were found to differ, as JSON, with HTTP requests and replies, WebSocket frames and OSC packets in hexadecimal |
 | [frames/frame.schema.json](frames/frame.schema.json) | the format of a frame |

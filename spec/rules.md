@@ -104,7 +104,16 @@ Frames: `server/r10a-announced-then-withdrawn` (manual), `server/r10b-announced-
 
 The values of one tick leave as one OSC bundle, in both directions, and only those that changed. Merging several values of one leaf within a tick is right for a state and wrong for an event: an impulse must never be merged. The values of a tick that do not fit one datagram must all arrive all the same: they leave in several (prism-oscquery cuts at 1400 bytes); how they are cut is not decided.
 
-Frames: `server/r11-bundle-received-is-applied`, `server/r11-impulses-are-not-merged`, `server/r11-large-tick-over-udp` (case; needs `host.set_many`), `server/r11-only-what-changed` (needs `host.set_many`, `host.tick`), `server/r11-values-of-a-tick-in-one-bundle` (needs `host.set_many`).
+A bundle that a client writes stays a bundle for the others. The server must relay its values to each client that listens in one bundle, as it sends those of its host:
+
+- each client receives the addresses it listens to, in the order written, and nothing when it listens to none; one message left may go alone, without a bundle;
+- the writer receives nothing back (R1), and an impulse is relayed as many times as it was written;
+- the time tag is not relayed: the server applied the values when it received them, and what it sends is due immediately;
+- what does not fit one datagram leaves in several, in order. When the host sends a value while the bundle is applied, what was already applied leaves first: a listener must not end on the older value.
+
+Several values of one leaf in the bundle: the server may relay them all, in the order written, or the last one only, in the place of any of them. It must relay the last, and a listener must read it last. This is for a value, which is a state: an impulse or a call that is relayed is relayed as many times as it was written. A client must not count the values it receives for a leaf.
+
+Frames: `server/r11-bundle-received-is-applied`, `server/r11-relayed-bundle`, `server/r11-relayed-bundle-over-udp`, `server/r11-relayed-values-of-one-leaf`, `server/r11-relayed-impulses-are-not-merged`, `server/r11-impulses-are-not-merged`, `server/r11-large-tick-over-udp` (case; needs `host.set_many`), `server/r11-only-what-changed` (needs `host.set_many`, `host.tick`), `server/r11-values-of-a-tick-in-one-bundle` (needs `host.set_many`).
 
 ## R12. A received value is applied, a local change leaves
 
@@ -192,6 +201,16 @@ What follows is about calls, not about every write to a node of `ACCESS` 2 with 
 - A server must give its host every message it receives on a function, in the order received, two identical ones included, whether the messages come one by one over UDP, several in one bundle, or on the WebSocket.
 
 Frames: `client/r19-identical-calls`, `client/r19-identical-calls-of-a-listener` (case), `client/r19-identical-calls-in-a-row`, `client/r19-different-calls-in-a-row`, `client/r19-calls-of-mixed-types`, `client/r19-calls-without-arguments`, `server/r19-function-in-the-tree`, `server/r19-calls-over-udp`, `server/r19-calls-in-a-bundle`, `server/r19-calls-on-the-websocket`, `server/r19-calls-of-mixed-types`, `server/r19-calls-without-arguments`. The `client/r19-*` frames need `client.call`, and the `server/r19-calls-*` frames `host.calls`.
+
+## R20. Reserved
+
+Being written: a function is listened to. Nothing here depends on it.
+
+## R21. The two type tags of an impulse
+
+A client must read an impulse with the type tag `I` and one with no type tag (`,`): a server may send either.
+
+Frame: `client/r21-both-type-tags-are-read`.
 
 ## Found by the frames, not decided
 
