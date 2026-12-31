@@ -76,8 +76,22 @@ class judged_calls
 {
 public:
   using clock = std::chrono::steady_clock;
-  using judge = std::function<void(
-      uint64_t call, std::string_view address, const ossia::value& arguments)>;
+  //! What the judge gets. It lives as long as that call.
+  struct call
+  {
+    uint64_t id{};
+    std::string_view address;
+    //! As the client wrote them, out of RANGE too, in the type of the function
+    const ossia::value& arguments;
+    //! Its author, as message_origin_identifier::identifier gives it: 0 for a
+    //! sender that is no client of the server
+    uintptr_t client{};
+    clock::time_point arrived;
+  };
+  using judge = std::function<void(const call&)>;
+  //! Which functions are judged; the calls of the others are accepted as they
+  //! come. Without it, all of them.
+  using filter = std::function<bool(const ossia::net::parameter_base&)>;
 
   static constexpr std::size_t max_waiting = 4096;
   static constexpr std::chrono::seconds time_to_answer{5};
@@ -90,35 +104,43 @@ public:
     clock::time_point received;
   };
 
-  void set_judge(judge f)
+  void set_judge(judge f, filter which = {})
   {
-    auto shared = f ? std::make_shared<const judge>(std::move(f)) : nullptr;
+    auto shared = f ? std::make_shared<const judging>(judging{std::move(f), std::move(which)})
+                    : nullptr;
     std::lock_guard lock{m_mutex};
     m_judge = std::move(shared);
   }
 
   //! false when the host judges nothing: the call is accepted as it is
-  bool submit(std::string_view address, const ossia::value& arguments, uintptr_t author)
+  bool submit(
+      const ossia::net::parameter_base& p, std::string_view address,
+      const ossia::value& arguments, uintptr_t author)
   {
-    std::shared_ptr<const judge> f;
+    const auto now = clock::now();
+    std::shared_ptr<const judging> f;
     uint64_t id{};
     {
       std::lock_guard lock{m_mutex};
-      if(!m_judge)
-        return false;
+      f = m_judge;
+    }
+    // Without the lock, as below: this is code of the host
+    if(!f || (f->which && !f->which(p)))
+      return false;
+    {
+      std::lock_guard lock{m_mutex};
       expire();
       if(m_waiting.size() >= max_waiting)
       {
         m_refused++;
         return true;
       }
-      f = m_judge;
       id = ++m_last;
       m_waiting.emplace(
-          id, waiting_call{std::string{address}, arguments, author, clock::now()});
+          id, waiting_call{std::string{address}, arguments, author, now});
     }
     // Without the lock: the host may answer from here
-    (*f)(id, address, arguments);
+    f->answer({id, address, arguments, author, now});
     return true;
   }
 
@@ -169,8 +191,14 @@ private:
     }
   }
 
+  struct judging
+  {
+    judge answer;
+    filter which;
+  };
+
   std::mutex m_mutex;
-  std::shared_ptr<const judge> m_judge;
+  std::shared_ptr<const judging> m_judge;
   std::map<uint64_t, waiting_call> m_waiting;
   uint64_t m_last{};
   uint64_t m_refused{};

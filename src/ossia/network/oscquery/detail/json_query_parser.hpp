@@ -66,7 +66,42 @@ struct json_client_value_applier
     auto v = bound_value(param.get_domain(), written, param.get_bounding());
     if(!detail::to_apply(calls, param, v, written, id.identifier))
       return {};
+    if(!same_type(written, value))
+      written = json_parser::read_any_value(value);
     return v;
+  }
+
+  // JSON does not tell 1 from 1.0: a number is one for an int and a float
+  static bool same_type(const ossia::value& v, const rapidjson::Value& json)
+  {
+    const auto numbers = [&](std::size_t n) {
+      if(!json.IsArray() || json.Size() != n)
+        return false;
+      for(auto& x : json.GetArray())
+        if(!x.IsNumber())
+          return false;
+      return true;
+    };
+    switch(v.get_type())
+    {
+      case ossia::val_type::INT:
+      case ossia::val_type::FLOAT:
+        return json.IsNumber();
+      case ossia::val_type::BOOL:
+        return json.IsBool();
+      case ossia::val_type::STRING:
+        return json.IsString();
+      case ossia::val_type::VEC2F:
+        return numbers(2);
+      case ossia::val_type::VEC3F:
+        return numbers(3);
+      case ossia::val_type::VEC4F:
+        return numbers(4);
+      case ossia::val_type::LIST:
+        return json.IsArray();
+      default:
+        return false;
+    }
   }
 
   void on_unhandled(ossia::net::device_base& dev)

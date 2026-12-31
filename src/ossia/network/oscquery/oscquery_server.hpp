@@ -141,16 +141,26 @@ public:
    * given to it, on the thread that received the call, and waits for
    * accept_call or refuse_call, from any thread, the judge included:
    * accept_call sends it on, then applies it. The judge gets the arguments as
-   * the client wrote them, out of RANGE too, and those are what it accepts. At most 4096 calls wait, 5 s
-   * each: past one or the other, a call is refused. A null judge, the default,
+   * the client wrote them, out of RANGE too, and those are what it accepts;
+   * the client, and when the call arrived. At most 4096 calls wait, 5 s each:
+   * past one or the other, a call is refused. A null judge, the default,
    * judges nothing.
    */
   using call_judge = ossia::oscquery::detail::judged_calls::judge;
-  void set_call_judge(call_judge judge);
+  //! judged: the functions whose calls go to the judge, all of them without
+  //! it; the calls of the others are accepted as they come. Called on the
+  //! thread that received the call.
+  void set_call_judge(
+      call_judge judge, ossia::oscquery::detail::judged_calls::filter judged = {});
   //! false when the call does not wait any more, answered already or too late,
   //! or when its function is gone
   bool accept_call(uint64_t call);
   bool refuse_call(uint64_t call);
+  //! The client an identifier stands for (message_origin_identifier, the call
+  //! of a judge), as "address:port" of its WebSocket connection, an IPv6
+  //! address between brackets: IP and PORT of ?PEERS. Empty when it left, or
+  //! for 0.
+  std::string client_endpoint(uintptr_t client);
   //! The calls refused since the server was made, by the host or by the server
   uint64_t calls_refused();
   //! The calls left out for clients that read too slowly, since the server was

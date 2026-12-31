@@ -151,7 +151,41 @@ private:
     auto v = bound_value(the_addr.get_domain(), written, the_addr.get_bounding());
     if(!ossia::oscquery::detail::to_apply(calls, the_addr, v, written, id.identifier))
       return {};
+    // The type of the parameter is most often the one of the client
+    if(!same_type(written))
+      written = net::osc_utilities::create_any(
+          m.ArgumentsBegin(), m.ArgumentsEnd(), m.ArgumentCount());
     return v;
+  }
+
+  bool same_type(const ossia::value& v) const
+  {
+    const std::string_view tags
+        = m.ArgumentCount() ? std::string_view{m.TypeTags(), m.ArgumentCount()} : std::string_view{};
+    const auto floats = [&](std::size_t n) {
+      return tags.size() == n && tags.find_first_not_of('f') == std::string_view::npos;
+    };
+    switch(v.get_type())
+    {
+      case ossia::val_type::FLOAT:
+        return floats(1);
+      case ossia::val_type::VEC2F:
+        return floats(2);
+      case ossia::val_type::VEC3F:
+        return floats(3);
+      case ossia::val_type::VEC4F:
+        return floats(4);
+      case ossia::val_type::INT:
+        return tags == "i";
+      case ossia::val_type::BOOL:
+        return tags == "T" || tags == "F";
+      case ossia::val_type::STRING:
+        return tags == "s";
+      case ossia::val_type::LIST:
+        return true;
+      default:
+        return false;
+    }
   }
 };
 

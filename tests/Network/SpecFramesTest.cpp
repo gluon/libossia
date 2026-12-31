@@ -1365,9 +1365,9 @@ struct call_judge
   template <typename Server>
   void judge(Server& server)
   {
-    server.set_call_judge([this](uint64_t id, std::string_view address, const ossia::value& v) {
+    server.set_call_judge([this](const auto& call) {
       std::lock_guard lock{mutex};
-      waiting.push_back({id, std::string{address}, from_ossia(v)});
+      waiting.push_back({call.id, std::string{call.address}, from_ossia(call.arguments)});
     });
   }
   template <typename Server>

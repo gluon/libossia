@@ -486,7 +486,7 @@ bool oscquery_server_protocol::on_call(
     uintptr_t author)
 {
   const std::string address{ossia::net::osc_address(p)};
-  if(m_judgedCalls.submit(address, written, author))
+  if(m_judgedCalls.submit(p, address, written, author))
     return false;
   if(ossia::oscquery::detail::calls_listened(p).value_or(false))
     send_call(
@@ -495,9 +495,25 @@ bool oscquery_server_protocol::on_call(
   return true;
 }
 
-void oscquery_server_protocol::set_call_judge(call_judge judge)
+void oscquery_server_protocol::set_call_judge(
+    call_judge judge, ossia::oscquery::detail::judged_calls::filter judged)
 {
-  m_judgedCalls.set_judge(std::move(judge));
+  m_judgedCalls.set_judge(std::move(judge), std::move(judged));
+}
+
+std::string oscquery_server_protocol::client_endpoint(uintptr_t client)
+{
+  if(!client)
+    return {};
+  lock_t lock(m_clientsMutex);
+  for(auto& c : m_clients)
+  {
+    if((uintptr_t)c->connection.lock().get() != client)
+      continue;
+    const bool v6 = c->client_ip.find(':') != std::string::npos;
+    return (v6 ? "[" + c->client_ip + "]" : c->client_ip) + ":" + std::to_string(c->client_port);
+  }
+  return {};
 }
 
 bool oscquery_server_protocol::accept_call(uint64_t id)

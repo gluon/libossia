@@ -147,7 +147,9 @@ TEMPLATE_TEST_CASE("the calls of a function", "[calls]", classic, asio)
 
   SECTION("a judge that answers from its own call")
   {
-    server.set_call_judge([&](uint64_t id, std::string_view, const ossia::value& v) {
+    server.set_call_judge([&](const auto& call) {
+      const auto id = call.id;
+      const auto& v = call.arguments;
       if(ossia::convert<float>(v) < 3.f)
         server.accept_call(id);
       else
@@ -169,7 +171,9 @@ TEMPLATE_TEST_CASE("the calls of a function", "[calls]", classic, asio)
     settle();
     CHECK(received(b) == list{"/hit 10"});
     std::atomic<float> given{};
-    server.set_call_judge([&](uint64_t id, std::string_view, const ossia::value& v) {
+    server.set_call_judge([&](const auto& call) {
+      const auto id = call.id;
+      const auto& v = call.arguments;
       given = ossia::convert<float>(v);
       server.refuse_call(id);
     });
@@ -183,9 +187,9 @@ TEMPLATE_TEST_CASE("the calls of a function", "[calls]", classic, asio)
   {
     std::mutex mutex;
     std::vector<uint64_t> ids;
-    server.set_call_judge([&](uint64_t id, std::string_view, const ossia::value&) {
+    server.set_call_judge([&](const auto& call) {
       std::lock_guard lock{mutex};
-      ids.push_back(id);
+      ids.push_back(call.id);
     });
     for(float v : {1.f, 2.f, 3.f, 4.f})
       a.send_binary(osc_float("/hit", v));
@@ -217,10 +221,42 @@ TEMPLATE_TEST_CASE("the calls of a function", "[calls]", classic, asio)
     CHECK(server.calls_refused() == 4);
   }
 
+  SECTION("the judge knows the client and the time; it judges the functions it chose")
+  {
+    std::mutex mutex;
+    std::vector<uintptr_t> clients;
+    std::vector<std::chrono::steady_clock::time_point> times;
+    server.set_call_judge(
+        [&](const auto& call) {
+      std::lock_guard lock{mutex};
+      clients.push_back(call.client);
+      times.push_back(call.arrived);
+        },
+        [&](const ossia::net::parameter_base& p) { return &p == hit; });
+    const auto before = std::chrono::steady_clock::now();
+    a.send_binary(osc_float("/hit", 1.f));
+    settle();
+    b.send_binary(osc_float("/hit", 2.f));
+    settle();
+    a.send_binary(osc_float("/quiet", 5.f)); // not judged: applied
+    settle();
+    CHECK(applied == 1);
+    std::lock_guard lock{mutex};
+    REQUIRE(clients.size() == 2);
+    CHECK(clients[0] != clients[1]);
+    CHECK(before <= times[0]);
+    CHECK(times[0] < times[1]);
+    const auto x = server.client_endpoint(clients[0]), y = server.client_endpoint(clients[1]);
+    CHECK(x.starts_with("127.0.0.1:"));
+    CHECK(y.starts_with("127.0.0.1:"));
+    CHECK(x != y);
+    CHECK(server.client_endpoint(0).empty());
+  }
+
   SECTION("the author left before its call is accepted: it goes to all that listen")
   {
     std::atomic<uint64_t> id{};
-    server.set_call_judge([&](uint64_t i, std::string_view, const ossia::value&) { id = i; });
+    server.set_call_judge([&](const auto& call) { id = call.id; });
     {
       ws_client gone{s.ws};
       REQUIRE(gone.connected());
@@ -264,6 +300,7 @@ struct echo_taker final : ossia::net::protocol_base
 {
   std::mutex mutex;
   std::vector<std::pair<float, float>> kept_and_written;
+  std::vector<ossia::value> written;
   echo_taker()
       : protocol_base{flags{SupportsMultiplex}}
   {
@@ -273,6 +310,7 @@ struct echo_taker final : ossia::net::protocol_base
       const ossia::value& v) override
   {
     std::lock_guard lock{mutex};
+    written.push_back(id.written ? *id.written : ossia::value{});
     kept_and_written.push_back(
         {ossia::convert<float>(v), id.written ? ossia::convert<float>(*id.written) : -1.f});
     return true;
@@ -310,4 +348,43 @@ TEST_CASE("a value reaches the host as the client wrote it", "[written]")
   CHECK(seen.kept_and_written[2] == std::pair{1.f, 30.f});
   CHECK(seen.kept_and_written[0] == std::pair{1.f, 20.f});
   CHECK(seen.kept_and_written[1] == std::pair{0.5f, 0.5f});
+}
+
+TEST_CASE("the type a client wrote reaches the host too", "[written]")
+{
+  asio s{"written types"};
+  auto* f = add_float(s.root(), "/f", 0.25f);
+  auto taker = std::make_unique<echo_taker>();
+  auto& seen = *taker;
+  s.multiplex->expose_to(std::move(taker));
+  s.dev->set_echo(true);
+  s.start();
+  ws_client a{s.ws};
+  REQUIRE(a.connected());
+  auto message = [](auto... v) {
+    char buffer[256];
+    oscpack::OutboundPacketStream p{buffer, sizeof(buffer)};
+    p << oscpack::BeginMessage("/f");
+    ((p << v), ...);
+    p << oscpack::EndMessage();
+    return std::string{p.Data(), p.Size()};
+  };
+  a.send_binary(message(int32_t{1}));
+  a.send_binary(message("loud"));
+  a.send_binary(message(0.5f, "b"));
+  a.send_binary(message());
+  std::this_thread::sleep_for(300ms);
+  a.send_text(R"({"/f": 1})");
+  a.send_text(R"({"/f": "2"})");
+  std::this_thread::sleep_for(300ms);
+  std::lock_guard lock{seen.mutex};
+  REQUIRE(seen.written.size() == 6);
+  CHECK(seen.written[0] == ossia::value{1});
+  CHECK(seen.written[1] == ossia::value{std::string{"loud"}});
+  CHECK(seen.written[2]
+        == ossia::value{std::vector<ossia::value>{0.5f, std::string{"b"}}});
+  CHECK(seen.written[3].get_type() == ossia::val_type::IMPULSE);
+  CHECK(seen.written[4] == ossia::value{1.f});
+  CHECK(seen.written[5] == ossia::value{std::string{"2"}});
+  CHECK(f->get_value_type() == ossia::val_type::FLOAT);
 }
