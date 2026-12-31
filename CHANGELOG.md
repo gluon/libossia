@@ -52,6 +52,10 @@ this version, brings it to a host with a hub.
 - A value a client writes as JSON on the WebSocket, `{"/address": value}`, is
   clipped to `RANGE` as `CLIPMODE` says, as it is over OSC. The parameter took
   it out of range. Both servers.
+- A host that writes the attributes of a node on one thread while a client
+  writes to that node in a bundle: since prism.29, the server read them at the
+  same time, and could crash. It keeps apart what it needs to read. Both
+  servers.
 
 ## [2.1.0+prism.29] - 2026-12-31
 

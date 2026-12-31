@@ -8,13 +8,13 @@ SPDX-License-Identifier: MIT
 
 What each implementation gives on each frame of [frames/](frames/README.md), rule by rule ([rules.md](rules.md)).
 
-The columns asio, classic and mirror were replayed on 2026-12-31 with the frames of spec 1.5.0, on macOS arm64, on Linux x86_64 and on Windows x64, with the same results on the three, on the loopback; the server frames of R20 (spec 1.6.0), which came after, on the same day and the same machines. The columns ossia-juce and prism-oscquery are older, as said below.
+The columns asio, classic and mirror were replayed on 2026-12-31 with the frames of spec 1.5.0, on macOS arm64, on Linux x86_64 and on Windows x64, with the same results on the three, on the loopback; the frames of R20 (spec 1.6.0), which came after, on the same day and the same machines, with the sources of `prism/prism30`. The columns ossia-juce and prism-oscquery are older, as said below.
 
 - **asio**, **classic**, **mirror**: the two servers and the client of this repository, with the sources of `prism/prism29` at `e43ecba`, which are those of `2.1.0+prism.29` for OSCQuery, replayed by `tests/Network/SpecFramesTest.cpp`. asio is the server of the Max and Unity packages, classic the server of the C API. The mirror has one gesture, `push_value`: its adapter writes a setting and calls a function with it.
 - **ossia-juce**: the JUCE module of this repository (`src/ossia-juce`), replayed on 2026-12-20 with the frames of spec 1.3.0, on macOS and on Linux, with the sources of branch `prism/prism24` at `f88a158`. The runner is `tests/Network/SpecFramesTest.cpp` built again with the adapter `tests/Juce/JuceSpecAdapter.hpp` (`ossia_JuceSpecFramesTest`). The tree of each frame becomes the JUCE parameters of a processor; "host set" is a host changing a parameter from its own thread, and the writes of clients are applied later on the message thread, which the adapter can hold (host.deferred_writes). JUCE has no write-only parameter: the adapter makes a write-only number a value node of the module (`add_value` with `access::write`). An impulse a client and the host both send has no equivalent (a trigger of the module goes from clients to the audio thread only): those frames are n/a, as are those that need host.set_many, host.touch, host.rename or host.remove, which the adapter does not offer. A trigger of the module (`add_trigger`) is a function of R19, with no argument or with 1 to 4 floats: the adapter does not make one yet, and the frames of R19 are not replayed.
 - **prism-oscquery**: prism-oscquery 0.6.0 (branch `prism/spec` at `b753e27`, on `main` at `915941c`, frames of `d68cadab`, which are those of `prism/prism.21` at `ed87ff7`), its server `OscQueryServer` and its client `OscQueryClient`, Python 3.11, 3.12, 3.13 and 3.14 with the same results, on 2026-12-01, replayed by its `tests/spec/`. The frames of R17, which came with spec 1.2.0, of R18, which came with spec 1.3.0, of R19, which came with spec 1.4.0, and the relayed bundles of R11 and R21, which came with spec 1.5.0, are newer than that replay.
 
-`pass`: every step passed. **fail**: a step failed; the reason is under [What fails](#what-fails). `pass or` **fail**: a race makes the frame fail on some runs only. `n/a`: the adapter of that implementation cannot give what the frame needs, named after the colon. `manual`: a procedure followed by hand, replayed by no runner. `not replayed`: the frame is newer than the replay of that implementation. For the frames of R20, in the columns mirror, ossia-juce and prism-oscquery: these implementations do not follow the rule yet. `observed: yes` or `no`: an observation, which judges nothing. A frame marked *case* checks one situation in which implementations were found to differ; where its expected result is proposed and not decided, the frame says so in its `note`, and a failure there is a difference to settle, not yet a fault.
+`pass`: every step passed. **fail**: a step failed; the reason is under [What fails](#what-fails). `pass or` **fail**: a race makes the frame fail on some runs only. `n/a`: the adapter of that implementation cannot give what the frame needs, named after the colon. `manual`: a procedure followed by hand, replayed by no runner. `not replayed`: the frame is newer than the replay of that implementation. For the frames of R20, in the column ossia-juce: the module follows the rule, its adapter makes no trigger yet, and its own tests check it (`[hook-calls]`). `observed: yes` or `no`: an observation, which judges nothing. A frame marked *case* checks one situation in which implementations were found to differ; where its expected result is proposed and not decided, the frame says so in its `note`, and a failure there is a difference to settle, not yet a fault.
 
 This table is the record of one replay; the lists the runners check on every run are `tests/Network/SpecFramesKnown.json` here and `tests/spec/known_gaps.json` in prism-oscquery.
 
@@ -141,11 +141,11 @@ This table is the record of one replay; the lists the runners check on every run
 | R19 | `r19-identical-calls` |  | pass | not replayed |
 | R19 | `r19-identical-calls-in-a-row` |  | pass | not replayed |
 | R19 | `r19-identical-calls-of-a-listener` | case | pass | not replayed |
-| R20 | `r20-every-call-reaches-the-host` |  | not replayed | not replayed |
-| R20 | `r20-listening-is-not-a-call` |  | not replayed | not replayed |
-| R20 | `r20-no-listen-to-a-function-that-is-not-listened-to` |  | not replayed | not replayed |
-| R20 | `r20-no-listen-to-a-server-that-does-not-declare-it` |  | not replayed | not replayed |
-| R20 | `r20-received-call-is-not-sent-back` |  | not replayed | not replayed |
+| R20 | `r20-every-call-reaches-the-host` |  | pass | not replayed |
+| R20 | `r20-listening-is-not-a-call` |  | pass | not replayed |
+| R20 | `r20-no-listen-to-a-function-that-is-not-listened-to` |  | pass | not replayed |
+| R20 | `r20-no-listen-to-a-server-that-does-not-declare-it` |  | pass | not replayed |
+| R20 | `r20-received-call-is-not-sent-back` |  | pass | not replayed |
 | R21 | `r21-both-type-tags-are-read` |  | pass | not replayed |
 
 ## Totals
@@ -154,7 +154,7 @@ This table is the record of one replay; the lists the runners check on every run
 |---|---|---|---|---|---|
 | asio | 67 | 0 | 6 | 4 | 1 |
 | classic | 67 | 0 | 6 | 4 | 1 |
-| mirror | 37 | 0 | 0 | 0 | 0 |
+| mirror | 42 | 0 | 0 | 0 | 0 |
 | prism-oscquery | 69 | 0 | 1 | 4 | 1 |
 | ossia-juce | 35 | 0 | 9 | 4 | 1 |
 
