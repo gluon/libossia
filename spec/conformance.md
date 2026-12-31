@@ -8,13 +8,13 @@ SPDX-License-Identifier: MIT
 
 What each implementation gives on each frame of [frames/](frames/README.md), rule by rule ([rules.md](rules.md)).
 
-The columns asio, classic and mirror were replayed on 2026-12-31 with the frames of spec 1.5.0, on macOS arm64, on Linux x86_64 and on Windows x64, with the same results on the three, on the loopback. The columns ossia-juce and prism-oscquery are older, as said below.
+The columns asio, classic and mirror were replayed on 2026-12-31 with the frames of spec 1.5.0, on macOS arm64, on Linux x86_64 and on Windows x64, with the same results on the three, on the loopback; the server frames of R20 (spec 1.6.0), which came after, on the same day and the same machines. The columns ossia-juce and prism-oscquery are older, as said below.
 
 - **asio**, **classic**, **mirror**: the two servers and the client of this repository, with the sources of `prism/prism29` at `e43ecba`, which are those of `2.1.0+prism.29` for OSCQuery, replayed by `tests/Network/SpecFramesTest.cpp`. asio is the server of the Max and Unity packages, classic the server of the C API. The mirror has one gesture, `push_value`: its adapter writes a setting and calls a function with it.
 - **ossia-juce**: the JUCE module of this repository (`src/ossia-juce`), replayed on 2026-12-20 with the frames of spec 1.3.0, on macOS and on Linux, with the sources of branch `prism/prism24` at `f88a158`. The runner is `tests/Network/SpecFramesTest.cpp` built again with the adapter `tests/Juce/JuceSpecAdapter.hpp` (`ossia_JuceSpecFramesTest`). The tree of each frame becomes the JUCE parameters of a processor; "host set" is a host changing a parameter from its own thread, and the writes of clients are applied later on the message thread, which the adapter can hold (host.deferred_writes). JUCE has no write-only parameter: the adapter makes a write-only number a value node of the module (`add_value` with `access::write`). An impulse a client and the host both send has no equivalent (a trigger of the module goes from clients to the audio thread only): those frames are n/a, as are those that need host.set_many, host.touch, host.rename or host.remove, which the adapter does not offer. A trigger of the module (`add_trigger`) is a function of R19, with no argument or with 1 to 4 floats: the adapter does not make one yet, and the frames of R19 are not replayed.
 - **prism-oscquery**: prism-oscquery 0.6.0 (branch `prism/spec` at `b753e27`, on `main` at `915941c`, frames of `d68cadab`, which are those of `prism/prism.21` at `ed87ff7`), its server `OscQueryServer` and its client `OscQueryClient`, Python 3.11, 3.12, 3.13 and 3.14 with the same results, on 2026-12-01, replayed by its `tests/spec/`. The frames of R17, which came with spec 1.2.0, of R18, which came with spec 1.3.0, of R19, which came with spec 1.4.0, and the relayed bundles of R11 and R21, which came with spec 1.5.0, are newer than that replay.
 
-`pass`: every step passed. **fail**: a step failed; the reason is under [What fails](#what-fails). `pass or` **fail**: a race makes the frame fail on some runs only. `n/a`: the adapter of that implementation cannot give what the frame needs, named after the colon. `manual`: a procedure followed by hand, replayed by no runner. `not replayed`: the frame is newer than the replay of that implementation. For the frames of R20, in every column: no implementation follows the rule yet. `observed: yes` or `no`: an observation, which judges nothing. A frame marked *case* checks one situation in which implementations were found to differ; where its expected result is proposed and not decided, the frame says so in its `note`, and a failure there is a difference to settle, not yet a fault.
+`pass`: every step passed. **fail**: a step failed; the reason is under [What fails](#what-fails). `pass or` **fail**: a race makes the frame fail on some runs only. `n/a`: the adapter of that implementation cannot give what the frame needs, named after the colon. `manual`: a procedure followed by hand, replayed by no runner. `not replayed`: the frame is newer than the replay of that implementation. For the frames of R20, in the columns mirror, ossia-juce and prism-oscquery: these implementations do not follow the rule yet. `observed: yes` or `no`: an observation, which judges nothing. A frame marked *case* checks one situation in which implementations were found to differ; where its expected result is proposed and not decided, the frame says so in its `note`, and a failure there is a difference to settle, not yet a fault.
 
 This table is the record of one replay; the lists the runners check on every run are `tests/Network/SpecFramesKnown.json` here and `tests/spec/known_gaps.json` in prism-oscquery.
 
@@ -81,25 +81,25 @@ This table is the record of one replay; the lists the runners check on every run
 | R19 | `r19-calls-over-udp` |  | pass | pass | not replayed | not replayed |
 | R19 | `r19-calls-without-arguments` |  | pass | pass | not replayed | not replayed |
 | R19 | `r19-function-in-the-tree` |  | pass | pass | not replayed | not replayed |
-| R20 | `r20-accepted-calls-in-the-order-of-acceptance` |  | not replayed | not replayed | not replayed | not replayed |
-| R20 | `r20-call-goes-to-the-other-listeners` |  | not replayed | not replayed | not replayed | not replayed |
-| R20 | `r20-call-of-mixed-types` |  | not replayed | not replayed | not replayed | not replayed |
-| R20 | `r20-call-of-the-host` |  | not replayed | not replayed | not replayed | not replayed |
-| R20 | `r20-call-without-arguments` |  | not replayed | not replayed | not replayed | not replayed |
-| R20 | `r20-calls-to-judge-are-bounded` |  | not replayed | not replayed | not replayed | not replayed |
-| R20 | `r20-crossing-calls-are-not-arbitrated` | case | not replayed | not replayed | not replayed | not replayed |
-| R20 | `r20-declared-in-extensions-and-on-the-node` |  | not replayed | not replayed | not replayed | not replayed |
-| R20 | `r20-every-call-in-order` |  | not replayed | not replayed | not replayed | not replayed |
-| R20 | `r20-identical-calls-apart` |  | not replayed | not replayed | not replayed | not replayed |
-| R20 | `r20-identical-calls-judged-apart` |  | not replayed | not replayed | not replayed | not replayed |
-| R20 | `r20-ignore-stops` |  | not replayed | not replayed | not replayed | not replayed |
-| R20 | `r20-judged-call-goes-to-who-listens-then` | case | not replayed | not replayed | not replayed | not replayed |
-| R20 | `r20-judged-call-waits-for-the-host` |  | not replayed | not replayed | not replayed | not replayed |
-| R20 | `r20-no-echo-over-udp` |  | not replayed | not replayed | not replayed | not replayed |
-| R20 | `r20-not-listened-to` |  | not replayed | not replayed | not replayed | not replayed |
-| R20 | `r20-nothing-to-read-back` |  | not replayed | not replayed | not replayed | not replayed |
-| R20 | `r20-refused-call-goes-to-nobody` |  | not replayed | not replayed | not replayed | not replayed |
-| R20 | `r20-relayed-before-the-host-applies` | case | not replayed | not replayed | not replayed | not replayed |
+| R20 | `r20-accepted-calls-in-the-order-of-acceptance` |  | pass | pass | not replayed | not replayed |
+| R20 | `r20-call-goes-to-the-other-listeners` |  | pass | pass | not replayed | not replayed |
+| R20 | `r20-call-of-mixed-types` |  | pass | pass | not replayed | not replayed |
+| R20 | `r20-call-of-the-host` |  | pass | pass | not replayed | not replayed |
+| R20 | `r20-call-without-arguments` |  | pass | pass | not replayed | not replayed |
+| R20 | `r20-calls-to-judge-are-bounded` |  | pass | pass | not replayed | not replayed |
+| R20 | `r20-crossing-calls-are-not-arbitrated` | case | pass | pass | not replayed | not replayed |
+| R20 | `r20-declared-in-extensions-and-on-the-node` |  | pass | pass | not replayed | not replayed |
+| R20 | `r20-every-call-in-order` |  | pass | pass | not replayed | not replayed |
+| R20 | `r20-identical-calls-apart` |  | pass | pass | not replayed | not replayed |
+| R20 | `r20-identical-calls-judged-apart` |  | pass | pass | not replayed | not replayed |
+| R20 | `r20-ignore-stops` |  | pass | pass | not replayed | not replayed |
+| R20 | `r20-judged-call-goes-to-who-listens-then` | case | pass | pass | not replayed | not replayed |
+| R20 | `r20-judged-call-waits-for-the-host` |  | pass | pass | not replayed | not replayed |
+| R20 | `r20-no-echo-over-udp` |  | pass | pass | not replayed | not replayed |
+| R20 | `r20-not-listened-to` |  | pass | pass | not replayed | not replayed |
+| R20 | `r20-nothing-to-read-back` |  | pass | pass | not replayed | not replayed |
+| R20 | `r20-refused-call-goes-to-nobody` |  | pass | pass | not replayed | not replayed |
+| R20 | `r20-relayed-before-the-host-applies` | case | n/a: `host.deferred_writes` | n/a: `host.deferred_writes` | not replayed | not replayed |
 
 ## Clients
 
