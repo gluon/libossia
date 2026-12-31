@@ -76,7 +76,7 @@ TEMPLATE_TEST_CASE("the calls of a function", "[calls]", classic, asio)
 {
   TestType s{"calls"};
   auto* hit = add_function(s.root(), "/hit", true);
-  add_function(s.root(), "/quiet", false);
+  auto* quiet = add_function(s.root(), "/quiet", false);
   add_float(s.root(), "/f", 0.f);
   // Only written, and not a function: a setting
   auto* secret = add_float(s.root(), "/secret", 0.f);
@@ -242,7 +242,8 @@ TEMPLATE_TEST_CASE("the calls of a function", "[calls]", classic, asio)
     settle();
     a.send_binary(osc_float("/quiet", 5.f)); // not judged: applied
     settle();
-    CHECK(applied == 1);
+    CHECK(applied == 0);
+    CHECK(ossia::convert<float>(quiet->value()) == 5.f);
     std::lock_guard lock{mutex};
     REQUIRE(clients.size() == 2);
     CHECK(clients[0] != clients[1]);
