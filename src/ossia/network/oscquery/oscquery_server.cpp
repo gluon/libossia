@@ -392,7 +392,7 @@ bool oscquery_server_protocol::echo_incoming_message(
   // One value of a bundle that this server is applying: it leaves with the
   // others. A blob or an array of an extended type has its own encoding, below.
   if(auto* packet = ossia::oscquery::detail::packet_under_way();
-     packet && !not_this_protocol && !ossia::net::get_extended_type(addr.get_node()))
+     packet && !not_this_protocol && !ossia::oscquery::detail::has_extended_type(addr))
   {
     auto message = osc_writer::to_message(addr, val);
     lock_t lock(m_clientsMutex);

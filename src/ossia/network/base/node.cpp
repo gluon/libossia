@@ -49,6 +49,8 @@ const extended_attributes& node_base::get_extended_attributes() const
 void node_base::set_extended_attributes(const extended_attributes& e)
 {
   m_extended = e;
+  attribute_written(text_listen_calls());
+  attribute_written(text_extended_type());
 }
 
 ossia::any node_base::get_attribute(std::string_view str) const
@@ -57,6 +59,23 @@ ossia::any node_base::get_attribute(std::string_view str) const
   if(it != m_extended.end())
     return it->second;
   return {};
+}
+
+void node_base::attribute_written(std::string_view str)
+{
+  if(str == text_listen_calls())
+  {
+    const auto v = net::get_listen_calls(m_extended);
+    m_listenCalls = v ? (*v ? 1 : 0) : -1;
+  }
+  else if(str == text_extended_type())
+    m_extendedType = ossia::has_attribute(m_extended, str);
+}
+
+std::optional<bool> node_base::listen_calls() const noexcept
+{
+  const int v = m_listenCalls;
+  return v < 0 ? std::nullopt : std::optional<bool>{v > 0};
 }
 
 void node_base::set(string_view str, bool value)
@@ -69,6 +88,7 @@ void node_base::set(string_view str, bool value)
     else
       ossia::unset_attribute((extended_attributes&)*this, str);
 
+    attribute_written(str);
     get_device().on_attribute_modified(*this, std::string(str));
   }
 }

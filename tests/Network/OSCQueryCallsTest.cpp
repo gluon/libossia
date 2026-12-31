@@ -392,3 +392,59 @@ TEST_CASE("the type a client wrote reaches the host too", "[written]")
   CHECK(seen.written[5] == ossia::value{std::string{"2"}});
   CHECK(f->get_value_type() == ossia::val_type::FLOAT);
 }
+
+// The network thread applies what clients write while the host describes the
+// same nodes on another thread, as ossia-juce does when it mounts a plugin
+TEMPLATE_TEST_CASE("the host writes the attributes of a node while clients write to it", "[calls][attributes]", classic, asio)
+{
+  TestType s{"attributes"};
+  auto* hit = add_function(s.root(), "/hit", true);
+  auto* f = add_float(s.root(), "/f", 0.f);
+  s.dev->set_echo(true);
+  s.start();
+  ws_client a{s.ws}, b{s.ws};
+  REQUIRE(a.connected());
+  REQUIRE(b.connected());
+  b.command("LISTEN", "/hit");
+  b.command("LISTEN", "/f");
+  std::this_thread::sleep_for(300ms);
+  b.take();
+
+  std::atomic_bool stop{};
+  std::thread host{[&] {
+    // On the attributes themselves: no message to the clients
+    auto& x = static_cast<ossia::extended_attributes&>(hit->get_node());
+    auto& y = static_cast<ossia::extended_attributes&>(f->get_node());
+    while(!stop)
+    {
+      for(auto* e : {&x, &y})
+        for(int i = 0; i < 40; i++)
+          ossia::set_attribute(*e, "k" + std::to_string(i), i);
+      for(auto* e : {&x, &y})
+        for(int i = 0; i < 40; i++)
+          ossia::unset_attribute(*e, "k" + std::to_string(i));
+    }
+  }};
+  const auto both = osc_bundle({osc_float("/f", 1.f), osc_float("/hit", 1.f)});
+  for(int i = 0; i < 3000; i++)
+    a.send_binary(both);
+  const auto end = std::chrono::steady_clock::now() + 10s;
+  std::size_t calls = 0;
+  while(calls < 3000 && std::chrono::steady_clock::now() < end)
+  {
+    std::this_thread::sleep_for(20ms);
+    for(auto& m : received(b))
+      calls += m == "/hit 1";
+  }
+  stop = true;
+  host.join();
+  CHECK(calls == 3000);
+
+  // What the network thread reads follows what the host sets
+  auto& node = hit->get_node();
+  CHECK(node.listen_calls() == true);
+  ossia::net::set_listen_calls(node, false);
+  CHECK(node.listen_calls() == false);
+  ossia::net::set_listen_calls(node, std::nullopt);
+  CHECK(!node.listen_calls());
+}

@@ -33,7 +33,22 @@ inline std::optional<bool> calls_listened(const ossia::net::parameter_base& p)
   // The access first: the attributes of a setting are not looked up
   if(p.get_access() != ossia::access_mode::SET)
     return std::nullopt;
-  return ossia::net::get_listen_calls(p.get_node());
+  return p.get_node().listen_calls();
+}
+//! As ossia::net::get_extended_type, which reads the attributes of the node:
+//! here on the network thread
+inline bool has_extended_type(const ossia::net::parameter_base& p)
+{
+  switch(p.get_value_type())
+  {
+    case ossia::val_type::VEC2F:
+    case ossia::val_type::VEC3F:
+    case ossia::val_type::VEC4F:
+    case ossia::val_type::LIST:
+      return true;
+    default:
+      return p.get_node().has_extended_type();
+  }
 }
 inline std::optional<bool> calls_listened(const ossia::net::full_parameter_data& p)
 {

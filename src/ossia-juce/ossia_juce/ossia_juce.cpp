@@ -1244,9 +1244,10 @@ struct parameter_server::impl final
         break;
     }
     auto* param = node.create_parameter(type);
-    param->set_access(ossia::access_mode::SET);
-    // R20 of spec/: a call, sent on to the other clients that listen
+    // R20 of spec/: a call, sent on to the other clients that listen. Before
+    // it can be written: a client may write while a host mounts
     ossia::net::set_listen_calls(node, access_to::listened(t));
+    param->set_access(ossia::access_mode::SET);
     // Each message written is a trigger, pushed by the network thread that
     // received it: nothing waits, nothing is merged. In a tree with a hook,
     // it goes to the hook of the host instead
