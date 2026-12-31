@@ -22,6 +22,7 @@
 #include <ossia/network/oscquery/detail/attributes.hpp>
 #include <ossia/network/oscquery/detail/json_parser.hpp>
 #include <ossia/network/oscquery/detail/json_reader_detail.hpp>
+#include <ossia/network/oscquery/detail/function_calls.hpp>
 #include <ossia/network/oscquery/detail/json_writer.hpp>
 #include <ossia/network/oscquery/detail/osc_writer.hpp>
 #include <ossia/network/oscquery/detail/outbound_visitor.hpp>
@@ -926,12 +927,63 @@ void oscquery_mirror_protocol::listen_again(const std::string& path)
     return;
   for(const auto& address : m_listening.keys_at_or_under(path))
   {
-    ws_send_message(json_writer::listen(address));
     auto node = ossia::net::find_node(m_device->get_root_node(), address);
     auto param = node ? node->get_parameter() : nullptr;
-    if(param && param->get_access() != ossia::access_mode::SET)
+    if(param && param->get_access() == ossia::access_mode::SET)
+    {
+      {
+        std::lock_guard lock{m_callsMutex};
+        m_callsFollowed.erase(address);
+      }
+      follow_calls(*param);
+      continue;
+    }
+    ws_send_message(json_writer::listen(address));
+    if(param)
       read_after_listen(address, param->value());
   }
+}
+
+void oscquery_mirror_protocol::follow_calls(const ossia::net::parameter_base& p)
+{
+  const auto& address = p.get_node().osc_address();
+  const auto listened = m_listening.find(address);
+  const bool follow = m_hasWS && m_serverListensCalls && listened && *listened
+                      && detail::calls_listened(p).value_or(false);
+  {
+    std::lock_guard lock{m_callsMutex};
+    if(follow == m_callsFollowed.contains(address))
+      return;
+    if(follow)
+      m_callsFollowed.insert(address);
+    else
+      m_callsFollowed.erase(address);
+  }
+  if(m_hasWS)
+    ws_send_message(follow ? json_writer::listen(address) : json_writer::ignore(address));
+}
+
+void oscquery_mirror_protocol::follow_all_calls()
+{
+  if(!m_device)
+    return;
+  ossia::net::tree_reading reading{*m_device};
+  for(const auto& address : m_listening.keys_at_or_under("/"))
+    if(auto node = ossia::net::find_node(m_device->get_root_node(), address))
+      if(auto param = node->get_parameter();
+         param && param->get_access() == ossia::access_mode::SET)
+        follow_calls(*param);
+}
+
+void oscquery_mirror_protocol::on_attributeModified(
+    ossia::net::node_base& n, const std::string& attribute)
+{
+  if(attribute != ossia::net::text_listen_calls()
+     && attribute != ossia::net::text_access_mode())
+    return;
+  if(auto param = n.get_parameter())
+    if(m_listening.find(n.osc_address()))
+      follow_calls(*param);
 }
 
 void oscquery_mirror_protocol::note_path_added(std::string path)
@@ -1545,9 +1597,13 @@ bool oscquery_mirror_protocol::push(
     // Push to server
     auto critical = addr.get_critical();
     const auto& osc_addr = addr.get_node().osc_address();
-    // Before it leaves: the server's value may come back before this returns
-    record_sent(osc_addr, val);
-    reread_if_crossed(addr, v);
+    // Before it leaves: the server's value may come back before this returns.
+    // A call is no value: nothing crosses it, and nothing is read back.
+    if(!detail::is_function(addr))
+    {
+      record_sent(osc_addr, val);
+      reread_if_crossed(addr, v);
+    }
     if((!critical || !m_hasWS) && osc_udp_ready())
     {
       if(m_logger.outbound_logger)
@@ -1753,6 +1809,8 @@ bool oscquery_mirror_protocol::push_bundle_impl(const Parameters& parameters, bo
       ws.push_back(osc_writer::to_message(param, val));
     else
       continue;
+    if(detail::is_function(param))
+      continue;
     if constexpr(requires { param.get_node(); })
     {
       const auto& address = param.get_node().osc_address();
@@ -1807,23 +1865,28 @@ bool oscquery_mirror_protocol::observe(net::parameter_base& address, bool enable
     auto str = address.get_node().osc_address();
 
     m_listening.insert(std::make_pair(str, &address));
-    if(m_hasWS)
+    // What can only be written has no value to listen to
+    if(address.get_access() == ossia::access_mode::SET)
+    {
+      follow_calls(address);
+    }
+    else if(m_hasWS)
     {
       ws_send_message(json_writer::listen(str));
       // A value the server changes before it applies the LISTEN is not sent:
       // read it again behind the LISTEN
-      if(address.get_access() != ossia::access_mode::SET)
-        read_after_listen(str, address.value());
+      read_after_listen(str, address.value());
     }
   }
   else
   {
     const auto& str = address.get_node().osc_address();
 
-    if(m_hasWS)
-      ws_send_message(json_writer::ignore(str));
-
     m_listening.erase(str);
+    if(address.get_access() == ossia::access_mode::SET)
+      follow_calls(address);
+    else if(m_hasWS)
+      ws_send_message(json_writer::ignore(str));
   }
   return true;
 }
@@ -1879,7 +1942,17 @@ try
     auto it = old_addr.find_last_of('/');
     old_addr.resize(it + 1);
     old_addr += oldname;
-    m_listening.rename(old_addr, n.osc_address());
+    const std::string new_addr = n.osc_address();
+    m_listening.rename(old_addr, new_addr);
+    // The server renames what it knows of its clients the same way
+    std::lock_guard lock{m_callsMutex};
+    std::set<std::string, std::less<>> followed;
+    for(auto& address : m_callsFollowed)
+    {
+      const bool renamed = address == old_addr || address.starts_with(old_addr + "/");
+      followed.insert(renamed ? new_addr + address.substr(old_addr.size()) : address);
+    }
+    m_callsFollowed = std::move(followed);
   }
 }
 catch(const std::exception& e)
@@ -1897,6 +1970,8 @@ void oscquery_mirror_protocol::set_device(net::device_base& dev)
   {
     auto& old = *m_device;
     old.on_node_renamed.disconnect<&oscquery_mirror_protocol::on_nodeRenamed>(this);
+    old.on_attribute_modified
+        .disconnect<&oscquery_mirror_protocol::on_attributeModified>(this);
 
     ossia::net::visit_parameters(
         old.get_root_node(),
@@ -1911,6 +1986,8 @@ void oscquery_mirror_protocol::set_device(net::device_base& dev)
   init();
 
   m_device->on_node_renamed.connect<&oscquery_mirror_protocol::on_nodeRenamed>(this);
+  m_device->on_attribute_modified
+      .connect<&oscquery_mirror_protocol::on_attributeModified>(this);
   ossia::net::visit_parameters(
       dev.get_root_node(), [&](ossia::net::node_base& n, ossia::net::parameter_base& p) {
         if(p.callback_count() > 0)
@@ -2003,6 +2080,11 @@ void oscquery_mirror_protocol::init()
   // sends those of the client
   m_oscPending = 0;
   m_oscTarget = 0;
+  m_serverListensCalls = false;
+  {
+    std::lock_guard lock{m_callsMutex};
+    m_callsFollowed.clear();
+  }
   m_oscServer = std::make_unique<osc::receiver>(
       m_osc_address, m_osc_port,
       [this](const oscpack::ReceivedMessage& m, const oscpack::IpEndpointName& ip) {
@@ -2176,7 +2258,7 @@ void oscquery_mirror_protocol::check_crossing(std::string_view address)
   ossia::net::tree_reading reading{*m_device};
   auto node = ossia::net::find_node(m_device->get_root_node(), address);
   auto param = node ? node->get_parameter() : nullptr;
-  if(!param || param->value() == it->second.value)
+  if(!param || detail::is_function(*param) || param->value() == it->second.value)
     return;
 
   // The server's value crossed ours: what it holds now is read again once
@@ -2337,6 +2419,19 @@ void oscquery_mirror_protocol::on_host_info(const rapidjson::Value& data)
         m_clientName.empty() ? m_device->get_name().c_str() : m_clientName.c_str());
     wr.EndObject();
     ws_send_message(std::string(buf.GetString(), buf.GetSize()));
+  }
+  if(declares("LISTEN_CALLS"))
+  {
+    m_serverListensCalls = true;
+    // The tree of a polled mirror is its thread's
+    if(m_polled)
+    {
+      m_functionQueue.enqueue([this] { follow_all_calls(); });
+      if(m_commandCallback)
+        m_commandCallback();
+    }
+    else
+      follow_all_calls();
   }
   // The UDP sockets of OSC are IPv4 only: with a server at an IPv6
   // address, the values go over the WebSocket, both ways (without

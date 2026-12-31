@@ -392,7 +392,7 @@ using attributes_when_reading = boost::mp11::mp_list<
     net::priority_attribute, net::value_step_size_attribute,
     net::instance_bounds_attribute, net::critical_attribute, net::hidden_attribute,
     net::disabled_attribute, net::description_attribute, net::app_name_attribute,
-    net::app_creator_attribute, net::app_version_attribute>;
+    net::app_creator_attribute, net::app_version_attribute, net::listen_calls_attribute>;
 
 using all_attributes = boost::mp11::mp_list<
     typetag_attribute, net::unit_attribute, net::extended_type_attribute,

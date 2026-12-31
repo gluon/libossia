@@ -1450,7 +1450,10 @@ struct classic_adapter final : server_adapter
 // connect would have no last value to send again when a session reopens.
 struct mirror_adapter
 {
-  std::set<std::string> provides{"client.udp", "client.bind", "client.call"};
+  std::set<std::string> provides{"client.udp", "client.bind", "client.call", "client.listen_calls"};
+  // What the host received at each address it listens to, one by one
+  std::mutex received_mutex;
+  std::map<std::string, std::vector<values>> received;
   std::unique_ptr<ossia::net::generic_device> dev;
   ossia::oscquery::oscquery_mirror_protocol* mirror{};
   bool open{};
@@ -1487,7 +1490,15 @@ struct mirror_adapter
   }
   void listen(const std::string& address)
   {
-    parameter_at(dev->get_root_node(), address).add_callback([](const ossia::value&) {});
+    parameter_at(dev->get_root_node(), address).add_callback([this, address](const ossia::value& v) {
+      std::lock_guard lock{received_mutex};
+      received[address].push_back(from_ossia(v));
+    });
+  }
+  std::vector<values> calls(const std::string& address)
+  {
+    std::lock_guard lock{received_mutex};
+    return received[address];
   }
   // A control of a host follows the leaf it is bound to, as ossia.remote in
   // Max and a Remote in Unity do: binding is listening
@@ -1529,11 +1540,31 @@ inline std::optional<std::string> missing_need(const json& frame, const std::set
   return std::nullopt;
 }
 
-// A frame of a rule no client here follows yet (R20) is read and not replayed
 inline outcome without(const std::string& need)
 {
-  const bool to_come = need == "client.listen_calls";
-  return {to_come ? "not replayed" : "not applicable", -1, "needs " + need};
+  return {"not applicable", -1, "needs " + need};
+}
+
+// The calls of a function the host received since the start, exactly
+template <typename Adapter>
+void expect_calls(Adapter& adapter, const json& step, int within_default)
+{
+  const std::string address = str(step, "address");
+  std::vector<values> want;
+  for(auto& c : step["calls"].GetArray())
+    want.push_back(from_json(c));
+  wait_for([&] { return adapter.calls(address).size() >= want.size(); }, num(step, "within_ms", within_default));
+  sleep_ms(200); // one more than expected is a failure too
+  const auto got = adapter.calls(address);
+  if(std::equal(got.begin(), got.end(), want.begin(), want.end(), same))
+    return;
+  auto list = [](const std::vector<values>& all) {
+    std::string out;
+    for(auto& v : all)
+      out += (out.empty() ? "" : ", ") + show(v);
+    return out.empty() ? std::string("nothing") : out;
+  };
+  throw step_failed("expected the calls " + list(want) + " at " + address + ", the host received " + list(got));
 }
 
 template <typename Get>
@@ -1771,24 +1802,7 @@ inline void replay_server(const json& frame, server_adapter& adapter, const std:
                               + std::to_string(adapter.pulses(address)));
         }
         else if(what == "expect_calls")
-        {
-          std::vector<values> want;
-          for(auto& c : step["calls"].GetArray())
-            want.push_back(from_json(c));
-          wait_for([&] { return adapter.calls(address).size() >= want.size(); }, num(step, "within_ms", 1000));
-          sleep_ms(200); // one more than expected is a failure too
-          const auto got = adapter.calls(address);
-          if(!std::equal(got.begin(), got.end(), want.begin(), want.end(), same))
-          {
-            auto list = [](const std::vector<values>& all) {
-              std::string out;
-              for(auto& v : all)
-                out += (out.empty() ? "" : ", ") + show(v);
-              return out.empty() ? std::string("nothing") : out;
-            };
-            throw step_failed("expected the calls " + list(want) + " at " + address + ", the host received " + list(got));
-          }
-        }
+          expect_calls(adapter, step, 1000);
         else if(what == "call")
           adapter.set(address, from_json(step["arguments"]));
         else if(what == "judge_calls")
@@ -2413,6 +2427,14 @@ inline void replay_client(const json& frame, Adapter& adapter, const std::functi
         }
         else if(what == "expect")
           host_expect([&](const std::string& a) { return adapter.get(a); }, step, 2000, "the client");
+        // Only a frame that needs client.listen_calls has this step
+        else if(what == "expect_calls")
+        {
+          if constexpr(requires { adapter.calls(address); })
+            expect_calls(adapter, step, 2000);
+          else
+            throw step_failed("this adapter does not see the calls it receives");
+        }
         else
           throw step_failed("unknown step: client " + what);
       }
