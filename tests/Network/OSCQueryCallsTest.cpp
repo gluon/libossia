@@ -11,6 +11,8 @@
 
 #include <ossia/network/base/bundle.hpp>
 
+#include <oscpack/osc/OscOutboundPacketStream.h>
+
 #include <atomic>
 #include <mutex>
 #include <string>
