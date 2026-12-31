@@ -4,6 +4,25 @@ All notable changes to **ossia-juce**, the JUCE module of this repository (`src/
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.2.5] - Unreleased
+
+The documentation said that a hook gets the value as the client wrote it. It gets the value the node would take. The module comes with libossia 2.1.0+prism.29. A plugin or a host built on an earlier 0.2 needs no change.
+
+### Behavior changes
+
+From libossia, in the servers of the module:
+
+- What a client writes in one bundle reaches the other clients in one bundle, where they got one message per value. With a hook, nothing changes: each value goes to them once the hook has accepted it, as a message of its own.
+- The OSC module of JUCE (`juce_osc`, tried in 9.0.6) refuses whole a bundle that holds a boolean: a client that receives with it now loses the values another client wrote beside one. It lost them already in the bundles a host sends.
+
+### Fixed
+
+- Documentation: a value written over OSC is clipped to the `RANGE` of its node and converted to its type before a hook gets it. `docs/api.md`, `docs/host.md` and the header said "the value as written". [docs/host.md](docs/host.md#the-value-a-hook-gets) says what to do meanwhile: `add_value` without `min` nor `max`. The code does not change.
+
+### Built on
+
+- libossia 2.1.0+prism.29.
+
 ## [0.2.4] - 2026-12-30
 
 A host that takes a processor out of its own tree while a client writes to it no longer crashes. The module comes with libossia 2.1.0+prism.28. A plugin or a host built on an earlier 0.2 needs no change, only a new build.

@@ -61,7 +61,7 @@ server.set("/bol/gain", -6.f);                // the host writes the tree; every
 
 With a hook, what changes:
 
-- Every value a client writes to the processor goes to the hook instead of the plugin, triggers included: one call per message, never merged, in the order the server received them across all nodes of the server, on the message thread. The hook gets the full address (`/bol/gain`) and the value as written, an impulse as `std::monostate`.
+- Every value a client writes to the processor goes to the hook instead of the plugin, triggers included: one call per message, never merged, in the order the server received them across all nodes of the server, on the message thread. The hook gets the full address (`/bol/gain`) and the value the node would take, an impulse as `std::monostate` ([below](#the-value-a-hook-gets)).
 - Accepted (the hook returns `std::nullopt`): the node keeps the value, and the other clients that listen get it, not its writer.
 - Refused (the hook returns the reason): no other client sees the value, and the node takes back the value it had, which goes to every client that listens, its writer included. The reason goes to the JUCE log, at most once a second per address. A hook that throws refuses.
 - The module no longer reads the parameters and nodes of the plugin: the host writes them with `set(address, value)`, which sends to every client that listens. The nodes of the module (`/ossia-juce/...`) are still read. `set()` runs on any thread but the audio thread, the hook included, with no 10 ms cap: the host decides how often. Called by a hook on the node it judges, the value of `set()` stands, whatever the verdict.
@@ -69,7 +69,18 @@ With a hook, what changes:
 - A change made in the plugin's own window reaches no client unless the host sends it by `set()`.
 - The writes wait for the hook in a queue of `options::write_queue` values (4096 by default). Beyond it, a write is dropped, counted by `dropped_writes()`, and its node goes back to its value. Stopping the server drops the writes that wait.
 
-What does not change: the tree, the types and ranges of the nodes, the nodes of the module, the announcement, the threads of the server.
+### The value a hook gets
+
+It is not always the value the client wrote. libossia applies the node to a value written over OSC before the module sees it:
+
+- clipped to its `RANGE`: a client writes +20 dB to a gain that stops at +6, the hook gets +6;
+- converted to its type: an int written to a float is a float.
+
+Nothing tells the hook that the value was changed. A hook that must refuse a value out of range needs, for now, a node declared by `add_value` without `min` nor `max`: it is not clipped, and it publishes no `RANGE`, so its `description` has to give the bounds. There is no such way for a parameter of the processor.
+
+### What does not change
+
+The tree, the types and ranges of the nodes, the nodes of the module, the announcement, the threads of the server.
 
 ## Nodes of the host
 
