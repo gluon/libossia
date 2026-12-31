@@ -4,7 +4,11 @@ All notable changes to **ossia-prism**, the Max package built from this reposito
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow [Semantic Versioning](https://semver.org/) as `UPSTREAM+prism.N`: the ossia version the package is built from, then the number of the ossia-prism release on top of it.
 
-## [Unreleased]
+## [2.1.0+prism.30] - 2027-01-01
+
+A client listens to a function and receives the calls of the others: both
+servers, the client, and the host may judge each call. `ossia-juce` 0.3.0, on
+this version, brings it to a host with a hub.
 
 ### Added
 
