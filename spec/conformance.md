@@ -99,7 +99,7 @@ This table is the record of one replay; the lists the runners check on every run
 | R20 | `r20-not-listened-to` |  | pass | pass | not replayed | not replayed |
 | R20 | `r20-nothing-to-read-back` |  | pass | pass | not replayed | not replayed |
 | R20 | `r20-refused-call-goes-to-nobody` |  | pass | pass | not replayed | not replayed |
-| R20 | `r20-relayed-before-the-host-applies` | case | n/a: `host.deferred_writes` | n/a: `host.deferred_writes` | not replayed | not replayed |
+| R20 | `r20-relayed-before-the-host-applies` | case | n/a: host.deferred_writes | n/a: host.deferred_writes | not replayed | not replayed |
 
 ## Clients
 
@@ -152,8 +152,8 @@ This table is the record of one replay; the lists the runners check on every run
 
 | | pass | fail | n/a | manual | observed |
 |---|---|---|---|---|---|
-| asio | 49 | 0 | 5 | 4 | 1 |
-| classic | 49 | 0 | 5 | 4 | 1 |
+| asio | 67 | 0 | 6 | 4 | 1 |
+| classic | 67 | 0 | 6 | 4 | 1 |
 | mirror | 37 | 0 | 0 | 0 | 0 |
 | prism-oscquery | 69 | 0 | 1 | 4 | 1 |
 | ossia-juce | 35 | 0 | 9 | 4 | 1 |
