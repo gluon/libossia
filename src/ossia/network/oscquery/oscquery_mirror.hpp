@@ -17,6 +17,7 @@
 #include <future>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -440,6 +441,13 @@ private:
   void query_stop();
 
   void on_nodeRenamed(const ossia::net::node_base& n, std::string oldname);
+  void on_attributeModified(ossia::net::node_base& n, const std::string& attribute);
+
+  // R20 of spec/: LISTEN goes for a function only to a server that declares
+  // LISTEN_CALLS, and only where the attribute is true. HOST_INFO, the tree and
+  // the callbacks of the host come in any order: asked again after each.
+  void follow_calls(const ossia::net::parameter_base& p);
+  void follow_all_calls();
 
   void start_http();
 
@@ -485,6 +493,11 @@ private:
 
   // Listening status of the local software
   net::listened_parameters m_listening;
+  // The server declares LISTEN_CALLS, since the last connect()
+  std::atomic_bool m_serverListensCalls{};
+  // The functions LISTEN was sent for, over this connection
+  std::mutex m_callsMutex;
+  std::set<std::string, std::less<>> m_callsFollowed;
 
   ossia::net::device_base* m_device{};
   std::string m_clientName;

@@ -6,6 +6,8 @@
 #include <ossia/network/base/parameter.hpp>
 #include <ossia/network/base/parameter_data.hpp>
 #include <ossia/network/osc/detail/bundle.hpp>
+#include <ossia/network/oscquery/detail/function_calls.hpp>
+#include <ossia/network/oscquery/detail/relayed_bundle.hpp>
 #include <ossia/network/oscquery/detail/osc_writer.hpp>
 
 #include <functional>
@@ -24,18 +26,18 @@ namespace ossia::oscquery::detail
 {
 // With set_apply_access, the value of a parameter that can only be written
 // is read by no client: it is not in the tree, and it is not sent to those
-// that listen to it.
+// that listen to it. A function holds no value: its calls go another way.
 inline bool write_only(const ossia::net::parameter_base* p, bool apply_access)
 {
-  return apply_access && p->get_access() == ossia::access_mode::SET;
+  return (apply_access && p->get_access() == ossia::access_mode::SET) || is_function(*p);
 }
 inline bool write_only(const ossia::net::full_parameter_data& p, bool apply_access)
 {
-  return apply_access && p.get_access() == ossia::access_mode::SET;
+  return (apply_access && p.get_access() == ossia::access_mode::SET) || is_function(p);
 }
 inline bool write_only(const ossia::bundle_element& e, bool apply_access)
 {
-  return apply_access && e.parameter->get_access() == ossia::access_mode::SET;
+  return write_only(e.parameter, apply_access);
 }
 
 inline ossia::value bundled_value(const ossia::net::parameter_base* p)
@@ -50,10 +52,6 @@ inline const ossia::value& bundled_value(const ossia::bundle_element& e)
 {
   return e.values;
 }
-
-constexpr std::size_t osc_bundle_header_size = 16; // "#bundle\0" and the time tag
-// Over UDP a bundle stays under a usual Ethernet MTU
-constexpr std::size_t osc_udp_bundle_limit = 1400;
 
 using bundle_writer = std::function<bool(std::string_view, bool)>;
 

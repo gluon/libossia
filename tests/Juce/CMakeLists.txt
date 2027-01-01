@@ -13,7 +13,8 @@ string(REPLACE "-DLF_FACESIZE=32" "" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
 
 juce_add_console_app(ossia_JuceTest VERSION 0.1.0 PRODUCT_NAME "ossia_JuceTest")
 target_sources(ossia_JuceTest PRIVATE
-  JuceTest.cpp JuceQueueTest.cpp JuceNodesTest.cpp JuceGraphTest.cpp JuceHookTest.cpp)
+  JuceTest.cpp JuceQueueTest.cpp JuceNodesTest.cpp JuceGraphTest.cpp JuceHookTest.cpp
+  JuceMountTest.cpp)
 # The cases that host the examples' VST3s ([hosting], [synth]): with the
 # examples only (OSSIA_JUCE_EXAMPLES)
 if(OSSIA_JUCE_EXAMPLES)
@@ -46,6 +47,20 @@ constexpr const char* synth_oscquery_vst3 = R\"(${OSSIA_JUCE_SYNTH_OSCQUERY_VST3
 endif()
 
 add_test(NAME ossia_target_JuceTest COMMAND ossia_JuceTest)
+
+# Windows: a standalone program on the module that never calls WSAStartup,
+# which JUCE calls for its own sockets, those of the tests above. Built with them.
+if(MSVC)
+  juce_add_console_app(ossia_JuceWinsockTest VERSION 0.1.0 PRODUCT_NAME "ossia_JuceWinsockTest")
+  target_sources(ossia_JuceWinsockTest PRIVATE JuceWinsockTest.cpp)
+  target_compile_definitions(ossia_JuceWinsockTest PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+  target_link_libraries(ossia_JuceWinsockTest PRIVATE
+    ossia_juce ossia
+    juce::juce_audio_processors_headless juce::juce_data_structures juce::juce_events
+    juce::juce_recommended_config_flags)
+  add_dependencies(ossia_JuceTest ossia_JuceWinsockTest)
+  add_test(NAME ossia_target_JuceWinsockTest COMMAND ossia_JuceWinsockTest)
+endif()
 
 # The server frames of spec/frames, replayed against the module: the runner of
 # tests/Network built again with its ossia-juce adapter (JuceSpecAdapter.hpp).

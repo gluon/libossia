@@ -5,6 +5,8 @@
 #include <ossia/network/base/listening.hpp>
 #include <ossia/network/base/protocol.hpp>
 #include <ossia/network/generic/generic_device.hpp>
+#include <ossia/network/oscquery/detail/function_calls.hpp>
+#include <ossia/network/oscquery/detail/relayed_bundle.hpp>
 #include <ossia/network/oscquery/detail/sent_values.hpp>
 #include <ossia/network/sockets/websocket_reply.hpp>
 #include <ossia/network/zeroconf/zeroconf.hpp>
@@ -125,6 +127,49 @@ public:
   void set_apply_access(bool b) noexcept { m_applyAccess = b; }
   bool get_apply_access() const noexcept { return m_applyAccess; }
 
+  /**
+   * @brief The functions, rule R20 of spec/rules.md.
+   *
+   * A function is a parameter that can only be written with the attribute
+   * LISTEN_CALLS, true or false: ossia::net::set_listen_calls(node, true).
+   * With true, each call accepted goes to the clients that listen to it, its
+   * author excepted, whether the device echoes or not; push_value on it is a
+   * call of the host, for every client that listens.
+   *
+   * Without a judge, a call is accepted as it is received: it is sent on, then
+   * applied to the parameter. With one, each call of a client to a function is
+   * given to it, on the thread that received the call, and waits for
+   * accept_call or refuse_call, from any thread, the judge included:
+   * accept_call sends it on, then applies it. The judge gets the arguments as
+   * the client wrote them, out of RANGE too, and those are what it accepts;
+   * the client, and when the call arrived. At most 4096 calls wait, 5 s each:
+   * past one or the other, a call is refused. A null judge, the default,
+   * judges nothing.
+   */
+  using call_judge = ossia::oscquery::detail::judged_calls::judge;
+  //! judged: the functions whose calls go to the judge, all of them without
+  //! it; the calls of the others are accepted as they come. Called on the
+  //! thread that received the call.
+  void set_call_judge(
+      call_judge judge, ossia::oscquery::detail::judged_calls::filter judged = {});
+  //! false when the call does not wait any more, answered already or too late,
+  //! or when its function is gone
+  bool accept_call(uint64_t call);
+  bool refuse_call(uint64_t call);
+  //! The client an identifier stands for (message_origin_identifier, the call
+  //! of a judge), as "address:port" of its WebSocket connection, an IPv6
+  //! address between brackets: IP and PORT of ?PEERS. Empty when it left, or
+  //! for 0.
+  std::string client_endpoint(uintptr_t client);
+  //! The calls refused since the server was made, by the host or by the server
+  uint64_t calls_refused();
+  //! The calls left out for clients that read too slowly, since the server was
+  //! made. ?PEERS gives it for each client, CALLS_LOST.
+  uint64_t calls_lost();
+  //! The bytes of calls that may wait to be written to one client, 16 MiB by
+  //! default: past it, calls are left out for that client
+  void set_calls_queue_limit(std::size_t bytes);
+
   void disable_zeroconf();
   void set_zeroconf_servers(
       net::zeroconf_server oscquery_server, net::zeroconf_server osc_server);
@@ -155,7 +200,8 @@ private:
 
   // A bundle to a client: over UDP when it streams and nothing in it is
   // critical, over its WebSocket otherwise
-  void write_to(oscquery_client& client, std::string_view data, bool critical);
+  void write_to(
+      oscquery_client& client, std::string_view data, bool critical, int calls = 0);
   template <typename Elements, typename AddressOf, typename Send>
   bool write_to_listeners(Elements& elements, AddressOf address_of, Send send);
 
@@ -169,6 +215,7 @@ private:
   void rename_node(std::string_view node, const std::string& new_name);
 
   // OSC callback
+  struct osc_message_handler;
   void on_OSCMessage(const oscpack::ReceivedMessage& m, oscpack::IpEndpointName ip);
   // A message from a client: origin is its connection, 0 when unknown; a
   // value its device echoes is not sent back to it
@@ -236,6 +283,29 @@ private:
   // function queue to hold ws callback
   // and avoid tree to be modified on another thread
   ossia::spsc_queue<std::function<void()>> m_functionQueue;
+
+  // The values of a bundle that a client wrote, for the others: they wait
+  // until it is applied, see detail/relayed_bundle.hpp
+  friend class ossia::oscquery::detail::applied_bundle<oscquery_server_protocol>;
+  void bundle_applied(const void* packet) noexcept;
+  // Sends what waits. Clients locked, before anything else is sent to them
+  void send_relayed();
+  ossia::oscquery::detail::relayed_bundle m_relayed;
+
+  // A call, to the clients that listen to it, its author excepted. packet: the
+  // one it was received in, null for any other
+  void send_call(
+      const std::string& address, std::string message, bool critical, uintptr_t author,
+      const void* packet = nullptr);
+  bool on_call(
+      ossia::net::parameter_base& p, const ossia::value& v, const ossia::value& written,
+      uintptr_t author);
+  ossia::oscquery::detail::call_receiver m_onCall
+      = [this](ossia::net::parameter_base& p, const ossia::value& v,
+               const ossia::value& written, uintptr_t author) {
+    return on_call(p, v, written, author);
+  };
+  ossia::oscquery::detail::judged_calls m_judgedCalls;
 
   // By address, the last value the server sent each client on its own
   ossia::oscquery::detail::sent_values m_sent;

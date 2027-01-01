@@ -2,6 +2,7 @@
 #include <ossia/detail/small_vector.hpp>
 #include <ossia/detail/string_map.hpp>
 #include <ossia/network/exceptions.hpp>
+#include <ossia/network/oscquery/detail/function_calls.hpp>
 #include <ossia/network/oscquery/detail/html_writer.hpp>
 #include <ossia/network/oscquery/detail/json_writer.hpp>
 #include <ossia/network/oscquery/detail/outbound_visitor.hpp>
@@ -207,10 +208,12 @@ public:
           }
 
           // With set_apply_access: the value of a write-only parameter
-          // cannot be read
+          // cannot be read, and a function holds none
           if(auto param = node->get_parameter();
-             param && proto.get_apply_access()
-             && param->get_access() == ossia::access_mode::SET)
+             param
+             && ((proto.get_apply_access()
+                  && param->get_access() == ossia::access_mode::SET)
+                 || detail::is_function(*param)))
           {
             attributes.erase(
                 std::remove(

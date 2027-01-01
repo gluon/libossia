@@ -2,7 +2,7 @@
 
 A JUCE module that publishes the parameters of an `AudioProcessor` over [OSCQuery](https://github.com/Vidvox/OSCQueryProposal), with libossia. A client (OSCQuery Inspector, Max, TouchDesigner, PRISM Automation) reads the tree, listens to values and writes them. A value a client writes reaches the plugin as if someone turned the knob: the host sees it, and can record it as automation (REAPER needs a setting: [Known issues](#known-issues)).
 
-Version 0.2.3, server side only.
+Version 0.3.0, server side only.
 
 ## Start here: one synth, with and without the module
 
@@ -120,11 +120,12 @@ One DAW has run the module: REAPER 7.71 on macOS, with the VST3s of `examples/ga
 - **REAPER records the values a client writes only while the window of the plugin is open.** Seen in REAPER 7.71, its settings left at their defaults, a track in Latch: with the window closed, the parameter follows the client and nothing is recorded; and a parameter that already has an envelope goes back to it at once. The module announces each value as a gesture, window open or not; it is REAPER that ignores it. To record with the window closed, in REAPER: Preferences, Plug-ins, VST, set `Parameter automation notifications` to `Process all notifications` (its default is `Ignore when plug-in window is not open`); tried, all the values are recorded. Other DAWs have not been tried.
 - **On Linux, no DAW has run the module.** The tests host the VST3 of the examples there, and pass. The packages a build takes are in [docs/integration.md](docs/integration.md).
 
-## Known limits of 0.2.3
+## Known limits of 0.3.0
 
 - A choice (`AudioParameterChoice`, published as a string with `VALS`) cannot be bound in PRISM Automation, which binds numbers and booleans only. A client that writes strings (OSCQuery Inspector, Max) controls it.
 - On Windows, the mDNS announcement needs the Bonjour service; without it, give the server fixed ports.
 - The parameters and the declared nodes are read when the processor is published (its server starts, or a host mounts it): one added later is published at the next start. Parameter groups are not levels of the tree.
+- `mount()` on the tree of a host whose server runs on another thread: no client may read that tree meanwhile ([docs/host.md](docs/host.md#mount-and-unmount)). `graph_server` takes care of it.
 - A host mounts only the processors of its own program. `graph_server` does not follow a graph by itself: the host calls `add` and `remove`.
 - The instance ID of a duplicated track is told apart within one plugin binary only: the VST3 and the AU of one plugin do not see each other.
 - Server side only: no client, no bindings between servers.
@@ -137,7 +138,7 @@ One DAW has run the module: REAPER 7.71 on macOS, with the VST3s of `examples/ga
 
 ## Planned
 
-Asked by prism-host, the first host with a hub, for a version after 0.2.3. Nothing changes for it in 0.2.3.
+Asked by prism-host, the first host with a hub, for a version after 0.3.0. Nothing changes for it in 0.3.0.
 
 - A bundle received over OSC reaches the hook as one batch, all or nothing: accepted, all its values are taken; refused, none is, and each of its nodes takes back its value.
 - The reason of a refusal goes to its writer only, as the message `/host/refused <error> <address>`, as the OSC of prism-host does. `examples/graph_host --hub` publishes a counter at that address today: it will move.

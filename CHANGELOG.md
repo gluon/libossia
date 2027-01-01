@@ -4,6 +4,107 @@ All notable changes to **ossia-prism**, the Max package built from this reposito
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow [Semantic Versioning](https://semver.org/) as `UPSTREAM+prism.N`: the ossia version the package is built from, then the number of the ossia-prism release on top of it.
 
+## [2.1.0+prism.30] - 2027-01-01
+
+A client listens to a function and receives the calls of the others: both
+servers, the client, and the host may judge each call. `ossia-juce` 0.3.0, on
+this version, brings it to a host with a hub.
+
+### Added
+
+- `spec/` 1.6.0: rule R20, a client that listens to a function receives the
+  calls the others make, once they are accepted. Optional, and declared by
+  `LISTEN_CALLS`. With 24 `r20-*` frames.
+- The two OSCQuery servers follow R20 and declare `LISTEN_CALLS`. The host says
+  which parameters are functions: `ossia::net::set_listen_calls(node, true)` on
+  one that can only be written, or `false` for calls that nobody listens to.
+  Each call goes to the clients that listen, its author excepted, whether the
+  device echoes or not. `push_value` on a function is a call of the host. A
+  write-only parameter without this attribute is a setting, as before; a
+  write-only impulse without it is served with `LISTEN_CALLS` false.
+- A host can judge the calls: `set_call_judge`, then `accept_call` or
+  `refuse_call`, from any thread. Nothing is sent nor applied before. 4096 calls
+  wait at most, 5 s each; the others are refused. `calls_refused()` counts them.
+  The judge gets the arguments as written, out of `RANGE` included, the client
+  and the time the call arrived; it can be asked for some functions only.
+  `client_endpoint()` gives the address and the port of a client.
+- The client of this library (`ossia.client`, the C API, Unity) follows R20: a
+  function that is listened to is asked for with `LISTEN` when the server
+  declares `LISTEN_CALLS` and the function says true, and the host gets every
+  call, identical ones included.
+- `message_origin_identifier::written`: the two OSCQuery servers give
+  `echo_incoming_message` the value as the client wrote it, before it is
+  converted to the type of the parameter and before `RANGE` and `CLIPMODE`, for
+  a host that judges writes.
+- A client that reads too slowly loses calls, not its connection:
+  `calls_lost()` counts them, and `CALLS_LOST` in `?PEERS` for each client.
+  `set_calls_queue_limit` sets the bytes of calls that may wait, 16 MiB by
+  default.
+
+### Behavior changes
+
+- The client no longer sends `LISTEN` for a parameter that can only be written,
+  nor reads it again, unless it is a function to listen to: a server that
+  follows `ACCESS` gave nothing for it.
+
+### Fixed
+
+- A value a client writes as JSON on the WebSocket, `{"/address": value}`, is
+  clipped to `RANGE` as `CLIPMODE` says, as it is over OSC. The parameter took
+  it out of range. Both servers.
+- A host that writes the attributes of a node on one thread while a client
+  writes to that node in a bundle: since prism.29, the server read them at the
+  same time, and could crash. It keeps apart what it needs to read. Both
+  servers.
+
+## [2.1.0+prism.29] - 2026-12-31
+
+What a client writes in one bundle reaches the others in one bundle. A program
+survives the loss of its connection to the mDNS service, on Linux and on
+Windows.
+
+### Behavior changes
+
+- The two OSCQuery servers relay in one bundle what a client writes in one
+  bundle. Each other client gets the values it listens to, in the order written,
+  in bundles of at most 1400 bytes, over UDP as on the WebSocket; one value left
+  for a client goes alone. They relayed one message per value. Two values of one
+  parameter both leave, and two impulses too. The writer gets nothing back, the
+  time tag is not relayed, and one `critical` value sends the whole bundle over
+  the WebSocket. There is no timer: the relay leaves once the bundle is applied,
+  or before the next value the host sends. The host sees what it saw, one call
+  per value. A bundle that another protocol of the device receives (OSC, Minuit)
+  is still relayed value by value.
+- What this costs a client that receives with the OSC module of JUCE
+  (`juce_osc`, tried in 9.0.6): it refuses whole a bundle that holds a boolean,
+  and now loses the values another client wrote beside one, which came one by
+  one. It lost them already in the bundles of the host. An impulse alone or
+  relayed keeps the form it had, with no type tag, which that module reads.
+
+### Added
+
+- `spec/` 1.5.0: rule R11 says how the bundle of a client is relayed, with four
+  `server/r11-relayed-*` frames; rule R21, a client reads an impulse with
+  the type tag `I` or with none, with a `client/r21-*` frame. R20 is reserved.
+
+### Fixed
+
+- Linux: a program that browses the network over Avahi was aborted when the
+  daemon went away (a restart, an update). Browsing gives an error, and the same
+  object can browse again once the daemon is back. Windows: `browse()` never
+  returned once the connection to the Bonjour service was lost; it gives an
+  error, and can be called again. Tried by cutting the connection of the
+  program, three times on each system, not by stopping the services themselves.
+  Servus is now taken from `gluon/Servus-ossia`: the branch proposed by ossia's
+  maintainer in jcelerier/Servus-ossia#3, not merged yet, and our correction for
+  Bonjour, to be proposed there.
+
+### Known issues
+
+- `ThreadSanitizer` reports one data race inside `libdbus` when two threads make
+  their first Avahi connection at once. `libdbus` is not built for it, and the
+  report is probably false; it is not proved.
+
 ## [2.1.0+prism.28] - 2026-12-30
 
 A node can be removed while a client uses it. On Windows, a TCP port has one

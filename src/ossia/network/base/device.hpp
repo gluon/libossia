@@ -184,6 +184,7 @@ void node_base::set(std::string_view str, const T& value)
   if((opt && *opt != value) || !opt)
   {
     ossia::set_attribute((extended_attributes&)*this, str, value);
+    attribute_written(str);
     get_device().on_attribute_modified(*this, std::string(str));
   }
 }
@@ -196,6 +197,7 @@ void node_base::set(std::string_view str, T&& value)
   if((opt && *opt != value) || !opt)
   {
     ossia::set_attribute((extended_attributes&)*this, str, std::move(value));
+    attribute_written(str);
     get_device().on_attribute_modified(*this, std::string(str));
   }
 }
@@ -208,6 +210,7 @@ void node_base::set(std::string_view str, const std::optional<T>& value)
   if(opt != value)
   {
     ossia::set_optional_attribute((extended_attributes&)*this, str, value);
+    attribute_written(str);
     get_device().on_attribute_modified(*this, std::string(str));
   }
 }
@@ -220,6 +223,7 @@ void node_base::set(std::string_view str, std::optional<T>&& value)
   if(opt != value)
   {
     ossia::set_optional_attribute((extended_attributes&)*this, str, std::move(value));
+    attribute_written(str);
     get_device().on_attribute_modified(*this, std::string(str));
   }
 }

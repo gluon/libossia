@@ -19,7 +19,7 @@ server.remove(*node->getProcessor());           // or destroy the processor: it 
 - `remove(processor)` unmounts it. A processor destroyed without `remove` (the graph destroyed its node) leaves the tree by itself, through the destructor of its `parameter_server`. A `graph_server` destroyed unmounts all it mounted.
 - The tree changes on the network thread of the server, which also answers clients: a client never reads a node while it is removed.
 - `graph_server` does not follow a graph by itself: the host calls `add` and `remove`.
-- `start()` throws when a fixed port cannot be listened on. `name()`, `osc_port()` and `ws_port()` say what it uses.
+- `start()` throws when a fixed port cannot be listened on, and says which ([plugin.md](plugin.md), Name and ports). `name()`, `osc_port()` and `ws_port()` say what it uses.
 
 What the publish setting of each plugin does once mounted ([plugin.md](plugin.md)):
 
@@ -48,20 +48,22 @@ A hub that validates every write before it reaches a plugin (prism-host) gives `
 |---|---|---|
 | A plugin alone in a DAW | applied by the plugin, as a gesture; of a burst, the last value | `[write]`, `[burst]`, `[r1]`, `[r2]` |
 | A host without a hub: `add(processor, name)` | applied by the plugin, as from its own server | `[graph]`, `[graph-burst]` |
-| A host with a hub: `add(processor, name, hook)` | given to the hub, which applies it by its own means | `[hook]`, `[hook-r1]`, `[hook-refuse]`, `[hook-readback]`, `[hook-queue]`, `[hook-churn]` |
+| A host with a hub: `add(processor, name, hook)` | given to the hub, which applies it by its own means | `[hook]`, `[hook-r1]`, `[hook-refuse]`, `[hook-readback]`, `[hook-queue]`, `[hook-churn]`, `[hook-written]`, `[hook-calls]`, `[hook-strings]` |
 
 ```cpp
-auto hook = [&](std::string_view address, const ossia::juce::value& v) -> std::optional<std::string> {
-  return hub.handle(address, v);              // nullopt: accepted; a string: refused, and why
+auto hook = [&](const ossia::juce::write& w) -> std::optional<std::string> {
+  // w.address, w.v, w.written, w.client, w.arrived
+  return hub.handle(w.address, w.written);    // nullopt: accepted; a string: refused, and why
 };
 server.add(*node->getProcessor(), "bol", hook);
 server.add_value("/host/audio", std::string{"start"}, ossia::juce::access::read_write, hook);
 server.set("/bol/gain", -6.f);                // the host writes the tree; every client gets it
+server.emit("/bol/solid/strike", std::vector<float>{x, y, v}); // a trigger that came by another way
 ```
 
 With a hook, what changes:
 
-- Every value a client writes to the processor goes to the hook instead of the plugin, triggers included: one call per message, never merged, in the order the server received them across all nodes of the server, on the message thread. The hook gets the full address (`/bol/gain`) and the value as written, an impulse as `std::monostate`.
+- Every value a client writes to the processor goes to the hook instead of the plugin, triggers included: one call per message, never merged, in the order the server received them across all nodes of the server, on the message thread. The hook gets the full address (`/bol/gain`), the value the node would take, the one the client wrote ([below](#the-value-a-hook-gets)), who the client is and when its write arrived.
 - Accepted (the hook returns `std::nullopt`): the node keeps the value, and the other clients that listen get it, not its writer.
 - Refused (the hook returns the reason): no other client sees the value, and the node takes back the value it had, which goes to every client that listens, its writer included. The reason goes to the JUCE log, at most once a second per address. A hook that throws refuses.
 - The module no longer reads the parameters and nodes of the plugin: the host writes them with `set(address, value)`, which sends to every client that listens. The nodes of the module (`/ossia-juce/...`) are still read. `set()` runs on any thread but the audio thread, the hook included, with no 10 ms cap: the host decides how often. Called by a hook on the node it judges, the value of `set()` stands, whatever the verdict.
@@ -69,7 +71,31 @@ With a hook, what changes:
 - A change made in the plugin's own window reaches no client unless the host sends it by `set()`.
 - The writes wait for the hook in a queue of `options::write_queue` values (4096 by default). Beyond it, a write is dropped, counted by `dropped_writes()`, and its node goes back to its value. Stopping the server drops the writes that wait.
 
-What does not change: the tree, the types and ranges of the nodes, the nodes of the module, the announcement, the threads of the server.
+### The value a hook gets
+
+Two values, `write::v` and `write::written`. `v` is what the node takes: clipped to its `RANGE`, converted to its type. `written` is what the client wrote: a client writes +20 dB to a gain that stops at +6, `v` is 6 and `written` is 20; it writes the text `loud`, `v` is the value the node has and `written` is `loud`. A hub that refuses what is out of range looks at `written`:
+
+```cpp
+if(auto* db = std::get_if<float>(&w.written); !db || *db > 6.f)
+  return "value out of range [-60, 6]";
+```
+
+Many OSC clients send 1 as an int: a hub that wants a float accepts an int in `written` too, or looks at `v`. Accepted, the node takes `v`: a value out of range that the hub lets through is clipped, for every client.
+
+A hook of two arguments, `(address, v)`, gets `v` only, as before 0.3.0.
+
+### Triggers
+
+Clients listen to a trigger as they do to a value (`LISTEN_CALLS`, rule R20 of `spec/`), unless `add_trigger` said no.
+
+- A trigger a client writes waits for the hook: nothing is sent before. Accepted, it goes to the other clients that listen, never to its writer; refused, to nobody. Its place among the values of a bundle is lost: it leaves when it is accepted.
+- The hook has 5 s from its arrival. Past that, the server has refused it: the hook is not called, and `dropped_writes()` counts it. At most 4096 triggers wait.
+- `emit(address, v)` sends a trigger of the host to every client that listens. It is for what reached the host by another way, its own WebSocket or OSC server: a trigger of a client of this server is sent on by the module, and `emit()` would send it twice.
+- Nothing is left to read: a client that comes later sees no trigger.
+
+### What does not change
+
+The tree, the types and ranges of the nodes, the nodes of the module, the announcement, the threads of the server.
 
 ## Nodes of the host
 
@@ -89,7 +115,10 @@ bool mount(juce::AudioProcessor& processor, ossia::net::node_base& under);
 void unmount(juce::AudioProcessor& processor);
 ```
 
-`mount` builds the parameters and nodes of the processor under `under`, pushes their values into them, and sends to the plugin what the host's server receives, as without a hook. It returns false for a processor without a `parameter_server`, or mounted already. Call both on the message thread. They change the host's tree on the calling thread: a host whose server reads that tree from another thread keeps the two apart, as `graph_server` does by changing its tree on its network thread.
+`mount` builds the parameters and nodes of the processor under `under`, pushes their values into them, and sends to the plugin what the host's server receives, as without a hook. It returns false for a processor without a `parameter_server`, or mounted already. Call both on the message thread. They change the host's tree on the calling thread, while the server of the host usually reads it from another:
+
+- `unmount`, or the destruction of a mounted processor: nothing to do. Clients may write to its nodes and read them meanwhile. It returns once no message is being applied to the processor: a callback the host itself added to one of those nodes must not wait for the message thread.
+- `mount`: a client that reads a node while its attributes are being set can crash the host. A host whose server runs on another thread keeps the two apart, as `graph_server` does by changing its tree on its network thread.
 
 ## examples/graph_host
 

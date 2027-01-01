@@ -38,7 +38,7 @@ Everything runs on the loopback, `127.0.0.1`, on ports chosen at run time.
 |---|---|
 | `frame` | version of the format: `1` |
 | `id` | the file name without `.json`; starts with the rule, `r04-` |
-| `rule` | `R1` to `R19` |
+| `rule` | `R1` to `R21` |
 | `title` | what the frame checks, one sentence |
 | `role` | `server` or `client`: what the implementation is |
 | `kind` | absent for a rule; `case` for one precise situation in which implementations were found to differ; `observation` for a frame that records and judges nothing; `manual` for a frame no runner can replay alone |
@@ -64,6 +64,7 @@ A flat object: OSC address, then the attributes of the parameter there. Containe
 ```
 
 - `TYPE`: `f` float, `i` integer, `T` or `F` boolean (the value says which), `s` string, `I` impulse (a parameter with no value, triggered by a message). A function (R19) has `ACCESS` 2, no `VALUE`, and one type tag per argument: `ff`, `fis`.
+- `LISTEN_CALLS`: on a function, whether its calls can be listened to (R20).
 - `ACCESS`: 1 read only, 2 write only, 3 both.
 - `VALUE`, `RANGE`, `CLIPMODE`, `DESCRIPTION`: as in the proposal. Frames give a `RANGE` to every number, the arguments of a function apart, since some implementations cannot declare a number without one, and write values inside it.
 
@@ -94,7 +95,7 @@ Each peer has an inbox of the OSC messages it received, on its WebSocket and on 
 | `ws_close` | | Closes it |
 | `ws_text` | `json` or `text` | Sends a text frame |
 | `udp_open` | | Binds the peer's UDP port; `"${a.udp_port}"` then names it |
-| `send_osc` | `osc`, `via`: `ws` or `udp` | Sends the packet in a binary frame, or from the peer's UDP port to the server's `OSC_PORT` |
+| `send_osc` | `osc`, `via`: `ws` or `udp`, `repeat` | Sends the packet in a binary frame, or from the peer's UDP port to the server's `OSC_PORT`; `repeat`, 1 by default: that many times, one after the other, in as many packets |
 | `expect_osc` | `osc` or `address`, `within_ms` | A message equal to `osc`, or any message for `address`, arrives. Consumes the inbox up to it |
 | `expect_no_osc` | `address`, `for_ms` | No message for `address` arrives. Consumes the inbox |
 | `expect_last_osc` | `osc`, `for_ms` | After `for_ms`, the last message received for the address of `osc` equals it. Consumes the inbox |
@@ -129,12 +130,17 @@ Where a frame compares a `VALUE`, it accepts the array of the proposal, `{"VALUE
 | `pulse` | `address` | It triggers an impulse |
 | `expect_pulses` | `address`, `count`, `within_ms` | The application saw the impulse triggered that many times since the start, no more. To use before any `pulse` of the host: whether its own pulses count is the adapter's business |
 | `expect_calls` | `address`, `calls`, `within_ms` | The application received exactly these calls of a function since the start, in this order: `calls` is a list of lists of arguments, `[]` for a call without argument (needs `host.calls`) |
+| `call` | `address`, `arguments` | The application of the server calls a function itself (needs `host.listen_calls`) |
 | `touch` | `address`, `value` | A user moves the control to this value and holds it (needs `host.touch`) |
 | `rename` | `from`, `to` | A node gets another name under the same parent (needs `host.rename`) |
 | `remove` | `address` | (needs `host.remove`) |
 | `add` | `address`, `leaf` | (needs `host.add`) |
 | `defer_writes` | | From now on the application applies the writes of clients itself (needs `host.deferred_writes`) |
 | `apply_writes` | | It applies the writes it received, as written |
+| `judge_calls` | | From now on the application judges the calls of clients: each one waits until the application accepts or refuses it (R20, needs `host.judged_calls`) |
+| `accept_call` | `address`, `arguments`, `within_ms` | It accepts the oldest call that waits with exactly these arguments, once received (needs `host.judged_calls`) |
+| `refuse_call` | `address`, `arguments`, `within_ms` | It refuses that call (needs `host.judged_calls`) |
+| `expect_refused_calls` | `count`, `within_ms` | The server counted exactly this many calls refused since the start, all functions together (needs `host.judged_calls`) |
 | `interval` | `interval_ms` | From now on the server sends at most one value of a parameter per `interval_ms`, the first at once, the last one always (needs `host.interval`) |
 | `stop` | | The server stops |
 
@@ -180,6 +186,7 @@ Requests and text frames are consumed by the expectation that matches them, one 
 | `set` | `address`, `value` | It writes a setting: the client may filter a repeat, and send only the last value of a tick (R2, R19) |
 | `call` | `address`, `arguments` | It calls a function (R19) with these arguments, of the types its `TYPE` gives: 1 for an `f` is a float; `[]` for none (needs `client.call`) |
 | `expect` | `address`, `value`, `within_ms` | It sees this value |
+| `expect_calls` | `address`, `calls`, `within_ms` | It received exactly these calls of a function since the start, in this order, as the step of the host of the same name (needs `client.listen_calls`) |
 | `disconnect` | | It closes the connection |
 
 ### The device
@@ -226,14 +233,17 @@ A frame lists in `needs` what it cannot do without. A runner whose adapter canno
 | `host.rename`, `host.remove`, `host.add` | the application can change the tree while the server runs |
 | `host.deferred_writes` | the application can apply the writes of clients itself, later |
 | `host.calls` | the application sees every message a function receives, one by one |
+| `host.listen_calls` | the server follows R20: the adapter gives each function the `LISTEN_CALLS` of the tree, and the application can call it |
+| `host.judged_calls` | the application can judge the calls of clients itself, later and in any order, and read how many were refused |
 | `host.interval` | the server sends at most one value of a parameter per interval of time, and the application sets that interval |
 | `client.udp` | the client writes over UDP when the server offers it; an adapter may have to set its client so |
 | `client.call` | the application can call a function through the client, and not only write a setting: the step, `call` or `set`, says which it does, the tree does not |
+| `client.listen_calls` | the client follows R20, and the application sees every call it receives, one by one |
 | `client.bind` | the application binds an address to a control of its host, as `bind` says; a client that writes and follows no value binds this way, and cannot `listen` |
 
 ## Results
 
-For each frame, a runner reports one of: `pass`; `fail`, with the step and what was received instead; `not applicable`, with the need; `manual`. For an `observation` it reports `observed: yes` or `observed: no`, and never counts it as a failure.
+For each frame, a runner reports one of: `pass`; `fail`, with the step and what was received instead; `not applicable`, with the need; `not replayed`, for a frame of a rule the implementation does not follow yet; `manual`. For an `observation` it reports `observed: yes` or `observed: no`, and never counts it as a failure.
 
 An implementation keeps beside its runner the list of the frames it is known to fail, each with one sentence saying why. Its runner fails when a result differs from that list, in either direction, so that a gap that closes is noticed as well as one that opens. A frame that a race makes fail on some runs only is listed as intermittent, with the race: its result is recorded and not judged.
 

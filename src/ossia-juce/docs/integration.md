@@ -16,7 +16,7 @@ What it takes:
 The commands below make a gain plugin, VST3 and standalone (and AU on macOS), whose parameter is published over OSCQuery. They are the ones the tests of the module replay from an empty folder (CHANGELOG).
 
 ```sh
-TAG=ossia-juce/v0.2.3
+TAG=ossia-juce/v0.3.0
 mkdir my-gain && cd my-gain
 git init
 git submodule add https://gitlab.prism.cnrs.fr/labo/outils/libossia.git third_party/libossia
@@ -174,14 +174,15 @@ The plugins are in `build/MyGain_artefacts/Release/`: `VST3/My Gain.vst3`, `Stan
 
 ## Windows
 
-- The module calls `WSAStartup` itself, once per plugin binary, and `WSACleanup` when its last server is gone: libossia leaves it to the application, and a standalone or a host that has not called it would get no socket.
+- Nothing to do for Winsock: libossia calls `WSAStartup` when the first server of the binary starts, never when the plugin is loaded, and never calls `WSACleanup`. A standalone or a host that calls them itself has nothing to change.
+- A TCP port has one server: a fixed port that another program or server holds makes `start()` throw ([plugin.md](plugin.md), Name and ports).
 - libossia exports `NOMINMAX`, `WIN32_LEAN_AND_MEAN` and `_CRT_SECURE_NO_WARNINGS` to whatever links it, the module included.
 - libossia compiles its own files with `-DNOGDI`, which takes `wingdi.h` away from JUCE. A project that includes `Libossia.cmake` or adds libossia as a subdirectory does not inherit it. Inside the libossia tree, `src/ossia-juce` and `tests/Juce` remove that flag for their targets.
 - The mDNS announcement needs the Bonjour service. Without it, give the server fixed ports ([plugin.md](plugin.md), Name and ports).
 
 ## Projucer
 
-Not supported in 0.2.3. A Projucer project would need libossia built beforehand, in the `libs` folder of the module.
+Not supported in 0.3.0. A Projucer project would need libossia built beforehand, in the `libs` folder of the module.
 
 ## The examples of the module, from a clone of the fork
 
@@ -190,7 +191,7 @@ The examples and the tests build inside the libossia tree, with `-DOSSIA_JUCE=ON
 ```sh
 git clone https://gitlab.prism.cnrs.fr/labo/outils/libossia.git
 cd libossia
-git checkout ossia-juce/v0.2.3
+git checkout ossia-juce/v0.3.0
 git submodule update --init --recursive
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DOSSIA_JUCE=ON -DOSSIA_TESTING=ON -DOSSIA_STATIC=ON -DOSSIA_OVERRIDE_PROTOCOLS=OSCQUERY -DOSSIA_DNSSD=ON -DOSSIA_DATAFLOW=OFF -DOSSIA_EDITOR=OFF -DOSSIA_QT=OFF -DOSSIA_C=OFF -DOSSIA_SUBMODULE_AUTOUPDATE=OFF -DBoost_NO_SYSTEM_PATHS=ON -DBoost_NO_BOOST_CMAKE=ON
 cmake --build build --target OssiaJuceGain_VST3 OssiaJuceGain_Standalone OssiaJuceGraphHost ossia_JuceTest

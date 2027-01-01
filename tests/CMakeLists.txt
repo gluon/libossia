@@ -205,6 +205,10 @@ if(OSSIA_PROTOCOL_OSCQUERY)
   ossia_add_test(OSCQueryOriginTest "${CMAKE_CURRENT_SOURCE_DIR}/Network/OSCQueryOriginTest.cpp")
   # set_osc_address_filter of the asio server, over UDP and WebSocket
   ossia_add_test(OSCAddressFilterTest "${CMAKE_CURRENT_SOURCE_DIR}/Network/OSCAddressFilterTest.cpp")
+  # A bundle a client writes, relayed to the others in one, by the two servers
+  ossia_add_test(OSCQueryRelayTest "${CMAKE_CURRENT_SOURCE_DIR}/Network/OSCQueryRelayTest.cpp")
+  # The calls of functions: listened to, judged, and too many for a slow client
+  ossia_add_test(OSCQueryCallsTest "${CMAKE_CURRENT_SOURCE_DIR}/Network/OSCQueryCallsTest.cpp")
   # A server given port 0 says the ports it took; with OSSIA_DNSSD, announces
   # on the local network for a few seconds
   ossia_add_test(OSCQueryPortZeroTest "${CMAKE_CURRENT_SOURCE_DIR}/Network/OSCQueryPortZeroTest.cpp")

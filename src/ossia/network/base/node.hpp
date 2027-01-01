@@ -10,8 +10,10 @@
 
 #include <nano_signal_slot.hpp>
 
+#include <atomic>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #if defined(OSSIA_QT)
 class QString;
@@ -109,6 +111,13 @@ public:
   void set(std::string_view str, std::optional<T>&& val);
 
   void set(std::string_view str, bool value);
+
+  //! LISTEN_CALLS and whether the node has an extended type, for the network
+  //! thread: it reads them at each message, while the host may write the
+  //! attributes of the node on another thread. As set on the node, and not on
+  //! its extended_attributes.
+  std::optional<bool> listen_calls() const noexcept;
+  bool has_extended_type() const noexcept { return m_extendedType; }
 
   template <typename Attribute, typename T>
   void set(Attribute a, const T& value);
@@ -226,6 +235,10 @@ protected:
   bool m_removed{};
 
 private:
+  void attribute_written(std::string_view str);
+  std::atomic<signed char> m_listenCalls{-1};
+  std::atomic<bool> m_extendedType{};
+
   static void free_removed(device_base& dev, std::unique_ptr<node_base> node);
 };
 }

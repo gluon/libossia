@@ -4,6 +4,109 @@ All notable changes to **ossia-juce**, the JUCE module of this repository (`src/
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.3.0] - 2027-01-01
+
+For a host with a hub (prism-host): clients listen to triggers, the host sends some itself, and a hook gets what the client wrote, who it is and when. The module comes with libossia 2.1.0+prism.30. A plugin or a host built on 0.2 needs no change, only a new build; a hook of two arguments still works.
+
+### Added
+
+- Clients listen to a trigger (`LISTEN_CALLS`, rule R20 of `spec/`): each one a client writes goes to the others that listen, in order, never merged, and leaves no value. `add_trigger<N>(path, capacity, false)` for a trigger no client listens to. With a hook, it leaves once accepted, and to nobody when refused. `[hook-calls]`.
+- `graph_server::emit(address, v)`: a trigger of the host, to every client that listens to it, for what reached the host by another way than its OSCQuery server.
+- A hook may take a `write`: the address, the value the node would take (`v`), the value as the client wrote it, neither clipped nor converted (`written`), the client (`client`) and the time it arrived (`arrived`). A hub can now refuse a value out of range, or of another type, on a parameter of the processor too. `[hook-written]`.
+- A list of strings: `std::vector<std::string>` in `value`, for `add_value`, `set` and the hooks (`/host/create ["paroi-1", "solid"]`). `[hook-strings]`.
+
+### Behavior changes
+
+- `value` has one alternative more, the last one: a `std::visit` over it must handle `std::vector<std::string>`. `write_hook` is a class, no longer a `std::function`: assigning one to a variable of that type no longer compiles.
+- With a hook, a trigger waits 5 s at most for the message thread; past that it is refused without a call of the hook, and counted by `dropped_writes()`. A value waits as long as before.
+- In the tree, a trigger has the attribute `LISTEN_CALLS`.
+
+### Changed
+
+- [docs/host.md](docs/host.md#the-value-a-hook-gets) no longer says to declare a node without `min` nor `max` to see what a client wrote.
+
+### Built on
+
+- libossia 2.1.0+prism.30.
+
+### Known issues
+
+As in 0.2.5. With a hook, a bundle still reaches it message by message, and the reason of a refusal goes to the JUCE log only.
+
+### Tried
+
+| What | On | Result |
+|---|---|---|
+| The tests of the module, without a DAW, the new ones included: `[hook-written]`, `[hook-calls]`, `[hook-calls-late]`, `[hook-strings]` | macOS arm64, Windows x64, Linux x86_64 | pass |
+| The server frames of `spec/frames` (`spec/` 1.6.0), against the module | macOS arm64, Linux x86_64 | pass; those the module cannot play are listed in `spec/conformance.md` |
+| The plugin of `docs/integration.md`, built from the source archive | macOS 15 arm64 | built: VST3, AU and standalone |
+
+Not tried: prism-host with this version; a DAW, OSCQuery Inspector, PRISM Automation and Max. ThreadSanitizer was not run again.
+
+## [0.2.5] - 2026-12-31
+
+The documentation said that a hook gets the value as the client wrote it. It gets the value the node would take. The module comes with libossia 2.1.0+prism.29. A plugin or a host built on an earlier 0.2 needs no change.
+
+### Behavior changes
+
+From libossia, in the servers of the module:
+
+- What a client writes in one bundle reaches the other clients in one bundle, where they got one message per value. With a hook, nothing changes: each value goes to them once the hook has accepted it, as a message of its own.
+- The OSC module of JUCE (`juce_osc`, tried in 9.0.6) refuses whole a bundle that holds a boolean: a client that receives with it now loses the values another client wrote beside one. It lost them already in the bundles a host sends.
+
+### Fixed
+
+- Documentation: a value written over OSC is clipped to the `RANGE` of its node and converted to its type before a hook gets it. `docs/api.md`, `docs/host.md` and the header said "the value as written". [docs/host.md](docs/host.md#the-value-a-hook-gets) says what to do meanwhile: `add_value` without `min` nor `max`. The code does not change.
+
+### Built on
+
+- libossia 2.1.0+prism.29.
+
+### Known issues
+
+As in 0.2.4.
+
+## [0.2.4] - 2026-12-30
+
+A host that takes a processor out of its own tree while a client writes to it no longer crashes. The module comes with libossia 2.1.0+prism.28. A plugin or a host built on an earlier 0.2 needs no change, only a new build.
+
+### Behavior changes
+
+- Windows: a fixed port that another program or server holds is an error. Both listened before, and a client reached either.
+- A port in use: `start()` throws one line that names it, `port 5678 (WebSocket and HTTP) is in use by another server or program`, a `std::runtime_error` where it was a `boost::system::system_error`. The text before carried that of the system, which on Windows does not say that the port is in use, and a source line of Boost.
+
+### Fixed
+
+- `unmount()`, or the destruction of a mounted processor, crashed a host whose server runs on another thread when a client wrote to the processor meanwhile, over UDP or WebSocket. libossia now keeps the nodes until the message is applied, and the module takes its callbacks off them first: once `unmount` returns, no message reaches the processor. The servers of the module, that of a plugin and `graph_server`, change their tree on their network thread and were not concerned. `[mount-churn]` and `[mount-wait]` of `tests/Juce/JuceMountTest.cpp`.
+
+### Changed
+
+- Windows: the module no longer calls `WSAStartup` nor `WSACleanup`. libossia starts Winsock when the first server of the binary starts, not when the plugin is loaded, and leaves it started. `tests/Juce/JuceWinsockTest.cpp`, a standalone program that never calls `WSAStartup`.
+
+### Built on
+
+- libossia 2.1.0+prism.28.
+
+### Known issues
+
+- `mount()` on the tree of a host whose server runs on another thread: a client that reads a node while its attributes are being set can crash the host, as before. Keep the two apart, or use `graph_server`, which does ([docs/host.md](docs/host.md#mount-and-unmount)).
+- As in 0.2.3: no option lets in a page served from another site, or under a name of the Internet.
+- As in 0.2.0: with a hook, a bundle received over OSC reaches it message by message, and the reason of a refusal goes to the JUCE log only.
+
+### Tried
+
+| What | On | Result |
+|---|---|---|
+| The module and its tests without a host, the hosting of the examples' VST3s included | macOS arm64, Windows 11 x64, Linux x86_64 | pass |
+| `[mount-churn]`, clients that write, against 0.2.3 | macOS arm64 | crashes, as it must |
+| `[mount-churn]`, a client that reads, against 0.2.3 | macOS arm64 | passes: this version corrects nothing seen there |
+| `[mount-churn]` and `[mount-wait]` under AddressSanitizer | macOS arm64 | pass; 0.2.3 uses freed memory when a client writes |
+| A standalone program that never calls `WSAStartup` | Windows 11 x64 | its server opens and answers |
+| The server frames of `spec/frames` (`spec/` 1.4.0), against the module | macOS arm64, Linux x86_64 | pass; those the module cannot play are listed in `spec/conformance.md` |
+| The plugin of `docs/integration.md`, built from the source archive | macOS 15 arm64 | built, VST3, AU and standalone |
+
+Not tried: a DAW, OSCQuery Inspector, PRISM Automation and Max with this version; a DAW on Linux; ThreadSanitizer, not run again.
+
 ## [0.2.3] - 2026-12-27
 
 The page of another site no longer reads nor writes a plugin. The module comes with libossia 2.1.0+prism.27, whose OSCQuery server refuses it. The code of the module is that of 0.2.0: a plugin built on 0.2.0, 0.2.1 or 0.2.2 needs no change, only a new build, and it is not protected until then.

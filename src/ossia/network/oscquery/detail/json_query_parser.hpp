@@ -22,6 +22,7 @@ struct json_client_value_applier
   std::string_view address;
   const rapidjson::Value& value;
   bool apply_access{};
+  const detail::call_receiver* calls{};
 
   bool writable(const ossia::net::parameter_base& param) const noexcept
   {
@@ -37,14 +38,70 @@ struct json_client_value_applier
 
   void on_value(ossia::net::parameter_base& param, ossia::net::device_base& dev)
   {
-    if(writable(param))
-      dev.apply_incoming_message(id, param, json_parser::value_for(param, value));
+    ossia::value written;
+    if(auto v = received(param, written); v.valid())
+    {
+      dev.apply_incoming_message(
+          {id.protocol, id.identifier, &written}, param, std::move(v));
+    }
   }
 
   void on_value_quiet(ossia::net::parameter_base& param, ossia::net::device_base& dev)
   {
-    if(writable(param))
-      dev.apply_incoming_message_quiet(id, param, json_parser::value_for(param, value));
+    ossia::value written;
+    if(auto v = received(param, written); v.valid())
+    {
+      dev.apply_incoming_message_quiet(
+          {id.protocol, id.identifier, &written}, param, std::move(v));
+    }
+  }
+
+  // As over OSC: clipped to the RANGE, and as the client wrote it. Not valid
+  // when there is nothing to apply
+  ossia::value received(ossia::net::parameter_base& param, ossia::value& written) const
+  {
+    if(!writable(param))
+      return {};
+    written = json_parser::value_for(param, value);
+    auto v = bound_value(param.get_domain(), written, param.get_bounding());
+    if(!detail::to_apply(calls, param, v, written, id.identifier))
+      return {};
+    if(!same_type(written, value))
+      written = json_parser::read_any_value(value);
+    return v;
+  }
+
+  // JSON does not tell 1 from 1.0: a number is one for an int and a float
+  static bool same_type(const ossia::value& v, const rapidjson::Value& json)
+  {
+    const auto numbers = [&](std::size_t n) {
+      if(!json.IsArray() || json.Size() != n)
+        return false;
+      for(auto& x : json.GetArray())
+        if(!x.IsNumber())
+          return false;
+      return true;
+    };
+    switch(v.get_type())
+    {
+      case ossia::val_type::INT:
+      case ossia::val_type::FLOAT:
+        return json.IsNumber();
+      case ossia::val_type::BOOL:
+        return json.IsBool();
+      case ossia::val_type::STRING:
+        return json.IsString();
+      case ossia::val_type::VEC2F:
+        return numbers(2);
+      case ossia::val_type::VEC3F:
+        return numbers(3);
+      case ossia::val_type::VEC4F:
+        return numbers(4);
+      case ossia::val_type::LIST:
+        return json.IsArray();
+      default:
+        return false;
+    }
   }
 
   void on_unhandled(ossia::net::device_base& dev)
@@ -121,7 +178,8 @@ struct json_query_answerer
       auto sent = origin ? proto.sent_within_window(address, origin) : std::nullopt;
       ossia::net::on_input_message<true>(
           address,
-          json_client_value_applier{id, address, it->value, proto.get_apply_access()},
+          json_client_value_applier{
+              id, address, it->value, proto.get_apply_access(), &proto.m_onCall},
           proto.m_listening, proto.get_device(), proto.m_logger);
       if(!sent && origin)
         sent = proto.sent_within_window(address, origin);

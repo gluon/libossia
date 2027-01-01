@@ -63,19 +63,19 @@ Frames: `server/r04-attribute-absent-from-node`, `server/r04-attribute-not-serve
 The rule holds when the server applies `ACCESS`: `set_apply_access(true)` on the OSCQuery servers of libossia, on by default in the PRISM fork, off by default in ossia, where clients write and read every parameter.
 
 - A parameter whose `ACCESS` is 1 (read only) must not be written by any OSC sender, over the WebSocket or over UDP: the server keeps its value.
-- The value of a parameter whose `ACCESS` is 2 (write only) must not be read: not by `?VALUE`, not in the tree, not by `LISTEN`.
+- The value of a parameter whose `ACCESS` is 2 (write only) must not be read: not by `?VALUE`, not in the tree, not by `LISTEN`. The calls of a function whose `LISTEN_CALLS` is `true` are not a value: `LISTEN` gives them (R20), and nothing else does.
 
 Frames: `server/r05-read-only-not-written`, `server/r05-write-only-not-in-tree` (case), `server/r05-write-only-not-streamed` (case), `server/r05-write-only-value-query`.
 
 ## R6. `LISTEN` is strict, `IGNORE` stops
 
-A client receives the values of the addresses it listens to and no other. `LISTEN` is per address (the proposal: listening to `/foo` does not give `/foo/bar`). `IGNORE` stops the stream of that address. A renamed node keeps its listeners under its new address (the proposal, `PATH_RENAMED`), and a rename must not touch the listeners of another node whose name only starts the same. A removed node loses its listeners with it: a node added later at the same address is another one, and a server must not send its values to who listened to the first. A client that follows an address must send `LISTEN` again when `PATH_ADDED` names it.
+A client receives the values of the addresses it listens to, and the calls of the functions it listens to (R20), and no other. `LISTEN` is per address (the proposal: listening to `/foo` does not give `/foo/bar`). `IGNORE` stops the stream of that address. A renamed node keeps its listeners under its new address (the proposal, `PATH_RENAMED`), and a rename must not touch the listeners of another node whose name only starts the same. A removed node loses its listeners with it: a node added later at the same address is another one, and a server must not send its values, nor its calls, to who listened to the first. A client that follows an address must send `LISTEN` again when `PATH_ADDED` names it.
 
 Frames: `server/r06-listen-is-per-address`, `server/r06-listen-then-ignore`, `server/r06-nothing-without-listen`, `server/r06-removed-node-loses-listeners` (needs `host.remove`, `host.add`), `client/r06-listen-again-on-path-added`, `server/r06-rename-keeps-listeners` (case; needs `host.rename`), `server/r06-rename-spares-other-nodes` (case; needs `host.rename`).
 
 ## R7. A client reads the value again after `LISTEN`
 
-Between the moment a client reads the tree and the moment the server applies its `LISTEN`, a value can change without the client being told. After a `LISTEN`, a client must read the value of the address again: on the WebSocket when the server answers queries there, over HTTP (`GET <path>?VALUE`) otherwise.
+Between the moment a client reads the tree and the moment the server applies its `LISTEN`, a value can change without the client being told. After a `LISTEN`, a client must read the value of the address again: on the WebSocket when the server answers queries there, over HTTP (`GET <path>?VALUE`) otherwise. This does not hold for a function (R20): it has no value to read, and a call made before the server applied the `LISTEN` is not given afterwards.
 
 Frames: `server/r07-value-query-on-websocket` (observation), `client/r07-read-after-listen-bare-value` (case), `client/r07-read-after-listen-websocket-bare-value` (case), `client/r07-read-after-listen-websocket`, `client/r07-read-after-listen`.
 
@@ -104,7 +104,16 @@ Frames: `server/r10a-announced-then-withdrawn` (manual), `server/r10b-announced-
 
 The values of one tick leave as one OSC bundle, in both directions, and only those that changed. Merging several values of one leaf within a tick is right for a state and wrong for an event: an impulse must never be merged. The values of a tick that do not fit one datagram must all arrive all the same: they leave in several (prism-oscquery cuts at 1400 bytes); how they are cut is not decided.
 
-Frames: `server/r11-bundle-received-is-applied`, `server/r11-impulses-are-not-merged`, `server/r11-large-tick-over-udp` (case; needs `host.set_many`), `server/r11-only-what-changed` (needs `host.set_many`, `host.tick`), `server/r11-values-of-a-tick-in-one-bundle` (needs `host.set_many`).
+A bundle that a client writes stays a bundle for the others. The server must relay its values to each client that listens in one bundle, as it sends those of its host:
+
+- each client receives the addresses it listens to, in the order written, and nothing when it listens to none; one message left may go alone, without a bundle;
+- the writer receives nothing back (R1), and an impulse is relayed as many times as it was written;
+- the time tag is not relayed: the server applied the values when it received them, and what it sends is due immediately;
+- what does not fit one datagram leaves in several, in order. When the host sends a value while the bundle is applied, what was already applied leaves first: a listener must not end on the older value.
+
+Several values of one leaf in the bundle: the server may relay them all, in the order written, or the last one only, in the place of any of them. It must relay the last, and a listener must read it last. This is for a value, which is a state: an impulse or a call that is relayed is relayed as many times as it was written. A client must not count the values it receives for a leaf.
+
+Frames: `server/r11-bundle-received-is-applied`, `server/r11-relayed-bundle`, `server/r11-relayed-bundle-over-udp`, `server/r11-relayed-values-of-one-leaf`, `server/r11-relayed-impulses-are-not-merged`, `server/r11-impulses-are-not-merged`, `server/r11-large-tick-over-udp` (case; needs `host.set_many`), `server/r11-only-what-changed` (needs `host.set_many`, `host.tick`), `server/r11-values-of-a-tick-in-one-bundle` (needs `host.set_many`).
 
 ## R12. A received value is applied, a local change leaves
 
@@ -178,7 +187,7 @@ Frames: `client/r18-binding-writes-nothing`, for a client that follows the leaf 
 
 ## R19. A call is sent, every call
 
-A **function** is a node that a client calls, with arguments or none, and that holds no value. In the tree it is a node of `ACCESS` 2, with no `VALUE`, whose `TYPE` gives the type tags of its arguments, one per argument (`f`, `ff`, `fis`), or `I` when it takes none. A setting that can only be written reads the same: the tree does not tell one from the other.
+A **function** is a node that a client calls, with arguments or none, and that holds no value. In the tree it is a node of `ACCESS` 2, with no `VALUE`, whose `TYPE` gives the type tags of its arguments, one per argument (`f`, `ff`, `fis`), or `I` when it takes none. A setting that can only be written reads the same: the tree does not tell one from the other, unless the server declares `LISTEN_CALLS` (R20).
 
 A client has two gestures, and its host chooses which one it makes:
 
@@ -192,6 +201,46 @@ What follows is about calls, not about every write to a node of `ACCESS` 2 with 
 - A server must give its host every message it receives on a function, in the order received, two identical ones included, whether the messages come one by one over UDP, several in one bundle, or on the WebSocket.
 
 Frames: `client/r19-identical-calls`, `client/r19-identical-calls-of-a-listener` (case), `client/r19-identical-calls-in-a-row`, `client/r19-different-calls-in-a-row`, `client/r19-calls-of-mixed-types`, `client/r19-calls-without-arguments`, `server/r19-function-in-the-tree`, `server/r19-calls-over-udp`, `server/r19-calls-in-a-bundle`, `server/r19-calls-on-the-websocket`, `server/r19-calls-of-mixed-types`, `server/r19-calls-without-arguments`. The `client/r19-*` frames need `client.call`, and the `server/r19-calls-*` frames `host.calls`.
+
+## R20. A function is listened to
+
+A client that listens to a function receives the calls the others make. This is optional, and declared: a server that does not declare it is unaffected, and follows R5 as it is.
+
+**Declaration.** One name, `LISTEN_CALLS`, in two places:
+
+- in the `EXTENSIONS` of `HOST_INFO`, `"LISTEN_CALLS": true`: the server follows this rule;
+- on a node, as an attribute: the node is a function (R19). `true`: its calls can be listened to. `false`: they cannot. The host of the server chooses, function by function.
+
+A server that declares it in `EXTENSIONS` must give the attribute, `true` or `false`, to every function, and must not give it to a setting, one that can only be written included. The node keeps its `ACCESS` 2 and has no `VALUE`.
+
+**The server.**
+
+- It must send every call it accepts on a function whose `LISTEN_CALLS` is `true` to each client that listens to that address, its author excepted (R1 says who the author is), with the arguments its host is given.
+- Its host may call the function too. That call is accepted as it is made, and has no author among the clients: it goes to every client that listens.
+- **A call is sent on when it is accepted.** A host that does not judge the calls accepts each one as it is received: the server sends it on at once, without waiting for the host to apply it. A host that judges them is given each call, then says of each one whether it is accepted or refused: the server must send nothing before that, and must send the call on once it is accepted.
+- A call refused, by the host or by the server itself, must be sent to nobody. The server must count the calls refused and give the count to its host. The author is not told. A host that wants other arguments than those received refuses the call and makes its own.
+- The server must hold up to 4096 calls that wait for the answer of the host, all functions and all clients together, and no more. A call that arrives while 4096 wait is refused by the server, and counted; those that wait keep their place.
+- Calls leave in one order, the same for every listener: the order in which they were accepted, those of the host in their place. For a host that does not judge, it is the order in which the server received them.
+- A call is not a value. It must not be merged with another, nor left out because it equals the one before; an interval between values (R17) does not hold it; and R2 does not apply: a call that crosses another is not sent back to its author. Calls received in one bundle, or in one tick, may leave in one bundle, each one in it (R11). A call leaves when it is accepted, so not always in the bundle of the values written with it.
+- A call without arguments may leave with the type tag `I` or with none: a client reads both (R21).
+- Nothing is kept for later: a call is given to who listens when it is accepted, and to nobody afterwards, not by `LISTEN`, not in the tree, not by `?VALUE`.
+
+**A client too slow.** The calls that wait to leave for a client are held in a queue of bounded size. When it is full, the server must leave out the calls that do not fit, keep the order of the others, count what it left out for that client, and tell its host. A server that serves `PEERS` also gives the count, as `CALLS_LOST` ([extensions/peers.md](extensions/peers.md)). The size of the queue is not decided here. What the network loses over UDP, the server does not see and cannot count: a client that must not miss a call listens over the WebSocket, that is without `START_OSC_STREAMING`.
+
+**The client.**
+
+- It must send `LISTEN` for a function only to a server that declares `LISTEN_CALLS`, and only where the attribute is `true`.
+- It must give its host every call it receives, in order, identical ones included.
+- It must not send a received call back to the server, and must not take a `LISTEN`, nor what it reads in the tree, for a call.
+- It does not see its own calls come back. It cannot tell from what it receives whether the call of another came before or after its own, nor whether its own was refused. Nothing in the tree says whether the host judges the calls, and nothing changes for a client.
+
+Frames: `server/r20-accepted-calls-in-the-order-of-acceptance`, `server/r20-call-goes-to-the-other-listeners`, `server/r20-call-of-mixed-types`, `server/r20-call-of-the-host`, `server/r20-call-without-arguments`, `server/r20-calls-to-judge-are-bounded`, `server/r20-crossing-calls-are-not-arbitrated` (case), `server/r20-declared-in-extensions-and-on-the-node`, `server/r20-every-call-in-order`, `server/r20-identical-calls-apart`, `server/r20-identical-calls-judged-apart`, `server/r20-ignore-stops`, `server/r20-judged-call-goes-to-who-listens-then` (case), `server/r20-judged-call-waits-for-the-host`, `server/r20-no-echo-over-udp`, `server/r20-not-listened-to`, `server/r20-nothing-to-read-back`, `server/r20-refused-call-goes-to-nobody`, `server/r20-relayed-before-the-host-applies` (case), `client/r20-every-call-reaches-the-host`, `client/r20-listening-is-not-a-call`, `client/r20-no-listen-to-a-function-that-is-not-listened-to`, `client/r20-no-listen-to-a-server-that-does-not-declare-it`, `client/r20-received-call-is-not-sent-back`. The `server/` frames need `host.listen_calls`, some also `host.calls`, `host.deferred_writes` or `host.judged_calls`; the `client/` frames need `client.listen_calls`. No frame covers a client too slow. The two servers of libossia follow this rule (`host.deferred_writes` does not apply to them), and so does its client.
+
+## R21. The two type tags of an impulse
+
+A client must read an impulse with the type tag `I` and one with no type tag (`,`): a server may send either.
+
+Frame: `client/r21-both-type-tags-are-read`.
 
 ## Found by the frames, not decided
 

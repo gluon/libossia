@@ -1,4 +1,4 @@
-# API reference, 0.2.3
+# API reference, 0.3.0
 
 Everything is in `namespace ossia::juce`, declared in `ossia_juce/ossia_juce.h` (with `ossia_juce/ossia_juce_queue.h`). With `juce_generate_juce_header`, `#include <JuceHeader.h>` brings it; otherwise `#include <ossia_juce/ossia_juce.h>`. The threads of each call are in [threads.md](threads.md).
 
@@ -56,10 +56,11 @@ struct options
 ## value and node_info
 
 ```cpp
-using value = std::variant<std::monostate, float, int, bool, std::string, std::vector<float>>;
+using value = std::variant<
+    std::monostate, float, int, bool, std::string, std::vector<float>, std::vector<std::string>>;
 ```
 
-The value of a node the plugin or the host declares: what a callback or a hook receives, what `set()` takes. The alternative of the initial value is the type of the node: `float` (`f`), `int` (`i`), `bool` (`T`/`F`), `std::string` (`s`), `std::vector<float>` (`ff`, `fff`, `ffff` for 2 to 4 floats, a list otherwise). `std::monostate` is an impulse, as a hook receives it; never an initial value.
+The value of a node the plugin or the host declares: what a callback or a hook receives, what `set()` takes. The alternative of the initial value is the type of the node: `float` (`f`), `int` (`i`), `bool` (`T`/`F`), `std::string` (`s`), `std::vector<float>` (`ff`, `fff`, `ffff` for 2 to 4 floats, a list otherwise), `std::vector<std::string>` (a list of `s`). `std::monostate` is an impulse, as a hook receives it; never an initial value.
 
 ```cpp
 struct node_info
@@ -72,13 +73,38 @@ struct node_info
 
 What a declared node publishes besides its type and value: `RANGE` of a float or an int (`min`, `max`), `VALS` of a string (`values`), `DESCRIPTION`.
 
+## write
+
+```cpp
+struct write
+{
+  std::string_view address;
+  const value& v;
+  const value& written;
+  std::string_view client;
+  std::chrono::steady_clock::time_point arrived;
+};
+```
+
+A write of a client, as a hook gets it. It lives as long as that call: copy what you keep.
+
+| Member | |
+|---|---|
+| `address` | the full address: `/bol/gain` |
+| `v` | what the node takes if the hook accepts: converted to its type, clipped to its `RANGE`; an impulse as `std::monostate` |
+| `written` | what the client wrote, neither converted nor clipped: 20.f for a gain that stops at 6, an int or a string for a float. Several arguments are floats if all are numbers, strings otherwise; no argument is `std::monostate`. JSON does not tell 1 from 1.0: a number written to a float is a float. For a trigger, the same as `v` |
+| `client` | who wrote it: `address:port` of its WebSocket connection, `IP` and `PORT` of `?PEERS`. Two clients never have the same at once. Empty for a sender over UDP that is no client of the server, or a client that has left |
+| `arrived` | when the server received it, before it waited for the message thread |
+
 ## write_hook
 
 ```cpp
-using write_hook = std::function<std::optional<std::string>(std::string_view address, const value& v)>;
+class write_hook;   // built from one of these two:
+std::optional<std::string>(const write& w)
+std::optional<std::string>(std::string_view address, const value& v)
 ```
 
-What a host with a hub answers to a write of a client (`graph_server`): `std::nullopt` accepts it, a string refuses it and says why. It receives the full address (`/bol/gain`) and the value as written, an impulse as `std::monostate`. A hook that throws refuses. Called on the message thread ([host.md](host.md)).
+What a host with a hub answers to a write of a client (`graph_server`): `std::nullopt` accepts it, a string refuses it and says why. Any function of one of the two forms converts to it; the second one, that of the versions before 0.3.0, gets `write::address` and `write::v`. An empty `std::function` is no hook. A hook that throws refuses. Called on the message thread.
 
 ## parameter_server
 
@@ -101,10 +127,10 @@ A node with a value, at `path`, next to the parameters. `on_write` receives, on 
 
 ```cpp
   template <int N>
-  trigger<N>& add_trigger(std::string path, int capacity = 64);
+  trigger<N>& add_trigger(std::string path, int capacity = 64, bool listened = true);
 ```
 
-A node whose writes are triggers for the audio thread: `N` = 0 for an impulse, 1 to 4 floats. `capacity`: the size of its queue, at least 2. Call it before the processor is published. The reference lives as long as the `parameter_server`.
+A node whose writes are triggers for the audio thread: `N` = 0 for an impulse, 1 to 4 floats. `capacity`: the size of its queue, at least 2. `listened`: whether clients may listen to it (`LISTEN_CALLS`), see [plugin.md](plugin.md#triggers). Call it before the processor is published. The reference lives as long as the `parameter_server`.
 
 ```cpp
   void start();
@@ -112,7 +138,7 @@ A node whose writes are triggers for the audio thread: `N` = 0 for an impulse, 1
   bool running() const noexcept;
 ```
 
-`start()` starts the plugin's own server now, if it does not run and if the publish setting lets it (never with `publish::no`, nor with `publish::automatic` while a host has mounted the plugin). Throws when a port cannot be listened on. `stop()` stops it: no socket, no announcement; `start()` starts it again.
+`start()` starts the plugin's own server now, if it does not run and if the publish setting lets it (never with `publish::no`, nor with `publish::automatic` while a host has mounted the plugin). Throws when a port cannot be listened on: the message names the port: `port 5678 (WebSocket and HTTP) is in use by another server or program`. `stop()` stops it: no socket, no announcement; `start()` starts it again.
 
 ```cpp
   void set_options(options opts);
@@ -189,7 +215,7 @@ bool mount(juce::AudioProcessor& processor, ossia::net::node_base& under);
 void unmount(juce::AudioProcessor& processor);
 ```
 
-For a host of the same program as the plugin that has a libossia device: builds the parameters and nodes of `processor` under `under`, pushes their values into them, and sends to the plugin what the host's server receives. Call `mount` before the first `prepareToPlay` of the processor: with `publish::automatic`, the plugin's own server then never starts (a server already running stops). false: the processor has no `parameter_server`, or is mounted already. Both change the host's tree on the calling thread, the message thread ([host.md](host.md)).
+For a host of the same program as the plugin that has a libossia device: builds the parameters and nodes of `processor` under `under`, pushes their values into them, and sends to the plugin what the host's server receives. Call `mount` before the first `prepareToPlay` of the processor: with `publish::automatic`, the plugin's own server then never starts (a server already running stops). false: the processor has no `parameter_server`, or is mounted already. Both change the host's tree on the calling thread, the message thread. Clients may write to `processor` and read it while it is unmounted or destroyed, not read it while it is mounted ([host.md](host.md)). `unmount` returns once no message of a client is being applied to `processor`.
 
 ## graph_server
 
@@ -232,10 +258,16 @@ A node of the host itself, at `path` (`/host/audio`): what clients write goes to
 What the host pushes, to every client that listens: a node of the host, or of a processor mounted with a hook. false for any other address. Any thread but the audio thread, a hook included; not capped. Called by a hook on the node it judges, its value stands, whatever the verdict.
 
 ```cpp
+  bool emit(std::string_view address, value v = {});
+```
+
+A trigger of the host, to every client that listens to it, at the address of a trigger of a processor mounted with a hook. `v`: as many floats as the trigger has (`std::vector<float>{x, y, v}`, a `float` for one), nothing for an impulse. Never merged. The processor does not get it. false for any other address, another number of floats, or a trigger declared with `listened` false. Same threads as `set()`.
+
+```cpp
   std::uint64_t dropped_writes() const noexcept;
 ```
 
-The writes dropped because `write_queue` writes were waiting for the hooks.
+The writes dropped because `write_queue` writes were waiting for the hooks, and the triggers dropped because they waited 5 s.
 
 ```cpp
   std::string name() const;

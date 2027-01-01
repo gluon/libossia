@@ -23,7 +23,9 @@
 #include <ossia/network/value/value_conversion.hpp>
 #include <ossia/protocols/oscquery/oscquery_server_asio.hpp>
 
+#include <boost/asio/error.hpp>
 #include <boost/asio/post.hpp>
+#include <boost/system/system_error.hpp>
 
 #include "ossia_juce.h"
 
@@ -80,6 +82,7 @@ struct access_to
   }
   static const std::string& path(const trigger_base& t) { return t.m_path; }
   static int arity(const trigger_base& t) { return t.m_arity; }
+  static bool listened(const trigger_base& t) { return t.m_listened; }
 };
 }
 
@@ -229,6 +232,8 @@ ossia::val_type type_of(const value& v)
         default:
           return ossia::val_type::LIST;
       }
+    case 6:
+      return ossia::val_type::LIST;
     default:
       throw std::invalid_argument{"ossia-juce: a node needs an initial value with a type"};
   }
@@ -273,6 +278,13 @@ ossia::value to_ossia(const value& v, ossia::val_type t)
       }
       break;
     }
+    case 6: {
+      std::vector<ossia::value> l;
+      for(const auto& s : std::get<6>(v))
+        l.emplace_back(s);
+      r = std::move(l);
+      break;
+    }
     default:
       return {};
   }
@@ -281,8 +293,73 @@ ossia::value to_ossia(const value& v, ossia::val_type t)
   return r;
 }
 
-// A value of ossia, as the plugin receives it for a node of type t
-value from_ossia(const ossia::value& v, ossia::val_type t)
+// Whether a node declared with that initial value is a list of strings
+bool holds_strings(const value& v)
+{
+  return v.index() == 6;
+}
+
+// The elements of a list, or of the array a client wrote as one argument
+std::vector<ossia::value> elements_of(const ossia::value& v)
+{
+  auto l = ossia::convert<std::vector<ossia::value>>(v);
+  if(l.size() == 1)
+    if(auto* inner = l[0].target<std::vector<ossia::value>>())
+      return std::vector<ossia::value>(*inner);
+  return l;
+}
+
+std::vector<std::string> strings_of(const std::vector<ossia::value>& l)
+{
+  std::vector<std::string> r;
+  r.reserve(l.size());
+  for(const auto& x : l)
+    r.push_back(ossia::convert<std::string>(x));
+  return r;
+}
+
+// What a client wrote, by its own type
+value as_written(const ossia::value& v)
+{
+  auto floats = [](const auto& a) { return std::vector<float>(a.begin(), a.end()); };
+  switch(v.get_type())
+  {
+    case ossia::val_type::FLOAT:
+      return *v.target<float>();
+    case ossia::val_type::INT:
+      return *v.target<int>();
+    case ossia::val_type::BOOL:
+      return *v.target<bool>();
+    case ossia::val_type::STRING:
+      return *v.target<std::string>();
+    case ossia::val_type::VEC2F:
+      return floats(*v.target<ossia::vec2f>());
+    case ossia::val_type::VEC3F:
+      return floats(*v.target<ossia::vec3f>());
+    case ossia::val_type::VEC4F:
+      return floats(*v.target<ossia::vec4f>());
+    case ossia::val_type::LIST: {
+      const auto l = elements_of(v);
+      std::vector<float> f;
+      for(const auto& x : l)
+      {
+        if(auto* a = x.target<float>())
+          f.push_back(*a);
+        else if(auto* i = x.target<int>())
+          f.push_back(float(*i));
+        else
+          return strings_of(l);
+      }
+      return f;
+    }
+    default:
+      return {};
+  }
+}
+
+// A value of ossia, as the plugin receives it for a node of type t; strings:
+// the node is a list of strings
+value from_ossia(const ossia::value& v, ossia::val_type t, bool strings = false)
 {
   auto floats = [](const auto& a) { return std::vector<float>(a.begin(), a.end()); };
   switch(t)
@@ -302,8 +379,11 @@ value from_ossia(const ossia::value& v, ossia::val_type t)
     case ossia::val_type::VEC4F:
       return floats(ossia::convert<ossia::vec4f>(v));
     case ossia::val_type::LIST: {
+      const auto l = elements_of(v);
+      if(strings)
+        return strings_of(l);
       std::vector<float> r;
-      for(const auto& x : ossia::convert<std::vector<ossia::value>>(v))
+      for(const auto& x : l)
         r.push_back(ossia::convert<float>(x));
       return r;
     }
@@ -528,21 +608,6 @@ public:
   static constexpr auto tick_period = std::chrono::milliseconds{2};
 
 private:
-  // On Windows, sockets need WSAStartup, which libossia leaves to the
-  // application: a DAW has often called it, a standalone of JUCE has not.
-  // Counted by Windows, balanced by WSACleanup.
-  struct winsock
-  {
-#if defined(_WIN32)
-    winsock()
-    {
-      WSADATA data;
-      ::WSAStartup(MAKEWORD(2, 2), &data);
-    }
-    ~winsock() { ::WSACleanup(); }
-#endif
-  } m_winsock;
-
   shared_threads()
       : m_context{ossia::net::create_network_context()}
   {
@@ -570,6 +635,34 @@ private:
   std::vector<sender*> m_senders;
   bool m_quit{};
 };
+
+// What start() throws when a port cannot be listened on: one line a host can
+// show. That of libossia carries the text of the system, which on Windows does
+// not say that the port is in use, and the source line of Boost.
+[[noreturn]] void rethrow_start_error(const options& o)
+{
+  try
+  {
+    throw;
+  }
+  catch(const boost::system::system_error& e)
+  {
+    const auto& ec = e.code();
+    bool held = ec == boost::asio::error::address_in_use;
+#if defined(_WIN32)
+    // The port of a server that asked for its exclusive use, or one that
+    // Windows keeps
+    held = held || ec == boost::asio::error::access_denied;
+#endif
+    if(!held)
+      throw;
+    const bool ws = std::string_view{e.what()}.find("WebSocket") != std::string_view::npos;
+    throw std::runtime_error{
+        "port " + std::to_string(ws ? o.ws_port : o.osc_port)
+        + (ws ? " (WebSocket and HTTP)" : " (OSC)")
+        + " is in use by another server or program"};
+  }
+}
 
 // The names in use in this binary: "Gain", then "Gain 2", "Gain 3"...
 class names_in_use
@@ -612,6 +705,7 @@ struct hooked_node
   ossia::net::parameter_base* param{};
   bool trigger{};  // its writes are triggers
   bool writable{}; // clients may write it: their writes go to the hook
+  bool strings{};  // a list of strings
 };
 
 // Where a host's tree may change, and what the host does once a plugin left
@@ -674,6 +768,7 @@ struct parameter_server::impl final
     ::juce::AudioProcessorParameter* param{}; // a parameter of JUCE
     value_node* declared{};                   // a value node of the plugin
     ossia::val_type type{};                   // of a value node
+    bool strings{};                           // a value node, a list of strings
     std::string address;
     bool writable{};
     // The value last offered to the cap (sent or held), as read: a float, an
@@ -691,6 +786,19 @@ struct parameter_server::impl final
     std::vector<ossia::net::parameter_base*> nodes;    // by entry
     std::vector<ossia::net::parameter_base*> triggers; // by published trigger
     std::vector<std::string> created;                  // the children of root it made
+    // The callbacks of the module on those nodes, which use this server and
+    // its triggers
+    std::vector<std::pair<ossia::net::parameter_base*, ossia::net::parameter_base::callback_index>>
+        callbacks;
+
+    // Returns once none of them runs, and none will: libossia may still apply
+    // to a node a message that came before the node left its tree
+    void remove_callbacks()
+    {
+      for(auto& [param, it] : callbacks)
+        param->remove_callback(it);
+      callbacks.clear();
+    }
   };
 
   struct incoming
@@ -706,6 +814,7 @@ struct parameter_server::impl final
   // Declared by the plugin, before it is published
   std::vector<std::unique_ptr<value_node>> m_values;
   std::vector<ossia::val_type> m_value_types;
+  std::vector<bool> m_value_strings;
   std::vector<std::unique_ptr<detail::trigger_base>> m_triggers;
 
   // While published, by its own server or a host: the send thread runs this
@@ -979,6 +1088,7 @@ struct parameter_server::impl final
       e.k = kind::declared;
       e.declared = &n;
       e.type = m_value_types[i];
+      e.strings = m_value_strings[i];
       e.address = take(std::move(address));
       e.writable = access_to::access_of(n) != access::read;
       m_entries.push_back(std::move(e));
@@ -1015,7 +1125,7 @@ struct parameter_server::impl final
   }
 
   ossia::net::parameter_base*
-  make_parameter(ossia::net::node_base& root, const entry& e, int tree_id, int index, bool hooked)
+  make_parameter(ossia::net::node_base& root, const entry& e, tree& t, int index, bool hooked)
   {
     auto& node = ossia::net::create_node(root, e.address);
     ossia::net::parameter_base* param{};
@@ -1103,12 +1213,15 @@ struct parameter_server::impl final
     // A value a client wrote, applied by the server on the network thread. In
     // a tree with a hook, it goes to the hook of the host instead
     if(!is_meta(e.k) && !hooked)
-      param->add_callback([this, tree_id, index](const ossia::value& v) { on_client_value(tree_id, index, v); });
+      t.callbacks.emplace_back(param, param->add_callback([this, id = t.id, index](const ossia::value& v) {
+        on_client_value(id, index, v);
+      }));
     return param;
   }
 
   static ossia::net::parameter_base* make_trigger(
-      ossia::net::node_base& root, detail::trigger_base& t, const std::string& address, bool hooked)
+      ossia::net::node_base& root, detail::trigger_base& t, const std::string& address, tree& in,
+      bool hooked)
   {
     auto& node = ossia::net::create_node(root, address);
     ossia::val_type type{};
@@ -1131,17 +1244,20 @@ struct parameter_server::impl final
         break;
     }
     auto* param = node.create_parameter(type);
+    // R20 of spec/: a call, sent on to the other clients that listen. Before
+    // it can be written: a client may write while a host mounts
+    ossia::net::set_listen_calls(node, access_to::listened(t));
     param->set_access(ossia::access_mode::SET);
     // Each message written is a trigger, pushed by the network thread that
     // received it: nothing waits, nothing is merged. In a tree with a hook,
     // it goes to the hook of the host instead
     if(!hooked)
     {
-      param->add_callback([&t](const ossia::value& v) {
+      in.callbacks.emplace_back(param, param->add_callback([&t](const ossia::value& v) {
         float f[4]{};
         const int n = floats_of(v, f);
         t.push(f, n);
-      });
+      }));
     }
     return param;
   }
@@ -1161,17 +1277,18 @@ struct parameter_server::impl final
       {
         auto& e = m_entries[std::size_t(i)];
         tops.insert(top_of(e.address));
-        t.nodes.push_back(make_parameter(root, e, t.id, i, hooked));
+        t.nodes.push_back(make_parameter(root, e, t, i, hooked));
       }
       for(std::size_t i = 0; i < m_published_triggers.size(); i++)
       {
         tops.insert(top_of(m_trigger_addresses[i]));
         t.triggers.push_back(
-            make_trigger(root, *m_published_triggers[i], m_trigger_addresses[i], hooked));
+            make_trigger(root, *m_published_triggers[i], m_trigger_addresses[i], t, hooked));
       }
     }
     catch(...)
     {
+      t.remove_callbacks();
       for(auto& name : tops)
         root.remove_child(name);
       throw;
@@ -1216,9 +1333,9 @@ struct parameter_server::impl final
       return r;
     for(std::size_t i = 0; i < m_entries.size(); i++)
       if(!is_meta(m_entries[i].k))
-        r.push_back({t->nodes[i], false, m_entries[i].writable});
+        r.push_back({t->nodes[i], false, m_entries[i].writable, m_entries[i].strings});
     for(auto* p : t->triggers)
-      r.push_back({p, true, true});
+      r.push_back({p, true, true, false});
     return r;
   }
 
@@ -1334,7 +1451,7 @@ struct parameter_server::impl final
       names_in_use::give_back(m_name);
       m_name.clear();
       release_if_unpublished();
-      throw;
+      rethrow_start_error(m_options);
     }
 
     m_running = true;
@@ -1427,6 +1544,7 @@ struct parameter_server::impl final
     if(t)
     {
       host->change_tree([&] {
+        t->remove_callbacks();
         for(auto& name : t->created)
           t->root->remove_child(name);
       });
@@ -1545,7 +1663,7 @@ struct parameter_server::impl final
           continue;
         if(e.k == kind::declared)
         {
-          auto stored = from_ossia(written->first, e.type);
+          auto stored = from_ossia(written->first, e.type, e.strings);
           access_to::store(*e.declared, stored);
           if(const auto& f = access_to::on_write(*e.declared))
             callbacks.emplace_back(&f, std::move(stored));
@@ -1576,10 +1694,12 @@ value_node& parameter_server::add_value(
     node_info info)
 {
   const auto type = type_of(initial);
+  const bool strings = holds_strings(initial);
   auto n = access_to::make_value(std::move(path), std::move(initial), a, std::move(on_write), std::move(info));
   auto& r = *n;
   m_impl->m_values.push_back(std::move(n));
   m_impl->m_value_types.push_back(type);
+  m_impl->m_value_strings.push_back(strings);
   return r;
 }
 
@@ -1836,6 +1956,12 @@ private:
 };
 }
 
+namespace
+{
+using oscquery_server = ossia::oscquery_asio::oscquery_server_protocol_base;
+using judged_calls = ossia::oscquery::detail::judged_calls;
+}
+
 struct graph_server::impl final
     : mount_host
     , echo_interceptor
@@ -1857,6 +1983,7 @@ struct graph_server::impl final
     const ::juce::AudioProcessor* processor{}; // none: a node of the host
     std::shared_ptr<const write_hook> hook;
     bool trigger{};
+    bool strings{}; // a list of strings
     std::string address;
     ossia::val_type type{};
     // The value of the node for every client: the last one the module sent
@@ -1866,11 +1993,12 @@ struct graph_server::impl final
     std::uint64_t sent{};
   };
 
-  // A node the host writes by set()
+  // A node the host writes by set(), or a trigger it sends by emit()
   struct settable
   {
     ossia::net::parameter_base* param{};
     const ::juce::AudioProcessor* processor{}; // none: a node of the host
+    bool trigger{};
   };
 
   // A write that waits for its hook
@@ -1885,6 +2013,12 @@ struct graph_server::impl final
     std::uint64_t generation{};
     // target::sent when it arrived
     std::uint64_t sent{};
+    // As the client wrote it, when that is not v
+    std::optional<value> written;
+    std::string client;
+    std::chrono::steady_clock::time_point arrived;
+    // A trigger: the call the server keeps for the answer of the hook
+    std::uint64_t call{};
   };
 
   options m_options;
@@ -1961,8 +2095,7 @@ struct graph_server::impl final
     for(const auto& n : nodes)
     {
       const auto& address = n.param->get_node().osc_address();
-      if(!n.trigger)
-        m_settable[address] = {n.param, &p};
+      m_settable[address] = {n.param, &p, n.trigger};
       if(n.writable)
       {
         target t;
@@ -1971,6 +2104,7 @@ struct graph_server::impl final
         t.processor = &p;
         t.hook = it->second.hook;
         t.trigger = n.trigger;
+        t.strings = n.strings;
         t.address = address;
         t.type = n.param->get_value_type();
         t.mirror = n.param->value();
@@ -2101,6 +2235,7 @@ struct graph_server::impl final
   {
     JUCE_ASSERT_MESSAGE_THREAD
     const auto type = type_of(initial);
+    const bool strings = holds_strings(initial);
     const std::string relative = address_of(::juce::String{path});
     if(relative.empty())
       throw std::invalid_argument{"ossia-juce: add_value needs a path"};
@@ -2128,6 +2263,7 @@ struct graph_server::impl final
         t.hook = shared;
         t.address = address;
         t.type = type;
+        t.strings = strings;
         t.mirror = v;
         m_targets[param] = std::move(t);
       }
@@ -2140,24 +2276,80 @@ struct graph_server::impl final
       const ossia::net::message_origin_identifier& id, const ossia::net::parameter_base& p,
       const ossia::value& v) override
   {
+    const auto now = std::chrono::steady_clock::now();
+    auto* server = dynamic_cast<oscquery_server*>(&id.protocol);
+    std::string client = server ? server->client_endpoint(id.identifier) : std::string{};
     {
       std::lock_guard lock{m_hook_mutex};
       auto it = m_targets.find(&p);
       if(it == m_targets.end())
         return false;
       auto& t = it->second;
+      // A trigger went to its hook before it was applied: see judge()
+      if(t.trigger)
+        return true;
       if(m_pending.size() >= m_capacity)
       {
-        m_dropped.fetch_add(1, std::memory_order_relaxed);
-        if(!t.trigger)
-          m_restore.insert(&p);
-        log_once("/", "a write dropped: " + std::to_string(m_capacity) + " wait for the host");
+        drop();
+        m_restore.insert(&p);
       }
       else
-        m_pending.push_back({&p, t.serial, v, &id.protocol, id.identifier, m_generation, t.sent});
+      {
+        pending w{&p, t.serial, v, &id.protocol, id.identifier, m_generation, t.sent};
+        // 3 and 3.f are equal: the type tells them apart
+        if(id.written && (id.written->get_type() != v.get_type() || *id.written != v))
+          w.written = as_written(*id.written);
+        w.client = std::move(client);
+        w.arrived = now;
+        m_pending.push_back(std::move(w));
+      }
     }
     triggerAsyncUpdate();
     return true;
+  }
+
+  // Under m_hook_mutex
+  void drop()
+  {
+    m_dropped.fetch_add(1, std::memory_order_relaxed);
+    log_once("/", "a write dropped: " + std::to_string(m_capacity) + " wait for the host");
+  }
+
+  // The network thread: a trigger with a hook is a call that the server keeps
+  // until the hook answers, neither applied nor sent on (R20)
+  bool judges(const ossia::net::parameter_base& p)
+  {
+    std::lock_guard lock{m_hook_mutex};
+    auto it = m_targets.find(&p);
+    return it != m_targets.end() && it->second.trigger;
+  }
+  void judge(oscquery_server& server, const judged_calls::call& c)
+  {
+    std::string client = server.client_endpoint(c.client);
+    bool kept = false;
+    {
+      std::lock_guard lock{m_hook_mutex};
+      auto s = m_settable.find(c.address);
+      auto it = s == m_settable.end() ? m_targets.end() : m_targets.find(s->second.param);
+      if(it != m_targets.end())
+      {
+        kept = m_pending.size() < m_capacity;
+        if(kept)
+        {
+          pending w{it->first, it->second.serial, c.arguments, &server, c.client, m_generation};
+          w.client = std::move(client);
+          w.arrived = c.arrived;
+          w.call = c.id;
+          m_pending.push_back(std::move(w));
+        }
+        else
+          drop();
+      }
+    }
+    if(kept)
+      triggerAsyncUpdate();
+    else
+      server.refuse_call(c.id);
   }
 
   // Under m_hook_mutex: at most a line a second for an address
@@ -2196,7 +2388,16 @@ struct graph_server::impl final
       std::shared_ptr<const write_hook> hook;
       std::string address;
       ossia::val_type type{};
+      bool strings{};
       std::uint64_t before{}; // target::sent when the hook is called
+      if(w.call && std::chrono::steady_clock::now() - w.arrived >= judged_calls::time_to_answer)
+      {
+        // The server refused it already: the hook must not act on it
+        std::lock_guard lock{m_hook_mutex};
+        m_dropped.fetch_add(1, std::memory_order_relaxed);
+        log_once("/", "a trigger dropped: it waited 5 s for the host");
+        continue;
+      }
       {
         std::lock_guard lock{m_hook_mutex};
         auto it = m_targets.find(w.param);
@@ -2205,6 +2406,7 @@ struct graph_server::impl final
         hook = it->second.hook;
         address = it->second.address;
         type = it->second.type;
+        strings = it->second.strings;
         before = it->second.sent;
       }
 
@@ -2212,7 +2414,8 @@ struct graph_server::impl final
       std::optional<std::string> refused;
       try
       {
-        refused = (*hook)(address, from_ossia(w.v, type));
+        const auto v = from_ossia(w.v, type, strings);
+        refused = (*hook)(write{address, v, w.written ? *w.written : v, w.client, w.arrived});
       }
       catch(const std::exception& e)
       {
@@ -2221,6 +2424,25 @@ struct graph_server::impl final
       catch(...)
       {
         refused = std::string{"the hook threw"};
+      }
+
+      if(w.call)
+      {
+        // Without the lock: an accepted call is applied, then comes to
+        // intercept(). The hook may have stopped the server.
+        if(w.generation == m_generation && m_server)
+        {
+          if(refused)
+            m_server->refuse_call(w.call);
+          else
+            m_server->accept_call(w.call);
+        }
+        if(refused)
+        {
+          std::lock_guard lock{m_hook_mutex};
+          log_once(address, "refused by the host: " + *refused);
+        }
+        continue;
       }
 
       std::lock_guard lock{m_hook_mutex};
@@ -2232,27 +2454,23 @@ struct graph_server::impl final
         log_once(address, "refused by the host: " + *refused);
       // The hook wrote the node by set(): the value of the host stands, and
       // every client that listens has it already
-      if(!t.trigger && t.sent != before)
+      if(t.sent != before)
         continue;
       if(refused)
       {
         // No other client saw it; the node takes back the value it had
-        if(!t.trigger)
-          send_back(t);
+        send_back(t);
         continue;
       }
-      if(!t.trigger)
+      t.mirror = w.v;
+      t.param->set_value_quiet(w.v);
+      if(t.sent != w.sent)
       {
-        t.mirror = w.v;
-        t.param->set_value_quiet(w.v);
-        if(t.sent != w.sent)
-        {
-          // The module sent the node to all after this write arrived, its
-          // writer included: this value goes to all as well
-          t.param->push_value();
-          t.sent++;
-          continue;
-        }
+        // The module sent the node to all after this write arrived, its
+        // writer included: this value goes to all as well
+        t.param->push_value();
+        t.sent++;
+        continue;
       }
       // Accepted: to the other clients, as the server would have sent it (R1)
       if(w.generation == m_generation && m_server)
@@ -2273,7 +2491,7 @@ struct graph_server::impl final
   {
     std::lock_guard lock{m_hook_mutex};
     auto it = m_settable.find(address);
-    if(it == m_settable.end())
+    if(it == m_settable.end() || it->second.trigger)
       return false;
     auto* param = it->second.param;
     auto ov = to_ossia(v, param->get_value_type());
@@ -2286,6 +2504,66 @@ struct graph_server::impl final
       t->second.mirror = ov;
       t->second.sent++;
     }
+    return true;
+  }
+
+  bool emit(std::string_view address, const value& v)
+  {
+    std::vector<float> f;
+    switch(v.index())
+    {
+      case 0:
+        break;
+      case 1:
+        f.push_back(std::get<1>(v));
+        break;
+      case 2:
+        f.push_back(float(std::get<2>(v)));
+        break;
+      case 5:
+        f = std::get<5>(v);
+        break;
+      default:
+        return false;
+    }
+    std::lock_guard lock{m_hook_mutex};
+    auto it = m_settable.find(address);
+    if(it == m_settable.end() || !it->second.trigger)
+      return false;
+    auto* param = it->second.param;
+    if(!ossia::net::get_listen_calls(param->get_node()).value_or(false))
+      return false;
+    const auto n = f.size();
+    ossia::value call;
+    switch(param->get_value_type())
+    {
+      case ossia::val_type::IMPULSE:
+        if(n == 0)
+          call = ossia::impulse{};
+        break;
+      case ossia::val_type::FLOAT:
+        if(n == 1)
+          call = f[0];
+        break;
+      case ossia::val_type::VEC2F:
+        if(n == 2)
+          call = ossia::vec2f{f[0], f[1]};
+        break;
+      case ossia::val_type::VEC3F:
+        if(n == 3)
+          call = ossia::vec3f{f[0], f[1], f[2]};
+        break;
+      case ossia::val_type::VEC4F:
+        if(n == 4)
+          call = ossia::vec4f{f[0], f[1], f[2], f[3]};
+        break;
+      default:
+        break;
+    }
+    if(!call.valid())
+      return false;
+    // To the clients alone: the node keeps no value
+    m_mp->push(*param, call);
     return true;
   }
 
@@ -2302,6 +2580,9 @@ struct graph_server::impl final
       auto server = std::make_unique<ossia::oscquery_asio::oscquery_server_protocol>(
           m_threads->context(), m_options.osc_port, m_options.ws_port);
       m_server = server.get();
+      m_server->set_call_judge(
+          [this, s = m_server](const judged_calls::call& c) { judge(*s, c); },
+          [this](const ossia::net::parameter_base& p) { return judges(p); });
       m_mp->expose_to(std::move(server));
       m_osc_port = uint16_t(m_server->get_osc_port());
       m_ws_port = uint16_t(m_server->get_ws_port());
@@ -2312,7 +2593,7 @@ struct graph_server::impl final
       names_in_use::give_back(m_name);
       m_name.clear();
       m_threads.reset();
-      throw;
+      rethrow_start_error(m_options);
     }
     m_running = true;
   }
@@ -2390,6 +2671,11 @@ void graph_server::add_value(
 bool graph_server::set(std::string_view address, value v)
 {
   return m_impl->set(address, v);
+}
+
+bool graph_server::emit(std::string_view address, value v)
+{
+  return m_impl->emit(address, v);
 }
 
 std::uint64_t graph_server::dropped_writes() const noexcept

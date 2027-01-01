@@ -1108,8 +1108,20 @@ inline ossia::value list_to_ossia(const values& v)
 // The arguments of a call as the host receives them: an impulse has none
 inline values from_ossia(const ossia::value& v)
 {
+  auto floats = [](const auto& a) {
+    values out;
+    for(float x : a)
+      out.push_back({'n', double(x), {}});
+    return out;
+  };
   switch(v.get_type())
   {
+    case ossia::val_type::VEC2F:
+      return floats(v.get<ossia::vec2f>());
+    case ossia::val_type::VEC3F:
+      return floats(v.get<ossia::vec3f>());
+    case ossia::val_type::VEC4F:
+      return floats(v.get<ossia::vec4f>());
     case ossia::val_type::FLOAT:
       return {{'n', double(v.get<float>()), {}}};
     case ossia::val_type::INT:
@@ -1190,6 +1202,10 @@ struct server_adapter
   // host.deferred_writes: the writes of clients wait until apply_writes
   virtual void defer_writes() { throw step_failed("this host applies the writes of clients at once"); }
   virtual void apply_writes() { }
+  // host.judged_calls (R20): the calls of clients wait until the host answers
+  virtual void judge_calls() { throw step_failed("this host does not judge the calls"); }
+  virtual void answer_call(const std::string&, const values&, bool, bool, int) { }
+  virtual uint64_t refused_calls() { return 0; }
   // host.interval: the server sends at most one value of a parameter per
   // interval of time, and the application sets that interval
   virtual void interval(int) { throw step_failed("this server does not cap the rate of its host's values"); }
@@ -1256,6 +1272,8 @@ struct server_adapter
     }
     else
       throw step_failed(address + ": TYPE " + type + " is not one the frames use");
+    if(auto it = leaf.FindMember("LISTEN_CALLS"); it != leaf.MemberEnd())
+      ossia::net::set_listen_calls(n, it->value.GetBool());
     if(is_function(leaf))
     {
       auto log = std::make_shared<call_log>();
@@ -1344,8 +1362,64 @@ struct server_adapter
   }
 };
 
+// The calls a server of this repository gives its host to judge
+struct call_judge
+{
+  struct call
+  {
+    uint64_t id{};
+    std::string address;
+    values arguments;
+  };
+  std::mutex mutex;
+  std::vector<call> waiting;
+
+  template <typename Server>
+  void judge(Server& server)
+  {
+    server.set_call_judge([this](const auto& call) {
+      std::lock_guard lock{mutex};
+      waiting.push_back({call.id, std::string{call.address}, from_ossia(call.arguments)});
+    });
+  }
+  template <typename Server>
+  void answer(
+      Server& server, const std::string& address, const values& arguments, bool accept, bool too_late,
+      int within_ms)
+  {
+    std::optional<uint64_t> id;
+    wait_for(
+        [&] {
+      std::lock_guard lock{mutex};
+      auto it = std::find_if(waiting.begin(), waiting.end(), [&](auto& c) {
+        return c.address == address && same(c.arguments, arguments);
+      });
+      if(it == waiting.end())
+        return false;
+      id = it->id;
+      waiting.erase(it);
+      return true;
+        },
+        within_ms);
+    if(!id)
+      throw step_failed("no call " + show(arguments) + " of " + address + " waits for the host");
+    if((accept ? server.accept_call(*id) : server.refuse_call(*id)) == too_late)
+      throw step_failed(
+          too_late ? "the server took an answer that came too late" : "the server did not take the answer of the host");
+  }
+};
+
 struct asio_adapter final : server_adapter
 {
+  call_judge judge;
+  asio_adapter() { provides.insert({"host.listen_calls", "host.judged_calls"}); }
+  void judge_calls() override { judge.judge(*server->server); }
+  void answer_call(const std::string& a, const values& v, bool accept, bool too_late, int ms) override
+  {
+    judge.answer(*server->server, a, v, accept, too_late, ms);
+  }
+  uint64_t refused_calls() override { return server->server->calls_refused(); }
+
   std::unique_ptr<repro::asio_server> server;
   ossia::net::generic_device& device() override { return *server->dev; }
   uint16_t start(const json& tree) override
@@ -1361,6 +1435,15 @@ struct asio_adapter final : server_adapter
 
 struct classic_adapter final : server_adapter
 {
+  call_judge judge;
+  classic_adapter() { provides.insert({"host.listen_calls", "host.judged_calls"}); }
+  auto& protocol() { return static_cast<ossia::oscquery::oscquery_server_protocol&>(server->dev->get_protocol()); }
+  void judge_calls() override { judge.judge(protocol()); }
+  void answer_call(const std::string& a, const values& v, bool accept, bool too_late, int ms) override
+  {
+    judge.answer(protocol(), a, v, accept, too_late, ms);
+  }
+  uint64_t refused_calls() override { return protocol().calls_refused(); }
   std::unique_ptr<repro::api_server> server;
   ossia::net::generic_device& device() override { return *server->dev; }
   uint16_t start(const json& tree) override
@@ -1379,7 +1462,10 @@ struct classic_adapter final : server_adapter
 // connect would have no last value to send again when a session reopens.
 struct mirror_adapter
 {
-  std::set<std::string> provides{"client.udp", "client.bind", "client.call"};
+  std::set<std::string> provides{"client.udp", "client.bind", "client.call", "client.listen_calls"};
+  // What the host received at each address it listens to, one by one
+  std::mutex received_mutex;
+  std::map<std::string, std::vector<values>> received;
   std::unique_ptr<ossia::net::generic_device> dev;
   ossia::oscquery::oscquery_mirror_protocol* mirror{};
   bool open{};
@@ -1416,7 +1502,15 @@ struct mirror_adapter
   }
   void listen(const std::string& address)
   {
-    parameter_at(dev->get_root_node(), address).add_callback([](const ossia::value&) {});
+    parameter_at(dev->get_root_node(), address).add_callback([this, address](const ossia::value& v) {
+      std::lock_guard lock{received_mutex};
+      received[address].push_back(from_ossia(v));
+    });
+  }
+  std::vector<values> calls(const std::string& address)
+  {
+    std::lock_guard lock{received_mutex};
+    return received[address];
   }
   // A control of a host follows the leaf it is bound to, as ossia.remote in
   // Max and a Remote in Unity do: binding is listening
@@ -1456,6 +1550,33 @@ inline std::optional<std::string> missing_need(const json& frame, const std::set
     if(!provides.count(need.GetString()))
       return std::string(need.GetString());
   return std::nullopt;
+}
+
+inline outcome without(const std::string& need)
+{
+  return {"not applicable", -1, "needs " + need};
+}
+
+// The calls of a function the host received since the start, exactly
+template <typename Adapter>
+void expect_calls(Adapter& adapter, const json& step, int within_default)
+{
+  const std::string address = str(step, "address");
+  std::vector<values> want;
+  for(auto& c : step["calls"].GetArray())
+    want.push_back(from_json(c));
+  wait_for([&] { return adapter.calls(address).size() >= want.size(); }, num(step, "within_ms", within_default));
+  sleep_ms(200); // one more than expected is a failure too
+  const auto got = adapter.calls(address);
+  if(std::equal(got.begin(), got.end(), want.begin(), want.end(), same))
+    return;
+  auto list = [](const std::vector<values>& all) {
+    std::string out;
+    for(auto& v : all)
+      out += (out.empty() ? "" : ", ") + show(v);
+    return out.empty() ? std::string("nothing") : out;
+  };
+  throw step_failed("expected the calls " + list(want) + " at " + address + ", the host received " + list(got));
 }
 
 template <typename Get>
@@ -1546,7 +1667,7 @@ inline void replay_server(const json& frame, server_adapter& adapter, const std:
   if(str(frame, "kind") == "manual")
     return report({"manual", -1, {}});
   if(auto need = missing_need(frame, adapter.provides))
-    return report({"not applicable", -1, "needs " + *need});
+    return report(without(*need));
   if(auto why = adapter.cannot_build(frame["tree"]))
     return report({"not applicable", -1, "the tree has " + *why});
   std::map<std::string, std::unique_ptr<peer>> peers;
@@ -1626,10 +1747,13 @@ inline void replay_server(const json& frame, server_adapter& adapter, const std:
         else if(what == "send_osc")
         {
           const std::string data = unhex(str(step, "osc"));
-          if(str(step, "via", "ws") == "udp")
-            p.udp->send_to(osc_port, data);
-          else
-            p.ws->send_binary(data);
+          for(int i = 0; i < num(step, "repeat", 1); i++)
+          {
+            if(str(step, "via", "ws") == "udp")
+              p.udp->send_to(osc_port, data);
+            else
+              p.ws->send_binary(data);
+          }
           p.in.sent(data);
         }
         else if(what == "expect_osc")
@@ -1690,23 +1814,22 @@ inline void replay_server(const json& frame, server_adapter& adapter, const std:
                               + std::to_string(adapter.pulses(address)));
         }
         else if(what == "expect_calls")
+          expect_calls(adapter, step, 1000);
+        else if(what == "call")
+          adapter.set(address, from_json(step["arguments"]));
+        else if(what == "judge_calls")
+          adapter.judge_calls();
+        else if(what == "accept_call" || what == "refuse_call")
+          adapter.answer_call(
+              address, from_json(step["arguments"]), what == "accept_call", flag(step, "too_late", false),
+              num(step, "within_ms", 1000));
+        else if(what == "expect_refused_calls")
         {
-          std::vector<values> want;
-          for(auto& c : step["calls"].GetArray())
-            want.push_back(from_json(c));
-          wait_for([&] { return adapter.calls(address).size() >= want.size(); }, num(step, "within_ms", 1000));
-          sleep_ms(200); // one more than expected is a failure too
-          const auto got = adapter.calls(address);
-          if(!std::equal(got.begin(), got.end(), want.begin(), want.end(), same))
-          {
-            auto list = [](const std::vector<values>& all) {
-              std::string out;
-              for(auto& v : all)
-                out += (out.empty() ? "" : ", ") + show(v);
-              return out.empty() ? std::string("nothing") : out;
-            };
-            throw step_failed("expected the calls " + list(want) + " at " + address + ", the host received " + list(got));
-          }
+          const uint64_t count = step["count"].GetInt();
+          wait_for([&] { return adapter.refused_calls() >= count; }, num(step, "within_ms", 1000));
+          if(adapter.refused_calls() != count)
+            throw step_failed("expected " + std::to_string(count) + " call(s) refused, the server counted "
+                              + std::to_string(adapter.refused_calls()));
         }
         else if(what == "rename")
           adapter.rename(str(step, "from"), str(step, "to"));
@@ -2261,7 +2384,7 @@ inline void replay_client(const json& frame, Adapter& adapter, const std::functi
   if(str(frame, "kind") == "manual")
     return report({"manual", -1, {}});
   if(auto need = missing_need(frame, adapter.provides))
-    return report({"not applicable", -1, "needs " + *need});
+    return report(without(*need));
   device dev{frame};
   int index = -1;
   outcome result{"pass", -1, {}};
@@ -2316,6 +2439,14 @@ inline void replay_client(const json& frame, Adapter& adapter, const std::functi
         }
         else if(what == "expect")
           host_expect([&](const std::string& a) { return adapter.get(a); }, step, 2000, "the client");
+        // Only a frame that needs client.listen_calls has this step
+        else if(what == "expect_calls")
+        {
+          if constexpr(requires { adapter.calls(address); })
+            expect_calls(adapter, step, 2000);
+          else
+            throw step_failed("this adapter does not see the calls it receives");
+        }
         else
           throw step_failed("unknown step: client " + what);
       }
@@ -2700,7 +2831,8 @@ TEST_CASE("spec: every frame gives the result expected of it", "[spec]")
       std::printf("spec: %-8s %-52s %-16s %s\n", target.c_str(), key.c_str(), shown.c_str(), detail.c_str());
       if(results)
         results << target << '\t' << key << '\t' << kind << '\t' << shown << '\t' << detail << '\n';
-      if(kind == "observation" || o.status == "manual" || o.status == "not applicable")
+      if(kind == "observation" || o.status == "manual" || o.status == "not applicable"
+         || o.status == "not replayed")
         continue;
       if(spec::bundle_by_parameters())
         continue;
