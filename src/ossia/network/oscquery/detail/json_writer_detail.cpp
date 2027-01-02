@@ -642,7 +642,9 @@ json_writer::string_t json_writer::query_attributes_impl(
   }
 
   rapidjson::Document doc;
-  doc.Parse<rapidjson::kParseFullPrecisionFlag>(tree.GetString(), tree.GetSize());
+  // NaN and Inf: the writer gives them as such
+  doc.Parse<rapidjson::kParseFullPrecisionFlag | rapidjson::kParseNanAndInfFlag>(
+      tree.GetString(), tree.GetSize());
 
   string_t buf;
   writer_t wr(buf);

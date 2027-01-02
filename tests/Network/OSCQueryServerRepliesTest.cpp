@@ -15,6 +15,10 @@
 #include <rapidjson/stringbuffer.h>
 #include <rapidjson/writer.h>
 
+#include <limits>
+#include <string>
+#include <string_view>
+
 using namespace ossia;
 using namespace ossia::net;
 using ossia_test::http_get;
@@ -131,6 +135,27 @@ TEST_CASE("test_oscquery_attribute_queries", "test_oscquery_attribute_queries")
       member_of(s.ws, "/ctn?CONTENTS", "CONTENTS")
       == member_of(s.ws, "/ctn", "CONTENTS"));
   REQUIRE(http_get(s.ws, "/f?TYPE&ACCESS").body == "{\"TYPE\":\"f\",\"ACCESS\":3}");
+}
+
+TEST_CASE("test_oscquery_attribute_queries_nan", "test_oscquery_attribute_queries_nan")
+{
+  // A value the server writes as NaN or Inf does not empty the other attributes
+  served_device s{5707};
+  s.float_parameter("/nan", std::numeric_limits<float>::quiet_NaN());
+  s.float_parameter("/inf", std::numeric_limits<float>::infinity());
+
+  for(const char* path : {"/nan", "/inf"})
+  {
+    INFO(path);
+    REQUIRE(
+        http_get(s.ws, std::string{path} + "?TYPE&ACCESS").body
+        == "{\"TYPE\":\"f\",\"ACCESS\":3}");
+    // VALUE as the tree writes it, whatever that is
+    const auto value = http_get(s.ws, std::string{path} + "?VALUE").body;
+    REQUIRE(value.size() > std::string_view{"{\"VALUE\":}"}.size());
+    const auto member = value.substr(1, value.size() - 2);
+    REQUIRE(http_get(s.ws, path).body.find(member) != std::string::npos);
+  }
 }
 
 TEST_CASE("test_oscquery_attribute_unknown", "test_oscquery_attribute_unknown")

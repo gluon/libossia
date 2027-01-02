@@ -480,7 +480,7 @@ set(OSSIA_TEST_FIXED_PORTS
   "OSCQueryMirrorHostInfoLockTest:1800,5800,10800"            # (read)
   "OSCQuerySetDeviceTest:1796,1797,5796,5797"                 # (read)
   "OSCQueryStopUdpTest:1795,5795"                             # (read)
-  "OSCQueryServerRepliesTest:1700,1701,1702,1703,1704,1705,1706,5700,5701,5702,5703,5704,5705,5706" # (read)
+  "OSCQueryServerRepliesTest:1700,1701,1702,1703,1704,1705,1706,1707,5700,5701,5702,5703,5704,5705,5706,5707" # (read)
   "OSCQueryTreeCallbackTest:1234,5678,10203"                  # (read)
   "OSCQueryValueCallbackTest:1234,5678,10203"                 # (read)
   "OSCQueryRename:1234,5678,10001"                            # (read)
